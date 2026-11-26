@@ -62,11 +62,9 @@
     <string name="edit_named_group">Edit group %1$s</string>
     <string name="reorder_group">Reorder group %1$s</string>
     <string name="group_name">Group name</string>
-    <string name="group_icon_person">Person</string>
-    <string name="group_icon_home">Home</string>
-    <string name="group_icon_favorite">Heart</string>
-    <string name="group_icon_star">Star</string>
-    <string name="group_icon_list">List</string>
+    <string name="choose_group_icon">Choose icon</string>
+    <string name="search_group_icons">Search icons</string>
+    <string name="no_matching_group_icons">No matching icons</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
     <string name="delete_group_title">Delete “%1$s”?</string>

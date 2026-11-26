@@ -41,7 +41,7 @@ internal fun GroupBar(groups: List<Group>, selectedGroupId: Long, onSelectGroup:
       NavigationBarItem(
         selected = group.id == selectedGroupId,
         onClick = { onSelectGroup(group.id) },
-        icon = { Icon(GroupIcon.forKey(group.iconKey).image, contentDescription = null) },
+        icon = { GroupIcon(group.iconKey) },
         label = { GroupTabLabel(group.displayName()) },
       )
     }
@@ -64,7 +64,7 @@ private fun RowScope.MoreGroupsItem(groups: List<Group>, selectedGroupId: Long, 
       Box {
         Row(verticalAlignment = Alignment.CenterVertically) {
           if (selectedGroup != null) {
-            Icon(GroupIcon.forKey(selectedGroup.iconKey).image, contentDescription = null)
+            GroupIcon(selectedGroup.iconKey)
           }
           Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
         }
@@ -73,7 +73,7 @@ private fun RowScope.MoreGroupsItem(groups: List<Group>, selectedGroupId: Long, 
             val isSelected = group.id == selectedGroupId
             DropdownMenuItem(
               text = { Text(group.displayName(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-              leadingIcon = { Icon(GroupIcon.forKey(group.iconKey).image, contentDescription = null) },
+              leadingIcon = { GroupIcon(group.iconKey) },
               trailingIcon = if (isSelected) {
                 { Icon(Icons.Filled.Check, contentDescription = null) }
               } else null,

@@ -69,7 +69,7 @@ internal fun GroupSettingsList(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             handle(stringResource(R.string.reorder_group, name))
-            Icon(GroupIcon.forKey(group.iconKey).image, contentDescription = null)
+            GroupIcon(group.iconKey)
             Text(
               name,
               modifier = Modifier.weight(1f),

@@ -51,7 +51,7 @@ class RoomNotesRepositoryTest {
   @Test
   fun seedsDefaultGroupOnce() = runBlocking {
     assertNull(group.name)
-    assertEquals("person", group.iconKey)
+    assertEquals("user", group.iconKey)
     assertEquals(1L, group.sortOrder)
     assertTrue(notes().isEmpty())
 

@@ -6,14 +6,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -22,7 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
+import io.github.istudyatuni.notes.ui.DEFAULT_GROUP_ICON_KEY
 import io.github.istudyatuni.notes.ui.GroupIcon
 import io.github.istudyatuni.notes.ui.displayName
 import kotlinx.coroutines.flow.first
@@ -132,7 +131,6 @@ internal fun GroupSettingsScreen(viewModel: GroupSettingsViewModel, onBack: () -
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupEditorDialog(
   group: Group?,
@@ -147,9 +145,9 @@ private fun GroupEditorDialog(
   val initialName = group?.displayName().orEmpty()
   var name by rememberSaveable(group?.id) { mutableStateOf(initialName) }
   var nameEdited by rememberSaveable(group?.id) { mutableStateOf(false) }
-  var iconKey by rememberSaveable(group?.id) { mutableStateOf(group?.iconKey ?: GroupIcon.List.key) }
+  var iconKey by rememberSaveable(group?.id) { mutableStateOf(group?.iconKey ?: DEFAULT_GROUP_ICON_KEY) }
+  var choosingIcon by rememberSaveable(group?.id) { mutableStateOf(false) }
   val visibleName = if (nameEdited) name else initialName
-  val selectedIcon = GroupIcon.forKey(iconKey)
 
   if (group != null && state.dialog is GroupSettingsDialog.Delete) {
     AlertDialog(
@@ -178,7 +176,8 @@ private fun GroupEditorDialog(
     title = { Text(stringResource(if (group == null) R.string.add_group else R.string.edit_group)) },
     text = {
       val nameFocus = remember { FocusRequester() }
-      if (group == null) {
+      val focusManager = LocalFocusManager.current
+      if (group == null && !choosingIcon) {
         val windowInfo = LocalWindowInfo.current
         LaunchedEffect(windowInfo, nameFocus) {
           snapshotFlow { windowInfo.isWindowFocused }.first { it }
@@ -186,27 +185,31 @@ private fun GroupEditorDialog(
         }
       }
       Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-          value = visibleName,
-          onValueChange = {
-            name = it
-            nameEdited = true
-          },
-          modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
-          enabled = !state.isWriting,
-          label = { Text(stringResource(R.string.group_name)) },
-          singleLine = true,
-        )
-        FlowRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          for (icon in GroupIcon.entries) {
-            FilledIconToggleButton(
-              checked = icon == selectedIcon,
-              onCheckedChange = { iconKey = icon.key },
-              enabled = !state.isWriting,
-            ) {
-              Icon(icon.image, contentDescription = stringResource(icon.label))
-            }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          FilledTonalIconButton(
+            onClick = {
+              focusManager.clearFocus()
+              choosingIcon = true
+            },
+            enabled = !state.isWriting,
+          ) {
+            GroupIcon(iconKey, contentDescription = stringResource(R.string.choose_group_icon))
           }
+          OutlinedTextField(
+            value = visibleName,
+            onValueChange = {
+              name = it
+              nameEdited = true
+            },
+            modifier = Modifier.weight(1f).focusRequester(nameFocus),
+            enabled = !state.isWriting,
+            label = { Text(stringResource(R.string.group_name)) },
+            singleLine = true,
+          )
         }
         if (group != null) deletionBlock?.let { GroupHint(it) }
         state.error?.let { GroupError(it) }
@@ -243,6 +246,17 @@ private fun GroupEditorDialog(
       }
     },
   )
+
+  if (choosingIcon) {
+    GroupIconPickerDialog(
+      selectedKey = iconKey,
+      onSelect = { key ->
+        iconKey = key
+        choosingIcon = false
+      },
+      onDismiss = { choosingIcon = false },
+    )
+  }
 }
 
 @Composable

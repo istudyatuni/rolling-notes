@@ -17,7 +17,7 @@ internal abstract class NotesDatabase : RoomDatabase() {
       Room.databaseBuilder<NotesDatabase>(context.applicationContext, name)
         .addCallback(object : RoomDatabase.Callback() {
           override fun onCreate(db: SupportSQLiteDatabase) {
-            db.execSQL("INSERT INTO note_groups (name, iconKey, sortOrder) VALUES (NULL, 'person', 1)")
+            db.execSQL("INSERT INTO note_groups (name, iconKey, sortOrder) VALUES (NULL, 'user', 1)")
           }
         })
         .build()

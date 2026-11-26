@@ -65,11 +65,9 @@
     <string name="edit_named_group">Изменить группу «%1$s»</string>
     <string name="reorder_group">Переместить группу «%1$s»</string>
     <string name="group_name">Название группы</string>
-    <string name="group_icon_person">Человек</string>
-    <string name="group_icon_home">Дом</string>
-    <string name="group_icon_favorite">Сердце</string>
-    <string name="group_icon_star">Звезда</string>
-    <string name="group_icon_list">Список</string>
+    <string name="choose_group_icon">Выбрать иконку</string>
+    <string name="search_group_icons">Поиск иконок</string>
+    <string name="no_matching_group_icons">Иконки не найдены</string>
     <string name="move_up">Выше</string>
     <string name="move_down">Ниже</string>
     <string name="delete_group_title">Удалить группу «%1$s»?</string>
