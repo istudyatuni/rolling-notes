@@ -1,14 +1,18 @@
 package io.github.istudyatuni.notes.ui.settings
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +30,7 @@ import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.ui.DEFAULT_GROUP_ICON_KEY
 import io.github.istudyatuni.notes.ui.groupIconDrawables
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GroupIconPickerDialog(
   selectedKey: String,
@@ -40,20 +45,31 @@ internal fun GroupIconPickerDialog(
   }
   val visibleSelection = if (selectedKey in groupIconDrawables) selectedKey else DEFAULT_GROUP_ICON_KEY
 
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.choose_group_icon)) },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  BasicAlertDialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = AlertDialogDefaults.shape,
+      color = AlertDialogDefaults.containerColor,
+      tonalElevation = AlertDialogDefaults.TonalElevation,
+    ) {
+      Column(Modifier.padding(24.dp)) {
+        Text(
+          stringResource(R.string.choose_group_icon),
+          modifier = Modifier.padding(bottom = 16.dp),
+          color = AlertDialogDefaults.titleContentColor,
+          style = MaterialTheme.typography.headlineSmall,
+        )
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
           label = { Text(stringResource(R.string.search_group_icons)) },
           singleLine = true,
           keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
         )
-        Box(Modifier.fillMaxWidth().height(288.dp), contentAlignment = Alignment.Center) {
+        Box(
+          modifier = Modifier.fillMaxWidth().weight(1f, fill = false).height(384.dp),
+          contentAlignment = Alignment.Center,
+        ) {
           GroupIconGrid(
             icons = results,
             selectedKey = visibleSelection,
@@ -61,13 +77,17 @@ internal fun GroupIconPickerDialog(
             modifier = Modifier.fillMaxSize(),
           )
           if (results.isEmpty()) {
-            Text(stringResource(R.string.no_matching_group_icons))
+            Text(
+              stringResource(R.string.no_matching_group_icons),
+              color = AlertDialogDefaults.textContentColor,
+              style = MaterialTheme.typography.bodyMedium,
+            )
           }
         }
+        TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End).padding(top = 16.dp)) {
+          Text(stringResource(R.string.cancel))
+        }
       }
-    },
-    confirmButton = {
-      TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-    },
-  )
+    }
+  }
 }

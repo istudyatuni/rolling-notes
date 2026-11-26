@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -190,11 +191,14 @@ private fun GroupEditorDialog(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          // Match the space OutlinedTextField reserves above its border for the floating label.
+          val labelTopPadding = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2 }
           FilledTonalIconButton(
             onClick = {
               focusManager.clearFocus()
               choosingIcon = true
             },
+            modifier = Modifier.padding(top = labelTopPadding),
             enabled = !state.isWriting,
           ) {
             GroupIcon(iconKey, contentDescription = stringResource(R.string.choose_group_icon))
