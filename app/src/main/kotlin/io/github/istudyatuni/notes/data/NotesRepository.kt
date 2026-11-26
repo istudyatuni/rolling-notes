@@ -1,13 +1,24 @@
 package io.github.istudyatuni.notes.data
 
+import android.content.SharedPreferences
 import androidx.room.withTransaction
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 interface NotesRepository {
+  val selectedGroupId: StateFlow<Long?>
+  fun selectGroup(id: Long)
   fun observeGroups(): Flow<List<Group>>
+  fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>>
+  suspend fun addGroup(name: String, iconKey: String): Long
+  suspend fun updateGroup(id: Long, name: String?, iconKey: String)
+  suspend fun moveGroup(id: Long, offset: Int)
+  suspend fun deleteGroup(id: Long): GroupDeletionResult
   fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>
   suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
@@ -15,10 +26,70 @@ interface NotesRepository {
   suspend fun deleteNote(id: Long)
 }
 
-internal class RoomNotesRepository(private val database: NotesDatabase) : NotesRepository {
+internal class RoomNotesRepository(
+  private val database: NotesDatabase,
+  private val preferences: SharedPreferences,
+) : NotesRepository {
   private val dao = database.notesDao()
+  private val selection = MutableStateFlow(preferences.getLong(SELECTED_GROUP_KEY, 0).takeIf { it != 0L })
+  override val selectedGroupId: StateFlow<Long?> = selection.asStateFlow()
+
+  @Synchronized
+  override fun selectGroup(id: Long) {
+    if (id == selection.value) return
+    preferences.edit().putLong(SELECTED_GROUP_KEY, id).apply()
+    selection.value = id
+  }
 
   override fun observeGroups(): Flow<List<Group>> = dao.observeGroups()
+
+  override fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>> =
+    dao.observeGroupsWithNoteStatus().distinctUntilChanged()
+
+  override suspend fun addGroup(name: String, iconKey: String): Long {
+    require(name.isNotBlank())
+    return database.withTransaction {
+      dao.insertGroup(Group(name = name, iconKey = iconKey, sortOrder = (dao.maxGroupOrder() ?: 0) + 1))
+    }
+  }
+
+  override suspend fun updateGroup(id: Long, name: String?, iconKey: String) {
+    require(name == null || name.isNotBlank())
+    check(dao.updateGroup(id, name, iconKey) == 1) { "Group $id no longer exists" }
+  }
+
+  override suspend fun moveGroup(id: Long, offset: Int) {
+    database.withTransaction {
+      val groups = dao.listGroups()
+      val index = groups.indexOfFirst { it.id == id }
+      if (index == -1) return@withTransaction
+      val destination = index.toLong() + offset
+      if (destination !in 0L..groups.lastIndex.toLong() || destination == index.toLong()) return@withTransaction
+      val target = destination.toInt()
+      val reordered = groups.toMutableList()
+      reordered.add(target, reordered.removeAt(index))
+      for (position in minOf(index, target)..maxOf(index, target)) {
+        dao.updateGroupOrder(reordered[position].id, groups[position].sortOrder)
+      }
+    }
+  }
+
+  override suspend fun deleteGroup(id: Long): GroupDeletionResult {
+    val (nextId, result) = database.withTransaction {
+      val groups = dao.listGroups()
+      val remaining = groups.filterNot { it.id == id }
+      if (dao.groupHasNotes(id)) return@withTransaction null to GroupDeletionResult.HasNotes
+      if (remaining.isEmpty()) return@withTransaction null to GroupDeletionResult.LastGroup
+      dao.deleteGroup(id)
+      remaining.first().id to GroupDeletionResult.Deleted
+    }
+    if (nextId != null) {
+      synchronized(this) {
+        if (selection.value == id) selectGroup(nextId)
+      }
+    }
+    return result
+  }
 
   override fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>> =
     dao.observeNotes(groupId, day)
@@ -76,3 +147,5 @@ internal class RoomNotesRepository(private val database: NotesDatabase) : NotesR
 
   override suspend fun deleteNote(id: Long) = dao.deleteNote(id)
 }
+
+private const val SELECTED_GROUP_KEY = "selected_group_id"

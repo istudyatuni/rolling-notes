@@ -7,6 +7,6 @@ import io.github.istudyatuni.notes.data.RoomNotesRepository
 
 class NotesApplication : Application() {
   val notesRepository: NotesRepository by lazy {
-    RoomNotesRepository(NotesDatabase.open(this))
+    RoomNotesRepository(NotesDatabase.open(this), getSharedPreferences("notes_preferences", MODE_PRIVATE))
   }
 }

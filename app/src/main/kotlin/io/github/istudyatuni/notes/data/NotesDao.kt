@@ -14,6 +14,35 @@ internal interface NotesDao {
   @Query("SELECT * FROM note_groups ORDER BY sortOrder, id")
   fun observeGroups(): Flow<List<Group>>
 
+  @Query("SELECT * FROM note_groups ORDER BY sortOrder, id")
+  suspend fun listGroups(): List<Group>
+
+  @Query(
+    """
+    SELECT note_groups.*, EXISTS(SELECT 1 FROM notes WHERE groupId = note_groups.id) AS hasNotes
+    FROM note_groups ORDER BY sortOrder, id
+    """
+  )
+  fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>>
+
+  @Query("SELECT MAX(sortOrder) FROM note_groups")
+  suspend fun maxGroupOrder(): Long?
+
+  @Insert
+  suspend fun insertGroup(group: Group): Long
+
+  @Query("UPDATE note_groups SET name = :name, iconKey = :iconKey WHERE id = :id")
+  suspend fun updateGroup(id: Long, name: String?, iconKey: String): Int
+
+  @Query("UPDATE note_groups SET sortOrder = :sortOrder WHERE id = :id")
+  suspend fun updateGroupOrder(id: Long, sortOrder: Long)
+
+  @Query("SELECT EXISTS(SELECT 1 FROM notes WHERE groupId = :groupId)")
+  suspend fun groupHasNotes(groupId: Long): Boolean
+
+  @Query("DELETE FROM note_groups WHERE id = :id")
+  suspend fun deleteGroup(id: Long)
+
   @Transaction
   @Query("SELECT * FROM notes WHERE groupId = :groupId AND day = :day ORDER BY sortOrder DESC")
   fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>

@@ -45,4 +45,27 @@
     <string name="delete_note_message">Все подкарточки этой заметки тоже будут удалены.</string>
     <string name="note_save_error">Не удалось сохранить. Попробуйте ещё раз.</string>
     <string name="note_delete_error">Не удалось удалить. Попробуйте ещё раз.</string>
+    <string name="more_options">Другие действия</string>
+    <string name="settings">Настройки</string>
+    <string name="group_settings">Настройки групп</string>
+    <string name="back">Назад</string>
+    <string name="add_group">Добавить группу</string>
+    <string name="create_group">Создать</string>
+    <string name="edit_group">Изменить группу</string>
+    <string name="edit_named_group">Изменить группу «%1$s»</string>
+    <string name="reorder_group">Переместить группу «%1$s»</string>
+    <string name="group_name">Название группы</string>
+    <string name="group_icon_person">Человек</string>
+    <string name="group_icon_home">Дом</string>
+    <string name="group_icon_favorite">Сердце</string>
+    <string name="group_icon_star">Звезда</string>
+    <string name="group_icon_list">Список</string>
+    <string name="move_up">Выше</string>
+    <string name="move_down">Ниже</string>
+    <string name="delete_group_title">Удалить группу «%1$s»?</string>
+    <string name="group_has_notes">В этой группе есть заметки.</string>
+    <string name="keep_one_group">Должна остаться хотя бы одна группа.</string>
+    <string name="group_limit">Можно создать до четырёх групп.</string>
+    <string name="group_load_error">Не удалось загрузить группы.</string>
+    <string name="group_update_error">Не удалось изменить группы. Попробуйте ещё раз.</string>
 </resources>

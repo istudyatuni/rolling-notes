@@ -3,6 +3,8 @@ package io.github.istudyatuni.notes.ui.main
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
+import io.github.istudyatuni.notes.data.GroupDeletionResult
+import io.github.istudyatuni.notes.data.GroupWithNoteStatus
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
@@ -18,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.job
@@ -210,6 +213,35 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun opensSettingsOnlyAfterResolvingAnUnsavedDraft() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    try {
+      var settingsRequests = 0
+      backgroundScope.launch { viewModel.uiState.collect() }
+      backgroundScope.launch { viewModel.openSettingsEvents.collect { settingsRequests++ } }
+      runCurrent()
+
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Draft"))
+      viewModel.openSettings()
+      runCurrent()
+      assertEquals(NoteEditorDialog.UnsavedChanges, viewModel.editorState.value.dialog)
+      assertEquals(0, settingsRequests)
+
+      viewModel.onEditorAction(NoteEditorAction.DismissDialog)
+      assertEquals("Draft", viewModel.editorState.value.draft?.text)
+      viewModel.openSettings()
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals("Draft", repository.added?.text)
+      assertNull(viewModel.editorState.value.draft)
+      assertEquals(1, settingsRequests)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun addsAnArchivedSubnoteAndUpdatesOnlyChangedText() = runTest(mainDispatcher) {
     var now = created
     val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { now }) { today }
@@ -270,8 +302,18 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   var deletedId: Long? = null
     private set
   var failNextWrite = false
+  override val selectedGroupId = MutableStateFlow<Long?>(null)
+
+  override fun selectGroup(id: Long) {
+    selectedGroupId.value = id
+  }
 
   override fun observeGroups(): Flow<List<Group>> = flowOf(groups)
+  override fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>> = error("Not used by this screen")
+  override suspend fun addGroup(name: String, iconKey: String): Long = error("Not used by this screen")
+  override suspend fun updateGroup(id: Long, name: String?, iconKey: String) = error("Not used by this screen")
+  override suspend fun moveGroup(id: Long, offset: Int) = error("Not used by this screen")
+  override suspend fun deleteGroup(id: Long): GroupDeletionResult = error("Not used by this screen")
 
   override fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>> {
     requestedDay = groupId to day

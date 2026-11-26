@@ -45,6 +45,7 @@ class RoomNotesRepositoryTest {
   fun deleteDatabase() {
     database.close()
     context.deleteDatabase(databaseName)
+    context.deleteSharedPreferences(databaseName)
   }
 
   @Test
@@ -61,17 +62,56 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun persistsGroupNameIconOrderAndSelection() = runBlocking {
+    val selectedId = repository.addGroup("Work", "star")
+    val otherId = repository.addGroup("Home", "home")
+    repository.updateGroup(group.id, null, "favorite")
+    repository.updateGroup(selectedId, " Work & projects  ", "list")
+    repository.moveGroup(otherId, -2)
+    repository.selectGroup(selectedId)
+    repository.addNote(otherId, day, "Keeps its group", created)
+
+    database.close()
+    openRepository()
+
+    val groups = withTimeout(5_000) { repository.observeGroupsWithNoteStatus().first() }
+    assertEquals(listOf(otherId, group.id, selectedId), groups.map { it.group.id })
+    assertEquals(listOf(1L, 2L, 3L), groups.map { it.group.sortOrder })
+    assertEquals(listOf(true, false, false), groups.map { it.hasNotes })
+    assertEquals(listOf("Home", null, " Work & projects  "), groups.map { it.group.name })
+    assertEquals(listOf("home", "favorite", "list"), groups.map { it.group.iconKey })
+    assertEquals(selectedId, repository.selectedGroupId.value)
+
+    assertEquals(GroupDeletionResult.Deleted, repository.deleteGroup(selectedId))
+    assertEquals(otherId, repository.selectedGroupId.value)
+    repository.moveGroup(group.id, -1)
+
+    database.close()
+    openRepository()
+
+    assertEquals(otherId, repository.selectedGroupId.value)
+    assertEquals("Keeps its group", notes(groupId = otherId).single().note.text)
+  }
+
+  @Test
+  fun preventsDeletingTheLastGroupOrGroupWithArchivedNotes() = runBlocking {
+    assertEquals(GroupDeletionResult.LastGroup, repository.deleteGroup(group.id))
+    val otherId = repository.addGroup("Other", "star")
+    val noteId = repository.addNote(group.id, day.minusDays(10), "Archived note", created)
+    assertEquals(GroupDeletionResult.HasNotes, repository.deleteGroup(group.id))
+    repository.deleteNote(noteId)
+    assertEquals(GroupDeletionResult.Deleted, repository.deleteGroup(group.id))
+    assertEquals(listOf(otherId), withTimeout(5_000) { repository.observeGroups().first() }.map(Group::id))
+  }
+
+  @Test
   fun allocatesOrderIndependentlyPerDayGroupAndParent() = runBlocking {
-    database.withTransaction {
-      database.openHelper.writableDatabase.execSQL(
-        "INSERT INTO note_groups (id, name, iconKey, sortOrder) VALUES (2, 'Work', 'work', 2)"
-      )
-    }
+    val workId = repository.addGroup("Work", "star")
     val first = repository.addNote(group.id, day, "First", created)
     val second = repository.addNote(group.id, day, "Second", created)
     val anotherDay = day.plusDays(1)
     val forAnotherDay = repository.addNote(group.id, anotherDay, "Another day", created)
-    val forAnotherGroup = repository.addNote(2, day, "Another group", created)
+    val forAnotherGroup = repository.addNote(workId, day, "Another group", created)
 
     val firstChild = repository.addChildNote(first, "First child", created)
     val secondChild = repository.addChildNote(first, "Second child", created)
@@ -86,7 +126,7 @@ class RoomNotesRepositoryTest {
     )
     val otherDayNote = notes(selectedDay = anotherDay).single().note
     assertEquals(forAnotherDay to 1L, otherDayNote.id to otherDayNote.sortOrder)
-    val otherGroupNote = notes(groupId = 2).single().note
+    val otherGroupNote = notes(groupId = workId).single().note
     assertEquals(forAnotherGroup to 1L, otherGroupNote.id to otherGroupNote.sortOrder)
   }
 
@@ -179,7 +219,7 @@ class RoomNotesRepositoryTest {
 
   private fun openRepository() {
     database = NotesDatabase.open(context, databaseName)
-    repository = RoomNotesRepository(database)
+    repository = RoomNotesRepository(database, context.getSharedPreferences(databaseName, Context.MODE_PRIVATE))
   }
 
   private suspend fun notes(groupId: Long = group.id, selectedDay: LocalDate = day): List<NoteWithChildren> =

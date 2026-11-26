@@ -42,4 +42,27 @@
     <string name="delete_note_message">All subnotes in this note will also be deleted.</string>
     <string name="note_save_error">Couldn’t save. Try again.</string>
     <string name="note_delete_error">Couldn’t delete. Try again.</string>
+    <string name="more_options">More options</string>
+    <string name="settings">Settings</string>
+    <string name="group_settings">Group settings</string>
+    <string name="back">Back</string>
+    <string name="add_group">Add group</string>
+    <string name="create_group">Create</string>
+    <string name="edit_group">Edit group</string>
+    <string name="edit_named_group">Edit group %1$s</string>
+    <string name="reorder_group">Reorder group %1$s</string>
+    <string name="group_name">Group name</string>
+    <string name="group_icon_person">Person</string>
+    <string name="group_icon_home">Home</string>
+    <string name="group_icon_favorite">Heart</string>
+    <string name="group_icon_star">Star</string>
+    <string name="group_icon_list">List</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="delete_group_title">Delete “%1$s”?</string>
+    <string name="group_has_notes">This group contains notes.</string>
+    <string name="keep_one_group">At least one group must remain.</string>
+    <string name="group_limit">You can have up to four groups.</string>
+    <string name="group_load_error">Couldn’t load groups.</string>
+    <string name="group_update_error">Couldn’t update groups. Try again.</string>
 </resources>

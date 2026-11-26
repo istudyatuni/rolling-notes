@@ -11,6 +11,7 @@ import io.github.istudyatuni.notes.data.NotesRepository
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,24 +35,33 @@ class MainScreenViewModel(
 ) : ViewModel() {
   private val mutableEditorState = MutableStateFlow(NoteEditorState(draft = savedStateHandle[DRAFT_KEY]))
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
-  private val selectedGroupId = MutableStateFlow(editorState.value.draft?.groupId)
   private val dates = MutableStateFlow(DaySelection(today = currentDate(), archiveDay = editorState.value.draft?.day))
   private var pendingAction: (() -> Unit)? = null
+  private val settingsRequests = Channel<Unit>(Channel.CONFLATED)
+  internal val openSettingsEvents = settingsRequests.receiveAsFlow()
 
   @OptIn(ExperimentalCoroutinesApi::class)
   val uiState: StateFlow<MainScreenUiState> =
     combine(
       notesRepository.observeGroups(),
-      selectedGroupId,
+      notesRepository.selectedGroupId,
       dates.map { it.day }.distinctUntilChanged(),
-    ) { groups, groupId, day ->
+      editorState.map { it.draft?.groupId }.distinctUntilChanged(),
+    ) { groups, selectedId, day, draftGroupId ->
+      val selectedGroup = groups.firstOrNull { it.id == (draftGroupId ?: selectedId) } ?: groups.first()
+      if (draftGroupId == null && selectedGroup.id != selectedId &&
+        selectedId == notesRepository.selectedGroupId.value
+      ) {
+        notesRepository.selectGroup(selectedGroup.id)
+      }
       MainScreenUiState.Content(
         groups = groups,
-        group = groups.firstOrNull { it.id == groupId } ?: groups.first(),
+        group = selectedGroup,
         day = day,
         today = dates.value.today,
       )
     }
+      .distinctUntilChanged()
       .flatMapLatest { content ->
         notesRepository.observeNotes(content.group.id, content.day)
           .map { content.copy(notes = it) }
@@ -65,9 +76,14 @@ class MainScreenViewModel(
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MainScreenUiState.Loading)
 
   fun selectGroup(groupId: Long) {
-    if (groupId != (uiState.value as? MainScreenUiState.Content)?.group?.id) {
-      requestEditorExit { selectedGroupId.value = groupId }
+    val selectedId = editorState.value.draft?.groupId ?: notesRepository.selectedGroupId.value
+    if (groupId != selectedId) {
+      requestEditorExit { notesRepository.selectGroup(groupId) }
     }
+  }
+
+  internal fun openSettings() {
+    requestEditorExit { settingsRequests.trySend(Unit) }
   }
 
   fun selectDay(day: LocalDate) {

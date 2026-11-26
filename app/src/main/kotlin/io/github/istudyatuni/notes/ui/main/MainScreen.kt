@@ -20,18 +20,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -43,6 +42,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,10 +59,17 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
+import io.github.istudyatuni.notes.ui.GroupIcon
+import io.github.istudyatuni.notes.ui.displayName
 import java.time.LocalDate
 
 @Composable
-fun MainScreen(viewModel: MainScreenViewModel) {
+fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
+  val openSettings by rememberUpdatedState(onOpenSettings)
+  LaunchedEffect(viewModel) {
+    viewModel.openSettingsEvents.collect { openSettings() }
+  }
+
   val context = LocalContext.current
   LifecycleResumeEffect(context, viewModel) {
     val receiver = object : BroadcastReceiver() {
@@ -87,6 +97,7 @@ fun MainScreen(viewModel: MainScreenViewModel) {
     onShowToday = viewModel::showToday,
     editorState = editorState,
     onEditorAction = viewModel::onEditorAction,
+    onOpenSettings = viewModel::openSettings,
   )
 }
 
@@ -100,6 +111,7 @@ internal fun MainScreen(
   onShowToday: () -> Unit,
   editorState: NoteEditorState = NoteEditorState(),
   onEditorAction: (NoteEditorAction) -> Unit = {},
+  onOpenSettings: () -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
   val keyboard = LocalSoftwareKeyboardController.current
@@ -115,6 +127,7 @@ internal fun MainScreen(
     topBar = {
       TopAppBar(
         title = { Text(stringResource(R.string.notes_title)) },
+        actions = { NotesMenu(onOpenSettings) },
         colors = TopAppBarDefaults.topAppBarColors(
           containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
@@ -151,6 +164,25 @@ internal fun MainScreen(
           DayHeader(uiState, onSelectDay, onShiftDay, onShowToday)
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun NotesMenu(onOpenSettings: () -> Unit) {
+  var expanded by remember { mutableStateOf(false) }
+  Box {
+    IconButton(onClick = { expanded = true }) {
+      Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options))
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.settings)) },
+        onClick = {
+          expanded = false
+          onOpenSettings()
+        },
+      )
     }
   }
 }
@@ -236,14 +268,7 @@ private fun GroupBar(groups: List<Group>, selectedGroupId: Long, onSelectGroup: 
         selected = group.id == selectedGroupId,
         onClick = { onSelectGroup(group.id) },
         icon = {
-          val icon = when (group.iconKey) {
-            "person" -> Icons.Filled.Person
-            "home" -> Icons.Filled.Home
-            "favorite" -> Icons.Filled.Favorite
-            "star" -> Icons.Filled.Star
-            else -> Icons.AutoMirrored.Filled.List
-          }
-          Icon(icon, contentDescription = null)
+          Icon(GroupIcon.forKey(group.iconKey).image, contentDescription = null)
         },
         label = {
           Text(group.displayName(), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -252,6 +277,3 @@ private fun GroupBar(groups: List<Group>, selectedGroupId: Long, onSelectGroup: 
     }
   }
 }
-
-@Composable
-private fun Group.displayName(): String = name ?: stringResource(R.string.default_group_name)
