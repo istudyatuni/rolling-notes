@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <!-- Leave room inside the circular splash mask. -->
+  <g transform="translate(5.48 5.73) scale(0.88)">
+    <!-- Back page -->
+    <path fill="#87CFF9" d="M77 46H78Q81 46 81 49V73Q81 83 71 83H44Q40 83 39 80H67Q77 80 77 70Z"/>
+
+    <!-- Front page with cutouts for the lines of text -->
+    <path fill="#FFF7E8" fill-rule="evenodd" d="
+      M40 27H57V38Q57 43 62 43H74V70Q74 77 67 77H40Q32 77 32 69V35Q32 27 40 27Z
+      M42.5 47H63.5A2.5 2.5 0 0 1 63.5 52H42.5A2.5 2.5 0 0 1 42.5 47Z
+      M42.5 57H63.5A2.5 2.5 0 0 1 63.5 62H42.5A2.5 2.5 0 0 1 42.5 57Z
+      M42.5 67H54.5A2.5 2.5 0 0 1 54.5 72H42.5A2.5 2.5 0 0 1 42.5 67Z"/>
+
+    <!-- Folded corner -->
+    <path fill="#FFC681" d="M61 27L74 40H64Q61 40 61 37Z"/>
+  </g>
+</svg>
