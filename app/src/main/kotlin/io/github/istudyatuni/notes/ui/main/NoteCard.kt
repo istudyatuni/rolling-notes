@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,7 +63,7 @@ internal fun NoteCard(
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.medium,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     elevation = CardDefaults.cardElevation(defaultElevation = if (dragging) 4.dp else 0.dp),
   ) {
     Column(
@@ -84,7 +85,11 @@ internal fun NoteCard(
             if (editing) {
               editor()
             } else {
-              Text(child.text, style = MaterialTheme.typography.bodyMedium)
+              Text(
+                child.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
             NoteActions(child, editing, editAction)
           }
@@ -97,10 +102,12 @@ internal fun NoteCard(
 
 @Composable
 private fun ChildSurface(content: @Composable () -> Unit) {
+  val colors = MaterialTheme.colorScheme
   Surface(
     modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
     shape = MaterialTheme.shapes.small,
-    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    color = colors.onSurface.copy(alpha = 0.05f).compositeOver(colors.surfaceContainerHighest),
+    contentColor = colors.onSurface,
   ) {
     Column(Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)) {
       content()
