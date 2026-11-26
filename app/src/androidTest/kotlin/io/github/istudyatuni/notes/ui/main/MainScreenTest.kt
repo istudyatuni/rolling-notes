@@ -1,52 +1,147 @@
 package io.github.istudyatuni.notes.ui.main
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class MainScreenTest {
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
-  private val group = Group(id = 1, name = null, iconKey = "person", sortOrder = 1)
+  private val today = LocalDate.of(2026, 11, 26)
+  private val personal = Group(id = 1, name = null, iconKey = "person", sortOrder = 1)
+  private val work = Group(id = 2, name = "Work", iconKey = "star", sortOrder = 2)
+  private val root = Note(
+    id = 1,
+    text = "Root note",
+    createdAt = OffsetDateTime.parse("2026-11-26T01:23:00+03:00"),
+    createdZoneId = ZoneId.of("Europe/Moscow"),
+    groupId = personal.id,
+    day = today,
+    sortOrder = 1,
+  )
 
   @Test
-  fun showsEmptyDayWithLocalizedGroupName() {
+  fun showsEmptyDayWithLocalizedGroupNameAndCount() {
     val activity = composeTestRule.activity
     val groupName = activity.getString(R.string.default_group_name)
     val message = activity.getString(R.string.empty_notes, groupName)
+    val count = activity.resources.getQuantityString(R.plurals.note_count, 0, 0)
 
-    composeTestRule.setContent { MainScreen(MainScreenUiState.Success(group, emptyList())) }
+    showNotes(emptyList())
 
-    composeTestRule.onNodeWithText(message).assertExists()
+    composeTestRule.onNodeWithText(message).assertIsDisplayed()
+    composeTestRule.onNodeWithText(count).assertIsDisplayed()
+    composeTestRule.onNodeWithText(groupName).assertIsSelected()
   }
 
   @Test
-  fun showsSavedCardAndItsChild() {
-    val createdAt = OffsetDateTime.parse("2026-11-26T01:23:00+03:00")
-    val note = Note(
-      id = 1,
-      text = "Root note",
-      createdAt = createdAt,
-      createdZoneId = createdAt.offset,
-      groupId = group.id,
-      day = LocalDate.of(2026, 11, 26),
-      sortOrder = 1,
+  fun showsCardsAndSubnoteCountAndOpensFullTimestamps() {
+    val activity = composeTestRule.activity
+    val edited = root.copy(
+      updatedAt = OffsetDateTime.parse("2026-11-26T04:56:00-08:00"),
+      updatedZoneId = ZoneId.of("America/Los_Angeles"),
     )
-    val child = note.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = note.id)
+    val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)
+    val count = activity.resources.getQuantityString(R.plurals.note_count, 1, 1)
+    val countWithChildren = activity.getString(R.string.note_count_with_children, count, 1)
+
+    showNotes(listOf(NoteWithChildren(edited, listOf(child))))
+
+    composeTestRule.onNodeWithText(countWithChildren).assertIsDisplayed()
+    composeTestRule.onNodeWithText(root.text).assertIsDisplayed()
+    composeTestRule.onNodeWithText(child.text).assertIsDisplayed()
+    composeTestRule.onNodeWithText("01:23 (04:56)").performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.note_time_details)).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Europe/Moscow", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("America/Los_Angeles", substring = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun switchesDayAndGroupAndConfirmsCurrentCalendarSelection() {
+    val activity = composeTestRule.activity
+    val yesterday = today.minusDays(1)
+    var calendarSelection: LocalDate? = null
 
     composeTestRule.setContent {
-      MainScreen(MainScreenUiState.Success(group, listOf(NoteWithChildren(note, listOf(child)))))
+      var day by remember { mutableStateOf(today) }
+      var group by remember { mutableStateOf(personal) }
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal, work), group, day, today, emptyList()),
+        onSelectGroup = { group = if (it == work.id) work else personal },
+        onSelectDay = {
+          calendarSelection = it
+          day = it
+        },
+        onShiftDay = { day = day.plusDays(it) },
+        onShowToday = { day = today },
+      )
     }
 
-    composeTestRule.onNodeWithText(note.text).assertExists()
-    composeTestRule.onNodeWithText(child.text).assertExists()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.next_day)).assertIsNotEnabled()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.previous_day)).performClick()
+    composeTestRule.onNodeWithText("Work").performClick()
+    composeTestRule.onNodeWithText("Work").assertIsSelected()
+
+    composeTestRule.onNodeWithText(dateLabel(yesterday)).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.confirm_day)).performClick()
+    composeTestRule.runOnIdle { assertEquals(yesterday, calendarSelection) }
+
+    composeTestRule.onNodeWithText(activity.getString(R.string.today)).performClick()
+    composeTestRule.onNodeWithText(dateLabel(today)).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Work").assertIsSelected()
   }
+
+  @Test
+  fun scrollsToLastCardAboveGroupBar() {
+    val notes = List(30) { index ->
+      NoteWithChildren(root.copy(id = index + 1L, text = "Note ${index + 1}"), emptyList())
+    }
+    val lastText = notes.last().note.text
+
+    showNotes(notes)
+
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText(lastText))
+    composeTestRule.onNodeWithText(lastText).assertIsDisplayed()
+  }
+
+  private fun showNotes(notes: List<NoteWithChildren>) {
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, notes),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+      )
+    }
+  }
+
+  private fun dateLabel(day: LocalDate): String =
+    DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+      .withLocale(composeTestRule.activity.resources.configuration.locales[0])
+      .format(day)
 }

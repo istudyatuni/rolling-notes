@@ -4,4 +4,26 @@
     <string name="default_group_name">Personal</string>
     <string name="empty_notes">No notes for this day in %1$s.</string>
     <string name="notes_load_error">Couldn’t load notes.</string>
+    <string name="previous_day">Previous day</string>
+    <string name="next_day">Next day</string>
+    <string name="today">Today</string>
+    <string name="confirm_day">Select</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <plurals name="note_count">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="child_note_count">
+        <item quantity="one">%1$d subnote</item>
+        <item quantity="other">%1$d subnotes</item>
+    </plurals>
+    <string name="note_count_with_children">%1$s (+ %2$d)</string>
+    <string name="note_count_spoken">%1$s, %2$s</string>
+    <string name="note_time_with_edit">%1$s (%2$s)</string>
+    <string name="note_full_time">%1$s, %2$s, %3$s (UTC%4$s)</string>
+    <string name="note_created_at">Created %1$s</string>
+    <string name="note_updated_at">Edited %1$s</string>
+    <string name="note_time_details">Note times</string>
+    <string name="show_time_details">Show full dates and time zones</string>
 </resources>

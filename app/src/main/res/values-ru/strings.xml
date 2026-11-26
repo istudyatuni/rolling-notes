@@ -3,4 +3,30 @@
     <string name="default_group_name">Личное</string>
     <string name="empty_notes">В группе «%1$s» пока нет заметок за этот день.</string>
     <string name="notes_load_error">Не удалось загрузить заметки.</string>
+    <string name="previous_day">Предыдущий день</string>
+    <string name="next_day">Следующий день</string>
+    <string name="today">Сегодня</string>
+    <string name="confirm_day">Выбрать</string>
+    <string name="cancel">Отмена</string>
+    <string name="close">Закрыть</string>
+    <plurals name="note_count">
+        <item quantity="one">%1$d запись</item>
+        <item quantity="few">%1$d записи</item>
+        <item quantity="many">%1$d записей</item>
+        <item quantity="other">%1$d записей</item>
+    </plurals>
+    <plurals name="child_note_count">
+        <item quantity="one">%1$d подкарточка</item>
+        <item quantity="few">%1$d подкарточки</item>
+        <item quantity="many">%1$d подкарточек</item>
+        <item quantity="other">%1$d подкарточек</item>
+    </plurals>
+    <string name="note_count_with_children">%1$s (+ %2$d)</string>
+    <string name="note_count_spoken">%1$s, %2$s</string>
+    <string name="note_time_with_edit">%1$s (%2$s)</string>
+    <string name="note_full_time">%1$s, %2$s, %3$s (UTC%4$s)</string>
+    <string name="note_created_at">Создано %1$s</string>
+    <string name="note_updated_at">Изменено %1$s</string>
+    <string name="note_time_details">Время записи</string>
+    <string name="show_time_details">Показать полные даты и часовые пояса</string>
 </resources>
