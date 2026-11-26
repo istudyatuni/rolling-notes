@@ -255,8 +255,15 @@ class RoomNotesRepositoryTest {
     repository.deleteNote(siblingId)
     assertNull(dao.findNote(siblingId))
     assertEquals(rootId, notes().single().note.id)
-    repository.deleteNote(rootId)
-    assertTrue(notes().isEmpty())
+
+    val keptRoot = repository.addNote(group.id, day, "Kept root", created)
+    val selectedChild = repository.addChildNote(keptRoot, "Selected child", created)
+    repository.deleteNotes(setOf(rootId, childId, selectedChild))
+
+    val remaining = notes().single()
+    assertEquals(keptRoot, remaining.note.id)
+    assertTrue(remaining.children.isEmpty())
+    assertNull(dao.findNote(rootId))
     assertNull(dao.findNote(childId))
     assertNull(dao.findNote(grandchildId))
   }

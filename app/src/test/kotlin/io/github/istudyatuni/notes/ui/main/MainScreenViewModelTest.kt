@@ -340,6 +340,67 @@ class MainScreenViewModelTest {
     }
   }
 
+  @Test
+  fun selectsRootsAndChildrenAndRetriesBulkDeletionAfterFailure() = runTest(mainDispatcher) {
+    val root = Note(
+      id = 10, text = "Root", createdAt = created.dateTime, createdZoneId = created.zoneId,
+      groupId = personal.id, day = today, sortOrder = 1,
+    )
+    val child = root.copy(id = 11, text = "Child", groupId = null, day = null, parentId = root.id)
+    val other = root.copy(id = 12, text = "Other", sortOrder = 2)
+    repository.notesForDay = { groupId, day ->
+      if (groupId == personal.id && day == today) {
+        listOf(NoteWithChildren(other, emptyList()), NoteWithChildren(root, listOf(child)))
+      } else emptyList()
+    }
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.onEditorAction(NoteEditorAction.Edit(root))
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Unsaved text"))
+      viewModel.onSelectionAction(NoteSelectionAction.Start)
+      assertEquals(NoteEditorDialog.UnsavedChanges, viewModel.editorState.value.dialog)
+      assertNull(viewModel.selectionState.value)
+      viewModel.onEditorAction(NoteEditorAction.Discard)
+      assertEquals(NoteSelectionState(), viewModel.selectionState.value)
+
+      viewModel.onSelectionAction(NoteSelectionAction.Toggle(child.id))
+      assertEquals(setOf(child.id), viewModel.selectionState.value?.ids)
+      viewModel.onSelectionAction(NoteSelectionAction.SelectAll)
+      assertEquals(setOf(other.id, root.id, child.id), viewModel.selectionState.value?.ids)
+      viewModel.onSelectionAction(NoteSelectionAction.Toggle(root.id))
+      val selected = setOf(other.id, child.id)
+      viewModel.onSelectionAction(NoteSelectionAction.RequestDelete)
+      assertEquals(NoteSelectionState(selected, NoteSelectionStatus.ConfirmingDelete), viewModel.selectionState.value)
+      viewModel.onSelectionAction(NoteSelectionAction.DismissDelete)
+      assertEquals(NoteSelectionState(selected), viewModel.selectionState.value)
+      assertNull(repository.deletedIds)
+
+      repository.failNextWrite = true
+      viewModel.onSelectionAction(NoteSelectionAction.RequestDelete)
+      viewModel.onSelectionAction(NoteSelectionAction.ConfirmDelete)
+      runCurrent()
+      assertEquals(NoteSelectionState(selected, NoteSelectionStatus.DeleteFailed), viewModel.selectionState.value)
+      assertNull(repository.deletedIds)
+
+      viewModel.onSelectionAction(NoteSelectionAction.RequestDelete)
+      viewModel.onSelectionAction(NoteSelectionAction.ConfirmDelete)
+      runCurrent()
+      assertEquals(selected, repository.deletedIds)
+      assertNull(viewModel.selectionState.value)
+
+      viewModel.onSelectionAction(NoteSelectionAction.Start)
+      viewModel.selectDay(today.minusDays(1))
+      assertNull(viewModel.selectionState.value)
+      runCurrent()
+      viewModel.onSelectionAction(NoteSelectionAction.Start)
+      assertNull(viewModel.selectionState.value)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
   private fun assertLoaded(viewModel: MainScreenViewModel, group: Group, day: LocalDate, today: LocalDate) {
     assertEquals(MainScreenUiState.Content(groups, group, day, today, emptyList()), viewModel.uiState.value)
     assertEquals(group.id to day, repository.requestedDay)
@@ -354,6 +415,8 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   var edit: Triple<Long, String, NoteTimestamp>? = null
     private set
   var deletedId: Long? = null
+    private set
+  var deletedIds: Set<Long>? = null
     private set
   var failNextWrite = false
   var notesForDay: (Long, LocalDate) -> List<NoteWithChildren> = { _, _ -> emptyList() }
@@ -403,5 +466,13 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
 
   override suspend fun deleteNote(id: Long) {
     deletedId = id
+  }
+
+  override suspend fun deleteNotes(ids: Set<Long>) {
+    if (failNextWrite) {
+      failNextWrite = false
+      error("Delete failed")
+    }
+    deletedIds = ids
   }
 }

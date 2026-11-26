@@ -81,8 +81,8 @@ internal interface NotesDao {
   @Query("UPDATE notes SET sortOrder = :sortOrder WHERE id = :id")
   suspend fun updateNoteOrder(id: Long, sortOrder: Long)
 
-  @Query("DELETE FROM notes WHERE id = :id")
-  suspend fun deleteNote(id: Long)
+  @Query("DELETE FROM notes WHERE id IN (:ids)")
+  suspend fun deleteNotes(ids: List<Long>)
 }
 
 internal data class NotePosition(val id: Long, val sortOrder: Long)

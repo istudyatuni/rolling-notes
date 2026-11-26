@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
@@ -88,6 +89,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val editorState by viewModel.editorState.collectAsStateWithLifecycle()
   val reorderState by viewModel.reorderState.collectAsStateWithLifecycle()
+  val selectionState by viewModel.selectionState.collectAsStateWithLifecycle()
   val exportState by viewModel.exportState.collectAsStateWithLifecycle()
   MainScreen(
     uiState = uiState,
@@ -102,6 +104,8 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     reorderState = reorderState,
     onToggleReordering = viewModel::toggleReordering,
     onMoveRootNote = viewModel::moveRootNote,
+    selectionState = selectionState,
+    onSelectionAction = viewModel::onSelectionAction,
   )
   exportState?.let { DayExportDialog(it, viewModel::closeExport) }
 }
@@ -121,38 +125,64 @@ internal fun MainScreen(
   reorderState: NoteReorderState = NoteReorderState.Inactive,
   onToggleReordering: () -> Unit = {},
   onMoveRootNote: (Long, Int) -> Unit = { _, _ -> },
+  selectionState: NoteSelectionState? = null,
+  onSelectionAction: (NoteSelectionAction) -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
   val reordering = reorderState != NoteReorderState.Inactive
+  val selecting = selectionState != null
+  val notes = (uiState as? MainScreenUiState.Content)?.notes
+  val noteIds = remember(notes, selecting) { if (selecting) notes.orEmpty().noteIds() else emptySet() }
   val keyboard = LocalSoftwareKeyboardController.current
   BackHandler(enabled = hasDraft && editorState.dialog == null && !WindowInsets.isImeVisible) {
     onEditorAction(NoteEditorAction.Back)
   }
   BackHandler(enabled = reordering, onBack = onToggleReordering)
+  BackHandler(enabled = selecting) { onSelectionAction(NoteSelectionAction.Cancel) }
   LaunchedEffect(hasDraft) {
     if (!hasDraft) keyboard?.hide()
   }
 
   NoteEditorDialogs(editorState, onEditorAction)
+  if (selectionState?.status == NoteSelectionStatus.ConfirmingDelete) {
+    DeleteSelectedNotesDialog(
+      includesChildren = notes.orEmpty().any { it.note.id in selectionState.ids && it.children.isNotEmpty() },
+      onAction = onSelectionAction,
+    )
+  }
   Scaffold(
     topBar = {
       Column {
         TopAppBar(
           title = {
-            Text(stringResource(if (reordering) R.string.reorder_notes else R.string.notes_title))
+            if (!selecting) Text(stringResource(if (reordering) R.string.reorder_notes else R.string.notes_title))
+          },
+          navigationIcon = {
+            if (selectionState != null) {
+              IconButton(
+                onClick = { onSelectionAction(NoteSelectionAction.Cancel) },
+                enabled = !selectionState.isDeleting,
+              ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cancel_note_selection))
+              }
+            }
           },
           actions = {
-            if (reordering) {
-              TextButton(onClick = onToggleReordering, enabled = reorderState != NoteReorderState.Moving) {
-                Text(stringResource(R.string.finish_reordering))
+            when {
+              selectionState != null -> NoteSelectionActions(selectionState, noteIds, onSelectionAction)
+              reordering -> {
+                TextButton(onClick = onToggleReordering, enabled = reorderState != NoteReorderState.Moving) {
+                  Text(stringResource(R.string.finish_reordering))
+                }
               }
-            } else {
-              NotesMenu(
+              else -> NotesMenu(
                 onOpenSettings = onOpenSettings,
                 onOpenExport = onOpenExport,
                 onOpenReordering = onToggleReordering,
+                onStartSelection = { onSelectionAction(NoteSelectionAction.Start) },
                 canExport = uiState is MainScreenUiState.Content && !editorState.isWriting,
-                canReorder = uiState is MainScreenUiState.Content && uiState.notes != null,
+                canReorder = notes != null,
+                canSelect = !notes.isNullOrEmpty() && !editorState.isWriting,
               )
             }
           },
@@ -160,9 +190,14 @@ internal fun MainScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
           ),
         )
-        if (reorderState == NoteReorderState.Failed) {
+        val error = when {
+          selectionState?.status == NoteSelectionStatus.DeleteFailed -> R.string.note_delete_error
+          reorderState == NoteReorderState.Failed -> R.string.note_reorder_error
+          else -> null
+        }
+        if (error != null) {
           Text(
-            stringResource(R.string.note_reorder_error),
+            stringResource(error),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             color = MaterialTheme.colorScheme.error,
           )
@@ -175,7 +210,7 @@ internal fun MainScreen(
       }
     },
     floatingActionButton = {
-      if (uiState is MainScreenUiState.Content && !reordering) {
+      if (uiState is MainScreenUiState.Content && !reordering && !selecting) {
         FloatingActionButton(onClick = { onEditorAction(NoteEditorAction.Add) }) {
           Icon(Icons.Filled.Add, stringResource(R.string.add_note))
         }
@@ -198,6 +233,8 @@ internal fun MainScreen(
           modifier = content,
           reorderState = reorderState,
           onMoveRootNote = onMoveRootNote,
+          selectionState = selectionState,
+          onToggleSelection = { onSelectionAction(NoteSelectionAction.Toggle(it)) },
         ) {
           DayHeader(uiState, onSelectDay, onShiftDay, onShowToday)
         }
@@ -211,8 +248,10 @@ private fun NotesMenu(
   onOpenSettings: () -> Unit,
   onOpenExport: () -> Unit,
   onOpenReordering: () -> Unit,
+  onStartSelection: () -> Unit,
   canExport: Boolean,
   canReorder: Boolean,
+  canSelect: Boolean,
 ) {
   var expanded by remember { mutableStateOf(false) }
   Box {
@@ -226,6 +265,14 @@ private fun NotesMenu(
         onClick = {
           expanded = false
           onOpenExport()
+        },
+      )
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.select_notes)) },
+        enabled = canSelect,
+        onClick = {
+          expanded = false
+          onStartSelection()
         },
       )
       DropdownMenuItem(
@@ -255,12 +302,16 @@ private fun NotesList(
   modifier: Modifier,
   reorderState: NoteReorderState,
   onMoveRootNote: (Long, Int) -> Unit,
+  selectionState: NoteSelectionState?,
+  onToggleSelection: (Long) -> Unit,
   header: @Composable () -> Unit,
 ) {
   val notes = uiState.notes
   val entries = notes.orEmpty()
   val reordering = reorderState != NoteReorderState.Inactive
-  val draft = editorState.draft?.takeIf { it.groupId == uiState.group.id && it.day.isEqual(uiState.day) }
+  val draft = editorState.draft?.takeIf {
+    selectionState == null && it.groupId == uiState.group.id && it.day.isEqual(uiState.day)
+  }
   val rootIndex = draft?.rootId?.let { rootId ->
     notes?.indexOfFirst { entry ->
       entry.note.id == rootId &&
@@ -303,7 +354,12 @@ private fun NotesList(
     modifier = if (reordering) modifier.then(reorder.viewportModifier) else modifier,
     state = listState,
     userScrollEnabled = reorder.draggedId == null,
-    contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = if (reordering) 12.dp else 88.dp),
+    contentPadding = PaddingValues(
+      start = 16.dp,
+      top = 12.dp,
+      end = 16.dp,
+      bottom = if (reordering || selectionState != null) 12.dp else 88.dp,
+    ),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item(key = "day-header") { header() }
@@ -343,7 +399,14 @@ private fun NotesList(
           }
         }
       } else {
-        NoteCard(entry, draft?.takeIf { it.rootId == id }, onEditorAction, editor)
+        NoteCard(
+          entry = entry,
+          draft = draft?.takeIf { it.rootId == id },
+          onEditorAction = onEditorAction,
+          editor = editor,
+          selection = selectionState,
+          onToggleSelection = onToggleSelection,
+        )
       }
     }
   }

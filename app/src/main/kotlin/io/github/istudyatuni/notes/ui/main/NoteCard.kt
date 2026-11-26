@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -17,8 +18,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,41 +60,87 @@ internal fun NoteCard(
   draft: NoteDraft?,
   onEditorAction: (NoteEditorAction) -> Unit,
   editor: @Composable () -> Unit,
+  selection: NoteSelectionState?,
+  onToggleSelection: (Long) -> Unit,
 ) {
   val note = entry.note
   val addingChild = draft != null && draft.noteId == null
   val bottomPadding = if (addingChild || entry.children.isNotEmpty()) 16.dp else 0.dp
   NoteCardSurface {
     Column(
-      modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = bottomPadding),
+      modifier = Modifier
+        .toggleNoteSelection(note.id, selection, onToggleSelection)
+        .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = bottomPadding),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      if (draft?.noteId == note.id) {
-        editor()
+      if (selection != null) {
+        NoteSelectionContent(note, selection)
       } else {
-        Text(note.text, style = MaterialTheme.typography.bodyLarge)
+        if (draft?.noteId == note.id) {
+          editor()
+        } else {
+          Text(note.text, style = MaterialTheme.typography.bodyLarge)
+        }
+        NoteActions(note, draft?.noteId == note.id, onEditorAction)
       }
-      NoteActions(note, draft?.noteId == note.id, onEditorAction)
       if (addingChild) {
         ChildSurface { Box(Modifier.padding(bottom = 8.dp)) { editor() } }
       }
       for (child in entry.children) {
         key(child.id) {
-          ChildSurface {
-            val editing = draft?.noteId == child.id
-            if (editing) {
-              editor()
+          ChildSurface(contentModifier = Modifier.toggleNoteSelection(child.id, selection, onToggleSelection)) {
+            if (selection != null) {
+              NoteSelectionContent(child, selection)
             } else {
-              Text(
-                child.text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+              val editing = draft?.noteId == child.id
+              if (editing) {
+                editor()
+              } else {
+                Text(
+                  child.text,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              NoteActions(child, editing, onEditorAction)
             }
-            NoteActions(child, editing, onEditorAction)
           }
         }
       }
+    }
+  }
+}
+
+private fun Modifier.toggleNoteSelection(
+  id: Long,
+  selection: NoteSelectionState?,
+  onToggle: (Long) -> Unit,
+): Modifier = if (selection == null) this else toggleable(
+  value = id in selection.ids,
+  enabled = !selection.isDeleting,
+  role = Role.Checkbox,
+  onValueChange = { onToggle(id) },
+)
+
+@Composable
+private fun NoteSelectionContent(note: Note, selection: NoteSelectionState) {
+  val subnote = note.parentId != null
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .sizeIn(minHeight = 48.dp)
+      .padding(bottom = 4.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.Top,
+  ) {
+    Checkbox(checked = note.id in selection.ids, onCheckedChange = null, enabled = !selection.isDeleting)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(
+        note.text,
+        style = if (subnote) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+        color = if (subnote) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
+      )
+      NoteTime(note, interactive = false)
     }
   }
 }
@@ -128,7 +177,7 @@ private fun NoteCardSurface(dragging: Boolean = false, content: @Composable Colu
 }
 
 @Composable
-private fun ChildSurface(content: @Composable () -> Unit) {
+private fun ChildSurface(contentModifier: Modifier = Modifier, content: @Composable () -> Unit) {
   val colors = MaterialTheme.colorScheme
   Surface(
     modifier = Modifier.fillMaxWidth(),
@@ -136,7 +185,7 @@ private fun ChildSurface(content: @Composable () -> Unit) {
     color = colors.onSurface.copy(alpha = 0.05f).compositeOver(colors.surfaceContainerHighest),
     contentColor = colors.onSurface,
   ) {
-    Column(Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)) {
+    Column(contentModifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)) {
       content()
     }
   }
@@ -165,7 +214,16 @@ private fun NoteActions(
 }
 
 @Composable
-private fun NoteTime(note: Note) {
+private fun NoteTime(note: Note, interactive: Boolean = true) {
+  val createdTime = note.createdAt.format(clockFormat)
+  val timeLabel = note.updatedAt?.let {
+    stringResource(R.string.note_time_with_edit, createdTime, it.format(clockFormat))
+  } ?: createdTime
+  if (!interactive) {
+    NoteTimeLabel(timeLabel)
+    return
+  }
+
   val locale = LocalConfiguration.current.locales[0]
   val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale) }
   val created = stringResource(
@@ -175,10 +233,6 @@ private fun NoteTime(note: Note) {
   val updated = note.updatedAt?.let { time ->
     stringResource(R.string.note_updated_at, formattedTimestamp(time, note.updatedZoneId ?: time.offset, dateFormat))
   }
-  val createdTime = note.createdAt.format(clockFormat)
-  val timeLabel = note.updatedAt?.let {
-    stringResource(R.string.note_time_with_edit, createdTime, it.format(clockFormat))
-  } ?: createdTime
   val spoken = listOfNotNull(created, updated).joinToString("\n")
   var showDetails by rememberSaveable { mutableStateOf(false) }
 
@@ -193,11 +247,7 @@ private fun NoteTime(note: Note) {
       .clearAndSetSemantics { contentDescription = spoken },
     contentAlignment = Alignment.CenterStart,
   ) {
-    Text(
-      timeLabel,
-      style = MaterialTheme.typography.labelMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    NoteTimeLabel(timeLabel)
   }
   if (showDetails) {
     AlertDialog(
@@ -209,6 +259,15 @@ private fun NoteTime(note: Note) {
       },
     )
   }
+}
+
+@Composable
+private fun NoteTimeLabel(timeLabel: String) {
+  Text(
+    timeLabel,
+    style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
 }
 
 @Composable

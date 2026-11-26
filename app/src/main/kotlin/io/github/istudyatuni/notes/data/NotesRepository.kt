@@ -26,6 +26,7 @@ interface NotesRepository {
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
   suspend fun moveRootNote(id: Long, offset: Int)
   suspend fun deleteNote(id: Long)
+  suspend fun deleteNotes(ids: Set<Long>)
 }
 
 internal class RoomNotesRepository(
@@ -172,7 +173,17 @@ internal class RoomNotesRepository(
     }
   }
 
-  override suspend fun deleteNote(id: Long) = dao.deleteNote(id)
+  override suspend fun deleteNote(id: Long) = dao.deleteNotes(listOf(id))
+
+  override suspend fun deleteNotes(ids: Set<Long>) {
+    if (ids.isEmpty()) return
+    database.withTransaction {
+      // Older Android SQLite versions support up to 999 bind parameters per statement.
+      for (batch in ids.chunked(999)) {
+        dao.deleteNotes(batch)
+      }
+    }
+  }
 }
 
 private const val SELECTED_GROUP_KEY = "selected_group_id"

@@ -10,7 +10,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
@@ -94,6 +98,71 @@ class MainScreenTest {
     composeTestRule.onNodeWithText(activity.getString(R.string.note_time_details)).assertIsDisplayed()
     composeTestRule.onNodeWithText("Europe/Moscow", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("America/Los_Angeles", substring = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun showsSelectionControlsAndMakesNotesAndSubnotesToggleable() {
+    val activity = composeTestRule.activity
+    val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)
+    val entries = listOf(NoteWithChildren(root, listOf(child)))
+    var selection by mutableStateOf<NoteSelectionState?>(null)
+    val actions = mutableListOf<NoteSelectionAction>()
+
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        selectionState = selection,
+        onSelectionAction = { actions.add(it) },
+      )
+    }
+
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.more_options)).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.select_notes)).performClick()
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(NoteSelectionAction.Start), actions)
+      selection = NoteSelectionState()
+    }
+
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.add_note)).assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.add_subnote)).assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_note)).assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_subnote)).assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.select_all_notes)).assertIsDisplayed()
+    val delete = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.delete_selected_notes))
+    delete.assertIsNotEnabled()
+
+    val rootCard = composeTestRule.onNodeWithText(root.text)
+    val rootTop = rootCard.fetchSemanticsNode().boundsInRoot.top
+    val textTop = composeTestRule.onNodeWithText(root.text, useUnmergedTree = true)
+      .fetchSemanticsNode().boundsInRoot.top
+    rootCard.performTouchInput {
+      click(Offset(center.x, textTop - rootTop - 8.dp.toPx()))
+    }
+
+    val childCard = composeTestRule.onNodeWithText(child.text)
+    val childLeft = childCard.fetchSemanticsNode().boundsInRoot.left
+    val listLeft = composeTestRule.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot.left
+    childCard.assertIsOff().performTouchInput {
+      val childSurfaceLeft = listLeft + 2 * 16.dp.roundToPx()
+      click(Offset(childSurfaceLeft - childLeft + 4.dp.toPx(), center.y))
+    }
+    composeTestRule.runOnIdle {
+      assertEquals(
+        listOf(NoteSelectionAction.Start, NoteSelectionAction.Toggle(root.id), NoteSelectionAction.Toggle(child.id)),
+        actions,
+      )
+      selection = NoteSelectionState(setOf(child.id))
+    }
+    childCard.assertIsOn()
+    rootCard.assertIsOff()
+    delete.performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSelectionAction.RequestDelete, actions.last()) }
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.cancel_note_selection)).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSelectionAction.Cancel, actions.last()) }
   }
 
   @Test

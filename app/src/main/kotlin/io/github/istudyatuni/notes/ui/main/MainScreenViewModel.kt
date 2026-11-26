@@ -39,6 +39,8 @@ class MainScreenViewModel(
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
   private val mutableReorderState = MutableStateFlow(NoteReorderState.Inactive)
   internal val reorderState: StateFlow<NoteReorderState> = mutableReorderState.asStateFlow()
+  private val mutableSelectionState = MutableStateFlow<NoteSelectionState?>(null)
+  internal val selectionState: StateFlow<NoteSelectionState?> = mutableSelectionState.asStateFlow()
   private val mutableExportState = MutableStateFlow<DayExportState?>(null)
   internal val exportState: StateFlow<DayExportState?> = mutableExportState.asStateFlow()
   private var exportJob: Job? = null
@@ -85,7 +87,7 @@ class MainScreenViewModel(
   fun selectGroup(groupId: Long) {
     val selectedId = editorState.value.draft?.groupId ?: notesRepository.selectedGroupId.value
     if (groupId != selectedId) {
-      requestEditorExit { notesRepository.selectGroup(groupId) }
+      changeNotesContext { notesRepository.selectGroup(groupId) }
     }
   }
 
@@ -119,6 +121,7 @@ class MainScreenViewModel(
   }
 
   internal fun toggleReordering() {
+    if (selectionState.value != null) return
     when (reorderState.value) {
       NoteReorderState.Inactive -> requestEditorExit { mutableReorderState.value = NoteReorderState.Ready }
       NoteReorderState.Ready, NoteReorderState.Failed -> mutableReorderState.value = NoteReorderState.Inactive
@@ -146,10 +149,81 @@ class MainScreenViewModel(
     }
   }
 
+  internal fun onSelectionAction(action: NoteSelectionAction) {
+    val state = selectionState.value
+    val groupId = editorState.value.draft?.groupId ?: notesRepository.selectedGroupId.value
+    val notes = (uiState.value as? MainScreenUiState.Content)
+      ?.takeIf { it.day == dates.value.day && it.group.id == groupId }
+      ?.notes.orEmpty()
+    if (action == NoteSelectionAction.Start) {
+      if (state == null && reorderState.value == NoteReorderState.Inactive && notes.isNotEmpty()) {
+        requestEditorExit { mutableSelectionState.value = NoteSelectionState() }
+      }
+      return
+    }
+    if (state == null || state.isDeleting) return
+    if (state.status == NoteSelectionStatus.ConfirmingDelete) {
+      when (action) {
+        NoteSelectionAction.ConfirmDelete -> deleteSelectedNotes(state.ids intersect notes.noteIds())
+        NoteSelectionAction.DismissDelete -> mutableSelectionState.value =
+          state.copy(status = NoteSelectionStatus.Selecting)
+        else -> Unit
+      }
+      return
+    }
+    when (action) {
+      NoteSelectionAction.Cancel -> mutableSelectionState.value = null
+      is NoteSelectionAction.Toggle -> {
+        val id = action.id
+        if (id in state.ids) {
+          mutableSelectionState.value = NoteSelectionState(state.ids - id)
+        } else if (notes.any { it.note.id == id || it.children.any { child -> child.id == id } }) {
+          mutableSelectionState.value = NoteSelectionState(state.ids + id)
+        }
+      }
+      NoteSelectionAction.SelectAll -> mutableSelectionState.value = NoteSelectionState(notes.noteIds())
+      NoteSelectionAction.RequestDelete -> {
+        val ids = state.ids intersect notes.noteIds()
+        if (ids.isNotEmpty()) {
+          mutableSelectionState.value = NoteSelectionState(ids, NoteSelectionStatus.ConfirmingDelete)
+        }
+      }
+      else -> Unit
+    }
+  }
+
+  private fun deleteSelectedNotes(ids: Set<Long>) {
+    if (ids.isEmpty()) {
+      mutableSelectionState.value = NoteSelectionState()
+      return
+    }
+    val deleting = NoteSelectionState(ids, NoteSelectionStatus.Deleting)
+    mutableSelectionState.value = deleting
+    viewModelScope.launch {
+      val result = try {
+        notesRepository.deleteNotes(ids)
+        null
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (_: Exception) {
+        deleting.copy(status = NoteSelectionStatus.DeleteFailed)
+      }
+      mutableSelectionState.compareAndSet(deleting, result)
+    }
+  }
+
+  private fun changeNotesContext(action: () -> Unit) {
+    if (selectionState.value?.isDeleting == true) return
+    requestEditorExit {
+      mutableSelectionState.value = null
+      action()
+    }
+  }
+
   fun selectDay(day: LocalDate) {
     val selection = dates.value
     if (!day.isEqual(selection.day) && day <= selection.today) {
-      requestEditorExit { dates.update { it.select(day) } }
+      changeNotesContext { dates.update { it.select(day) } }
     }
   }
 
@@ -158,19 +232,21 @@ class MainScreenViewModel(
   fun showToday() {
     val selection = dates.value
     if (!selection.day.isEqual(selection.today)) {
-      requestEditorExit { dates.update { it.copy(archiveDay = null) } }
+      changeNotesContext { dates.update { it.copy(archiveDay = null) } }
     }
   }
 
   fun refreshToday() {
     val today = currentDate()
     val draft = editorState.value.draft
+    val previousDay = dates.value.day
     dates.update { DaySelection(today, draft?.day ?: it.archiveDay?.takeIf { day -> day < today }) }
+    if (dates.value.day != previousDay) mutableSelectionState.value = null
   }
 
   internal fun onEditorAction(action: NoteEditorAction) {
     val state = editorState.value
-    if (state.isWriting || reorderState.value != NoteReorderState.Inactive) return
+    if (state.isWriting || reorderState.value != NoteReorderState.Inactive || selectionState.value != null) return
     when (action) {
       NoteEditorAction.Add -> openEditor()
       is NoteEditorAction.AddChild -> openEditor(parentId = action.parentId)
