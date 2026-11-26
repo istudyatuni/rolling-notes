@@ -8,15 +8,19 @@ internal fun formatDayMarkdown(
   day: LocalDate,
   groupName: String,
   notes: List<NoteWithChildren>,
+  includeHeader: Boolean = true,
+  includeSeparators: Boolean = true,
 ): String = buildString {
-  appendLine("---")
-  appendLine("date: $day")
-  appendLine("group: ${groupName.yamlString()}")
-  appendLine("---")
+  if (includeHeader) {
+    appendLine("---")
+    appendLine("date: $day")
+    appendLine("group: ${groupName.yamlString()}")
+    appendLine("---")
+  }
 
   notes.sortedBy { it.note.sortOrder }.forEachIndexed { index, entry ->
-    if (index > 0) append("\n---\n")
-    appendLine()
+    if (index > 0 && includeSeparators) append("\n---\n")
+    if (includeHeader || index > 0) appendLine()
     appendLine(entry.note.text)
     if (entry.children.isNotEmpty()) {
       appendLine()

@@ -46,6 +46,8 @@
     <string name="more_groups">More</string>
     <string name="export_day">Export day</string>
     <string name="markdown_preview">Markdown preview</string>
+    <string name="export_include_header">Header</string>
+    <string name="export_include_separators">Separators between notes</string>
     <string name="copy_markdown">Copy</string>
     <string name="markdown_copied">Copied</string>
     <string name="markdown_copy_error">Couldn’t copy the Markdown.</string>

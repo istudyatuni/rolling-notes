@@ -38,6 +38,28 @@ class DayMarkdownTest {
   }
 
   @Test
+  fun omitsHeaderAndNoteSeparatorsIndependently() {
+    val notes = listOf(
+      NoteWithChildren(first.copy(text = "First card"), emptyList()),
+      NoteWithChildren(first.copy(id = 3, text = "Second card", sortOrder = 3), emptyList()),
+    )
+
+    assertEquals(
+      "First card\n\n---\n\nSecond card\n",
+      formatDayMarkdown(day, "Personal", notes, includeHeader = false),
+    )
+    assertEquals(
+      "---\ndate: 2026-11-26\ngroup: \"Personal\"\n---\n\nFirst card\n\nSecond card\n",
+      formatDayMarkdown(day, "Personal", notes, includeSeparators = false),
+    )
+    assertEquals(
+      "First card\n\nSecond card\n",
+      formatDayMarkdown(day, "Personal", notes, includeHeader = false, includeSeparators = false),
+    )
+    assertEquals("", formatDayMarkdown(day, "Personal", emptyList(), includeHeader = false))
+  }
+
+  @Test
   fun rendersOnlyTheHeaderOnAnEmptyDayAndAlwaysQuotesGroupNames() {
     val names = mapOf(
       "Personal" to "\"Personal\"",

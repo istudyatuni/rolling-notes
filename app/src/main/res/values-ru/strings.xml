@@ -49,6 +49,8 @@
     <string name="more_groups">Ещё</string>
     <string name="export_day">Экспортировать день</string>
     <string name="markdown_preview">Предпросмотр Markdown</string>
+    <string name="export_include_header">Заголовок</string>
+    <string name="export_include_separators">Разделители между заметками</string>
     <string name="copy_markdown">Скопировать</string>
     <string name="markdown_copied">Скопировано</string>
     <string name="markdown_copy_error">Не удалось скопировать Markdown.</string>
