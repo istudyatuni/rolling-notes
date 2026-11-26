@@ -33,12 +33,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,6 +53,7 @@ import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.ui.GroupIcon
 import io.github.istudyatuni.notes.ui.displayName
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,6 +177,14 @@ private fun GroupEditorDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(if (group == null) R.string.add_group else R.string.edit_group)) },
     text = {
+      val nameFocus = remember { FocusRequester() }
+      if (group == null) {
+        val windowInfo = LocalWindowInfo.current
+        LaunchedEffect(windowInfo, nameFocus) {
+          snapshotFlow { windowInfo.isWindowFocused }.first { it }
+          nameFocus.requestFocus()
+        }
+      }
       Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
           value = visibleName,
@@ -177,7 +192,7 @@ private fun GroupEditorDialog(
             name = it
             nameEdited = true
           },
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
           enabled = !state.isWriting,
           label = { Text(stringResource(R.string.group_name)) },
           singleLine = true,
