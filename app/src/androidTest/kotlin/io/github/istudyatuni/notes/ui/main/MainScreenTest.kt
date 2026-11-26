@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,8 +20,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
@@ -97,9 +100,11 @@ class MainScreenTest {
   fun dropsCardAcrossTwoNeighborsAndIgnoresCancelledDrag() {
     val activity = composeTestRule.activity
     val moveNote = activity.getString(R.string.reorder_note)
+    val child = root.copy(id = 4, text = "Child note", groupId = null, day = null, parentId = root.id)
+    val multilineNote = root.copy(id = 2, text = "A taller note\nSecond line\nThird line")
     val entries = listOf(
-      NoteWithChildren(root, emptyList()),
-      NoteWithChildren(root.copy(id = 2, text = "A taller note\nSecond line\nThird line"), emptyList()),
+      NoteWithChildren(root, listOf(child)),
+      NoteWithChildren(multilineNote, emptyList()),
       NoteWithChildren(root.copy(id = 3, text = "Last note"), emptyList()),
     )
     val moves = mutableListOf<Pair<Long, Int>>()
@@ -115,6 +120,13 @@ class MainScreenTest {
         onMoveRootNote = { id, offset -> moves.add(id to offset) },
       )
     }
+
+    composeTestRule.onNodeWithText(child.text).assertDoesNotExist()
+    val layouts = mutableListOf<TextLayoutResult>()
+    composeTestRule.onNodeWithText(multilineNote.text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+    assertEquals(1, layouts.single().lineCount)
 
     val handles = composeTestRule.onAllNodesWithContentDescription(moveNote)
     val first = handles[0]

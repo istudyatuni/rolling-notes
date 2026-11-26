@@ -338,13 +338,7 @@ private fun NotesList(
       val id = entry.note.id
       if (reordering) {
         ReorderableItem(reorder, id) { dragging, handle ->
-          NoteCard(
-            entry = entry,
-            draft = null,
-            onEditorAction = onEditorAction,
-            editor = editor,
-            dragging = dragging,
-          ) {
+          ReorderNoteCard(entry.note.text, dragging) {
             handle(stringResource(R.string.reorder_note))
           }
         }
