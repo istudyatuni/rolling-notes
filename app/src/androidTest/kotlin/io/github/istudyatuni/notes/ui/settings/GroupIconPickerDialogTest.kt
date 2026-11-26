@@ -2,12 +2,16 @@ package io.github.istudyatuni.notes.ui.settings
 
 import android.graphics.drawable.VectorDrawable
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import io.github.istudyatuni.notes.ui.DEFAULT_GROUP_ICON_KEY
 import io.github.istudyatuni.notes.ui.groupIconDrawables
 import org.junit.Assert.assertEquals
@@ -41,10 +45,10 @@ class GroupIconPickerDialogTest {
       )
     }
 
-    composeTestRule.onNodeWithContentDescription("a arrow down").assertIsDisplayed()
+    onView(withContentDescription("a arrow down")).check(matches(isDisplayed()))
     composeTestRule.onNode(hasSetTextAction()).performClick().performTextInput("OOK OP")
-    composeTestRule.onNodeWithContentDescription("a arrow down").assertDoesNotExist()
-    composeTestRule.onNodeWithContentDescription("book open").assertIsDisplayed().performClick()
+    onView(withContentDescription("a arrow down")).check(doesNotExist())
+    onView(withContentDescription("book open")).check(matches(isDisplayed())).perform(click())
     composeTestRule.runOnIdle { assertEquals("book-open", selection) }
   }
 }
