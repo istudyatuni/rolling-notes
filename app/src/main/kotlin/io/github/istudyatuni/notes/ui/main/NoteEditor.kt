@@ -1,0 +1,161 @@
+package io.github.istudyatuni.notes.ui.main
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import io.github.istudyatuni.notes.R
+import kotlinx.coroutines.flow.collectLatest
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NoteEditor(
+  draft: NoteDraft,
+  state: NoteEditorState,
+  onAction: (NoteEditorAction) -> Unit,
+) {
+  val focusRequester = remember { FocusRequester() }
+  val bringIntoViewRequester = remember { BringIntoViewRequester() }
+  val keyboard = LocalSoftwareKeyboardController.current
+  val ime = WindowInsets.ime
+  val density = LocalDensity.current
+
+  LaunchedEffect(state.dialog) {
+    if (state.dialog == null && !state.isWriting) {
+      focusRequester.requestFocus()
+      keyboard?.show()
+      bringIntoViewRequester.bringIntoView()
+    }
+  }
+  LaunchedEffect(ime, density) {
+    snapshotFlow { ime.getBottom(density) }.collectLatest { bottom ->
+      if (bottom > 0) {
+        withFrameNanos {}
+        bringIntoViewRequester.bringIntoView()
+      }
+    }
+  }
+
+  Column(
+    modifier = Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    val label = if (draft.parentId == null) R.string.note_text else R.string.subnote_text
+    OutlinedTextField(
+      value = draft.text,
+      onValueChange = { onAction(NoteEditorAction.ChangeText(it)) },
+      modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+      label = { Text(stringResource(label)) },
+      minLines = 3,
+      maxLines = 5,
+      readOnly = state.isWriting,
+      keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    )
+    val error = when (state.error) {
+      NoteEditorError.Save -> R.string.note_save_error
+      NoteEditorError.Delete -> R.string.note_delete_error
+      null -> null
+    }
+    if (error != null) {
+      Text(
+        stringResource(error),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+      )
+    }
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+    ) {
+      if (draft.noteId != null) {
+        TextButton(
+          onClick = { onAction(NoteEditorAction.RequestDelete) },
+          enabled = !state.isWriting,
+        ) {
+          Text(stringResource(R.string.delete_note))
+        }
+      }
+      TextButton(onClick = { onAction(NoteEditorAction.Cancel) }, enabled = !state.isWriting) {
+        Text(stringResource(R.string.cancel))
+      }
+      Button(onClick = { onAction(NoteEditorAction.Save) }, enabled = draft.canSave && !state.isWriting) {
+        Text(stringResource(R.string.save_note))
+      }
+    }
+  }
+}
+
+@Composable
+internal fun NoteEditorDialogs(state: NoteEditorState, onAction: (NoteEditorAction) -> Unit) {
+  val draft = state.draft ?: return
+  val dismiss = { onAction(NoteEditorAction.DismissDialog) }
+  when (state.dialog) {
+    NoteEditorDialog.UnsavedChanges -> AlertDialog(
+      onDismissRequest = dismiss,
+      title = { Text(stringResource(R.string.unsaved_note_title)) },
+      text = { Text(stringResource(R.string.unsaved_note_message)) },
+      confirmButton = {
+        TextButton(onClick = { onAction(NoteEditorAction.Save) }, enabled = draft.canSave) {
+          Text(stringResource(R.string.save_note))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = dismiss) { Text(stringResource(R.string.keep_editing_note)) }
+        TextButton(onClick = { onAction(NoteEditorAction.Discard) }) {
+          Text(stringResource(R.string.discard_note))
+        }
+      },
+    )
+    NoteEditorDialog.Delete -> AlertDialog(
+      onDismissRequest = dismiss,
+      title = {
+        val title = if (draft.parentId == null) R.string.delete_note_title else R.string.delete_subnote_title
+        Text(stringResource(title))
+      },
+      text = if (draft.parentId == null) {
+        { Text(stringResource(R.string.delete_note_message)) }
+      } else {
+        null
+      },
+      confirmButton = {
+        TextButton(onClick = { onAction(NoteEditorAction.ConfirmDelete) }) {
+          Text(stringResource(R.string.delete_note))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) }
+      },
+    )
+    null -> Unit
+  }
+}

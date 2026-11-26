@@ -4,14 +4,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,7 +49,13 @@ private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val offsetFormat = DateTimeFormatter.ofPattern("xxx")
 
 @Composable
-internal fun NoteCard(entry: NoteWithChildren) {
+internal fun NoteCard(
+  entry: NoteWithChildren,
+  draft: NoteDraft?,
+  onEditorAction: (NoteEditorAction) -> Unit,
+  editor: @Composable () -> Unit,
+) {
+  val note = entry.note
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.extraLarge,
@@ -53,25 +65,59 @@ internal fun NoteCard(entry: NoteWithChildren) {
       modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Text(entry.note.text, style = MaterialTheme.typography.bodyLarge)
-      for (child in entry.children) {
-        key(child.id) { ChildCard(child) }
+      if (draft?.noteId == note.id) {
+        editor()
+      } else {
+        Text(note.text, style = MaterialTheme.typography.bodyLarge)
       }
-      NoteTime(entry.note)
+      if (draft != null && draft.noteId == null) {
+        ChildSurface { Box(Modifier.padding(bottom = 8.dp)) { editor() } }
+      }
+      for (child in entry.children) {
+        key(child.id) {
+          ChildSurface {
+            val editing = draft?.noteId == child.id
+            if (editing) {
+              editor()
+            } else {
+              Text(child.text, style = MaterialTheme.typography.bodyMedium)
+            }
+            NoteActions(child, editing, onEditorAction)
+          }
+        }
+      }
+      NoteActions(note, draft?.noteId == note.id, onEditorAction)
     }
   }
 }
 
 @Composable
-private fun ChildCard(note: Note) {
+private fun ChildSurface(content: @Composable () -> Unit) {
   Surface(
     modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
     shape = MaterialTheme.shapes.large,
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
   ) {
     Column(Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)) {
-      Text(note.text, style = MaterialTheme.typography.bodyMedium)
-      NoteTime(note)
+      content()
+    }
+  }
+}
+
+@Composable
+private fun NoteActions(note: Note, editing: Boolean, onEditorAction: (NoteEditorAction) -> Unit) {
+  Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.weight(1f)) { NoteTime(note) }
+    if (!editing) {
+      IconButton(onClick = { onEditorAction(NoteEditorAction.Edit(note)) }) {
+        val label = if (note.parentId == null) R.string.edit_note else R.string.edit_subnote
+        Icon(Icons.Filled.Edit, stringResource(label))
+      }
+    }
+    if (note.parentId == null) {
+      IconButton(onClick = { onEditorAction(NoteEditorAction.AddChild(note.id)) }) {
+        Icon(Icons.Filled.Add, stringResource(R.string.add_subnote))
+      }
     }
   }
 }

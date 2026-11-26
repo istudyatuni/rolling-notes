@@ -1,6 +1,7 @@
 package io.github.istudyatuni.notes
 
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -19,7 +20,7 @@ fun MainNavigation(notesRepository: NotesRepository) {
     entryProvider =
       entryProvider {
         entry<Main> {
-          MainScreen(viewModel = viewModel { MainScreenViewModel(notesRepository) })
+          MainScreen(viewModel = viewModel { MainScreenViewModel(notesRepository, createSavedStateHandle()) })
         }
       },
   )

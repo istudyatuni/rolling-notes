@@ -1,69 +1,210 @@
 package io.github.istudyatuni.notes.ui.main
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
+import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 class MainScreenViewModel(
-  notesRepository: NotesRepository,
+  private val notesRepository: NotesRepository,
+  private val savedStateHandle: SavedStateHandle,
+  private val currentTimestamp: () -> NoteTimestamp = { NoteTimestamp.now() },
   private val currentDate: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
-  private val selectedGroupId = MutableStateFlow<Long?>(null)
-  private val dates = MutableStateFlow(DaySelection(today = currentDate()))
+  private val mutableEditorState = MutableStateFlow(NoteEditorState(draft = savedStateHandle[DRAFT_KEY]))
+  internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
+  private val selectedGroupId = MutableStateFlow(editorState.value.draft?.groupId)
+  private val dates = MutableStateFlow(DaySelection(today = currentDate(), archiveDay = editorState.value.draft?.day))
+  private var pendingAction: (() -> Unit)? = null
 
   @OptIn(ExperimentalCoroutinesApi::class)
   val uiState: StateFlow<MainScreenUiState> =
-    combine(notesRepository.observeGroups(), selectedGroupId, dates) { groups, groupId, selection ->
+    combine(
+      notesRepository.observeGroups(),
+      selectedGroupId,
+      dates.map { it.day }.distinctUntilChanged(),
+    ) { groups, groupId, day ->
       MainScreenUiState.Content(
         groups = groups,
         group = groups.firstOrNull { it.id == groupId } ?: groups.first(),
-        day = selection.day,
-        today = selection.today,
+        day = day,
+        today = dates.value.today,
       )
     }
       .flatMapLatest { content ->
         notesRepository.observeNotes(content.group.id, content.day)
-          .map<List<NoteWithChildren>, MainScreenUiState> { content.copy(notes = it) }
+          .map { content.copy(notes = it) }
           .onStart { emit(content) }
+      }
+      .combine<MainScreenUiState.Content, LocalDate, MainScreenUiState>(
+        dates.map { it.today }.distinctUntilChanged(),
+      ) { content, today ->
+        content.copy(today = today)
       }
       .catch { emit(MainScreenUiState.Error(it)) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MainScreenUiState.Loading)
 
   fun selectGroup(groupId: Long) {
-    selectedGroupId.value = groupId
+    if (groupId != (uiState.value as? MainScreenUiState.Content)?.group?.id) {
+      requestEditorExit { selectedGroupId.value = groupId }
+    }
   }
 
   fun selectDay(day: LocalDate) {
-    dates.update { it.select(day) }
+    val selection = dates.value
+    if (!day.isEqual(selection.day) && day <= selection.today) {
+      requestEditorExit { dates.update { it.select(day) } }
+    }
   }
 
-  fun shiftDay(days: Long) {
-    dates.update { it.select(it.day.plusDays(days)) }
-  }
+  fun shiftDay(days: Long) = selectDay(dates.value.day.plusDays(days))
 
   fun showToday() {
-    dates.update { it.copy(archiveDay = null) }
+    val selection = dates.value
+    if (!selection.day.isEqual(selection.today)) {
+      requestEditorExit { dates.update { it.copy(archiveDay = null) } }
+    }
   }
 
   fun refreshToday() {
     val today = currentDate()
-    dates.update { DaySelection(today, it.archiveDay?.takeIf { day -> day < today }) }
+    val draft = editorState.value.draft
+    dates.update { DaySelection(today, draft?.day ?: it.archiveDay?.takeIf { day -> day < today }) }
+  }
+
+  internal fun onEditorAction(action: NoteEditorAction) {
+    val state = editorState.value
+    if (state.isWriting) return
+    when (action) {
+      NoteEditorAction.Add -> openEditor()
+      is NoteEditorAction.AddChild -> openEditor(parentId = action.parentId)
+      is NoteEditorAction.Edit -> openEditor(note = action.note)
+      is NoteEditorAction.ChangeText -> state.draft?.let { draft ->
+        if (state.dialog == null) {
+          putDraft(draft.copy(text = action.text))
+        }
+      }
+      NoteEditorAction.Save -> saveDraft()
+      NoteEditorAction.Cancel -> finishEditing()
+      NoteEditorAction.Back -> requestEditorExit {}
+      NoteEditorAction.Discard -> finishEditing(pendingAction)
+      NoteEditorAction.DismissDialog -> {
+        pendingAction = null
+        mutableEditorState.update { it.copy(dialog = null) }
+      }
+      NoteEditorAction.RequestDelete -> {
+        if (state.draft?.noteId != null) {
+          mutableEditorState.update { it.copy(dialog = NoteEditorDialog.Delete) }
+        }
+      }
+      NoteEditorAction.ConfirmDelete -> {
+        if (state.dialog == NoteEditorDialog.Delete) {
+          state.draft?.noteId?.let { noteId ->
+            writeDraft(NoteEditorError.Delete) { notesRepository.deleteNote(noteId) }
+          }
+        }
+      }
+    }
+  }
+
+  private fun openEditor(parentId: Long? = null, note: Note? = null) {
+    val content = uiState.value as? MainScreenUiState.Content ?: return
+    val draft = NoteDraft(
+      groupId = content.group.id,
+      day = content.day,
+      parentId = note?.parentId ?: parentId,
+      noteId = note?.id,
+      created = if (note == null) currentTimestamp() else null,
+      originalText = note?.text.orEmpty(),
+    )
+    requestEditorExit {
+      dates.update { it.copy(archiveDay = draft.day) }
+      putDraft(draft)
+    }
+  }
+
+  private fun requestEditorExit(action: () -> Unit) {
+    val state = editorState.value
+    if (state.isWriting || state.dialog != null) return
+    if (state.draft?.isDirty == true) {
+      pendingAction = action
+      mutableEditorState.update { it.copy(dialog = NoteEditorDialog.UnsavedChanges) }
+    } else {
+      finishEditing(action)
+    }
+  }
+
+  private fun saveDraft() {
+    val draft = editorState.value.draft ?: return
+    if (!draft.canSave) return
+    if (!draft.isDirty && draft.noteId != null) {
+      finishEditing(pendingAction)
+      return
+    }
+    writeDraft(NoteEditorError.Save) {
+      when {
+        draft.noteId != null -> notesRepository.updateNote(draft.noteId, draft.text, currentTimestamp())
+        draft.parentId != null -> notesRepository.addChildNote(draft.parentId, draft.text, checkNotNull(draft.created))
+        else -> notesRepository.addNote(draft.groupId, draft.day, draft.text, checkNotNull(draft.created))
+      }
+    }
+  }
+
+  private fun writeDraft(error: NoteEditorError, write: suspend () -> Unit) {
+    mutableEditorState.update { it.copy(isWriting = true, dialog = null, error = null) }
+    viewModelScope.launch {
+      try {
+        write()
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (_: Exception) {
+        pendingAction = null
+        mutableEditorState.update { it.copy(isWriting = false, error = error) }
+        return@launch
+      }
+      finishEditing(pendingAction)
+    }
+  }
+
+  private fun finishEditing(action: (() -> Unit)? = null) {
+    pendingAction = null
+    val draft = editorState.value.draft
+    if (draft != null) {
+      savedStateHandle.remove<NoteDraft>(DRAFT_KEY)
+      mutableEditorState.value = NoteEditorState()
+      val today = currentDate()
+      dates.value = DaySelection(today, draft.day.takeIf { it < today })
+    }
+    action?.invoke()
+  }
+
+  private fun putDraft(draft: NoteDraft) {
+    savedStateHandle[DRAFT_KEY] = draft
+    mutableEditorState.value = NoteEditorState(draft = draft)
   }
 }
+
+private const val DRAFT_KEY = "noteDraft"
 
 private data class DaySelection(val today: LocalDate, val archiveDay: LocalDate? = null) {
   val day: LocalDate get() = archiveDay ?: today

@@ -29,4 +29,21 @@
     <string name="note_updated_at">Изменено %1$s</string>
     <string name="note_time_details">Время записи</string>
     <string name="show_time_details">Показать полные даты и часовые пояса</string>
+    <string name="add_note">Добавить заметку</string>
+    <string name="add_subnote">Добавить подкарточку</string>
+    <string name="edit_note">Редактировать заметку</string>
+    <string name="edit_subnote">Редактировать подкарточку</string>
+    <string name="note_text">Текст заметки</string>
+    <string name="subnote_text">Текст подкарточки</string>
+    <string name="save_note">Сохранить</string>
+    <string name="delete_note">Удалить</string>
+    <string name="unsaved_note_title">Несохранённые изменения</string>
+    <string name="unsaved_note_message">Сохранить изменения перед выходом из редактора?</string>
+    <string name="keep_editing_note">Продолжить редактирование</string>
+    <string name="discard_note">Отбросить</string>
+    <string name="delete_note_title">Удалить заметку?</string>
+    <string name="delete_subnote_title">Удалить подкарточку?</string>
+    <string name="delete_note_message">Все подкарточки этой заметки тоже будут удалены.</string>
+    <string name="note_save_error">Не удалось сохранить. Попробуйте ещё раз.</string>
+    <string name="note_delete_error">Не удалось удалить. Попробуйте ещё раз.</string>
 </resources>

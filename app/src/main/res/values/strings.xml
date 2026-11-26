@@ -26,4 +26,21 @@
     <string name="note_updated_at">Edited %1$s</string>
     <string name="note_time_details">Note times</string>
     <string name="show_time_details">Show full dates and time zones</string>
+    <string name="add_note">Add note</string>
+    <string name="add_subnote">Add subnote</string>
+    <string name="edit_note">Edit note</string>
+    <string name="edit_subnote">Edit subnote</string>
+    <string name="note_text">Note text</string>
+    <string name="subnote_text">Subnote text</string>
+    <string name="save_note">Save</string>
+    <string name="delete_note">Delete</string>
+    <string name="unsaved_note_title">Unsaved changes</string>
+    <string name="unsaved_note_message">Save your changes before leaving the editor?</string>
+    <string name="keep_editing_note">Keep editing</string>
+    <string name="discard_note">Discard</string>
+    <string name="delete_note_title">Delete this note?</string>
+    <string name="delete_subnote_title">Delete this subnote?</string>
+    <string name="delete_note_message">All subnotes in this note will also be deleted.</string>
+    <string name="note_save_error">Couldn’t save. Try again.</string>
+    <string name="note_delete_error">Couldn’t delete. Try again.</string>
 </resources>

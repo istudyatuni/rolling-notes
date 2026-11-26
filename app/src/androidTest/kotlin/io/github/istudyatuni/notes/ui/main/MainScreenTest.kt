@@ -6,18 +6,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -126,6 +130,49 @@ class MainScreenTest {
 
     composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText(lastText))
     composeTestRule.onNodeWithText(lastText).assertIsDisplayed()
+  }
+
+  @Test
+  fun addingWhileScrolledRevealsTheFocusedEditorAndSaveButton() {
+    val activity = composeTestRule.activity
+    val notes = List(30) { index ->
+      NoteWithChildren(root.copy(id = index + 1L, text = "Note " + (index + 1)), emptyList())
+    }
+    var savedText: String? = null
+
+    composeTestRule.setContent {
+      var draft by remember { mutableStateOf<NoteDraft?>(null) }
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, notes),
+        editorState = NoteEditorState(draft),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        onEditorAction = { action ->
+          when (action) {
+            NoteEditorAction.Add -> draft = NoteDraft(personal.id, today, created = NoteTimestamp.now())
+            is NoteEditorAction.ChangeText -> draft = draft?.copy(text = action.text)
+            NoteEditorAction.Save -> {
+              savedText = draft?.text
+              draft = null
+            }
+            else -> Unit
+          }
+        },
+      )
+    }
+
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText(notes.last().note.text))
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.add_note)).performClick()
+
+    val field = composeTestRule.onNode(hasSetTextAction())
+    val save = composeTestRule.onNodeWithText(activity.getString(R.string.save_note))
+    field.assertIsDisplayed().assertIsFocused()
+    save.assertIsNotEnabled()
+    field.performTextInput("First line\nSecond line")
+    save.assertIsDisplayed().performClick()
+    composeTestRule.runOnIdle { assertEquals("First line\nSecond line", savedText) }
   }
 
   private fun showNotes(notes: List<NoteWithChildren>) {

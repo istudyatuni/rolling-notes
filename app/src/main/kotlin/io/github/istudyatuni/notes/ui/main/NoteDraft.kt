@@ -1,0 +1,45 @@
+package io.github.istudyatuni.notes.ui.main
+
+import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteTimestamp
+import java.io.Serializable
+import java.time.LocalDate
+
+internal data class NoteDraft(
+  val groupId: Long,
+  val day: LocalDate,
+  val parentId: Long? = null,
+  val noteId: Long? = null,
+  val created: NoteTimestamp? = null,
+  val originalText: String = "",
+  val text: String = originalText,
+) : Serializable {
+  val rootId: Long? get() = parentId ?: noteId
+  val isDirty: Boolean get() = text != originalText
+  val canSave: Boolean get() = text.isNotBlank()
+}
+
+internal data class NoteEditorState(
+  val draft: NoteDraft? = null,
+  val dialog: NoteEditorDialog? = null,
+  val error: NoteEditorError? = null,
+  val isWriting: Boolean = false,
+)
+
+internal enum class NoteEditorDialog { UnsavedChanges, Delete }
+
+internal enum class NoteEditorError { Save, Delete }
+
+internal sealed interface NoteEditorAction {
+  data object Add : NoteEditorAction
+  data class AddChild(val parentId: Long) : NoteEditorAction
+  data class Edit(val note: Note) : NoteEditorAction
+  data class ChangeText(val text: String) : NoteEditorAction
+  data object Save : NoteEditorAction
+  data object Cancel : NoteEditorAction
+  data object Back : NoteEditorAction
+  data object Discard : NoteEditorAction
+  data object DismissDialog : NoteEditorAction
+  data object RequestDelete : NoteEditorAction
+  data object ConfirmDelete : NoteEditorAction
+}

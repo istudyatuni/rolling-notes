@@ -4,21 +4,33 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -28,11 +40,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,16 +78,19 @@ fun MainScreen(viewModel: MainScreenViewModel) {
   }
 
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val editorState by viewModel.editorState.collectAsStateWithLifecycle()
   MainScreen(
     uiState = uiState,
     onSelectGroup = viewModel::selectGroup,
     onSelectDay = viewModel::selectDay,
     onShiftDay = viewModel::shiftDay,
     onShowToday = viewModel::showToday,
+    editorState = editorState,
+    onEditorAction = viewModel::onEditorAction,
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun MainScreen(
   uiState: MainScreenUiState,
@@ -81,7 +98,19 @@ internal fun MainScreen(
   onSelectDay: (LocalDate) -> Unit,
   onShiftDay: (Long) -> Unit,
   onShowToday: () -> Unit,
+  editorState: NoteEditorState = NoteEditorState(),
+  onEditorAction: (NoteEditorAction) -> Unit = {},
 ) {
+  val hasDraft = editorState.draft != null
+  val keyboard = LocalSoftwareKeyboardController.current
+  BackHandler(enabled = hasDraft && editorState.dialog == null && !WindowInsets.isImeVisible) {
+    onEditorAction(NoteEditorAction.Back)
+  }
+  LaunchedEffect(hasDraft) {
+    if (!hasDraft) keyboard?.hide()
+  }
+
+  NoteEditorDialogs(editorState, onEditorAction)
   Scaffold(
     topBar = {
       TopAppBar(
@@ -96,8 +125,15 @@ internal fun MainScreen(
         GroupBar(uiState.groups, uiState.group.id, onSelectGroup)
       }
     },
+    floatingActionButton = {
+      if (uiState is MainScreenUiState.Content) {
+        FloatingActionButton(onClick = { onEditorAction(NoteEditorAction.Add) }) {
+          Icon(Icons.Filled.Add, stringResource(R.string.add_note))
+        }
+      }
+    },
   ) { innerPadding ->
-    val content = Modifier.fillMaxSize().padding(innerPadding)
+    val content = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding).imePadding()
     when (uiState) {
       MainScreenUiState.Loading -> Box(content, contentAlignment = Alignment.Center) {
         CircularProgressIndicator()
@@ -106,36 +142,88 @@ internal fun MainScreen(
         Text(stringResource(R.string.notes_load_error), textAlign = TextAlign.Center)
       }
       is MainScreenUiState.Content -> key(uiState.group.id, uiState.day) {
-        LazyColumn(
+        NotesList(
+          uiState = uiState,
+          editorState = editorState,
+          onEditorAction = onEditorAction,
           modifier = content,
-          contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 24.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          item {
-            DayHeader(uiState, onSelectDay, onShiftDay, onShowToday)
-          }
-          val notes = uiState.notes
-          when {
-            notes == null -> item {
-              Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-              }
-            }
-            notes.isEmpty() -> item {
-              Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(
-                  text = stringResource(R.string.empty_notes, uiState.group.displayName()),
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  textAlign = TextAlign.Center,
-                )
-              }
-            }
-            else -> items(notes, key = { it.note.id }) { entry ->
-              NoteCard(entry)
-            }
-          }
+          DayHeader(uiState, onSelectDay, onShiftDay, onShowToday)
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun NotesList(
+  uiState: MainScreenUiState.Content,
+  editorState: NoteEditorState,
+  onEditorAction: (NoteEditorAction) -> Unit,
+  modifier: Modifier,
+  header: @Composable () -> Unit,
+) {
+  val notes = uiState.notes
+  val draft = editorState.draft?.takeIf { it.groupId == uiState.group.id && it.day.isEqual(uiState.day) }
+  val rootIndex = draft?.rootId?.let { rootId ->
+    notes?.indexOfFirst { entry ->
+      entry.note.id == rootId &&
+        (draft.noteId == null || draft.noteId == rootId || entry.children.any { it.id == draft.noteId })
+    }
+  }
+  val showTopEditor = draft != null && (draft.rootId == null || rootIndex == -1)
+  val editorIndex = if (showTopEditor) 1 else rootIndex?.plus(1)
+  val listState = rememberLazyListState()
+  LaunchedEffect(editorIndex, draft?.rootId, draft?.noteId, draft?.created) {
+    if (editorIndex != null &&
+      (showTopEditor || listState.layoutInfo.visibleItemsInfo.none { it.key == draft?.rootId })
+    ) {
+      listState.scrollToItem(editorIndex)
+    }
+  }
+  val editor: @Composable () -> Unit = {
+    if (draft != null) {
+      key(draft.noteId, draft.parentId, draft.created) {
+        NoteEditor(draft, editorState, onEditorAction)
+      }
+    }
+  }
+  LazyColumn(
+    modifier = modifier,
+    state = listState,
+    contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    item(key = "day-header") { header() }
+    if (showTopEditor) {
+      item(key = "note-editor") {
+        Card(
+          shape = MaterialTheme.shapes.extraLarge,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+          Column(Modifier.padding(16.dp)) { editor() }
+        }
+      }
+    }
+    if (notes == null) {
+      item {
+        Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+          CircularProgressIndicator()
+        }
+      }
+    } else if (notes.isEmpty() && !showTopEditor) {
+      item {
+        Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+          Text(
+            text = stringResource(R.string.empty_notes, uiState.group.displayName()),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+          )
+        }
+      }
+    }
+    items(notes.orEmpty(), key = { it.note.id }) { entry ->
+      NoteCard(entry, draft?.takeIf { it.rootId == entry.note.id }, onEditorAction, editor)
     }
   }
 }

@@ -1,11 +1,19 @@
 package io.github.istudyatuni.notes.ui.main
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
+import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
@@ -21,6 +29,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -32,6 +42,8 @@ class MainScreenViewModelTest {
   private val work = Group(id = 8, name = "Work", iconKey = "star", sortOrder = 2)
   private val groups = listOf(personal, work)
   private val repository = FakeNotesRepository(groups)
+  private val created = NoteTimestamp(OffsetDateTime.parse("2026-11-26T23:59:00+03:00"), ZoneId.of("Europe/Moscow"))
+  private val updated = created.copy(dateTime = created.dateTime.plusMinutes(2))
 
   @Before
   fun setUp() {
@@ -45,7 +57,7 @@ class MainScreenViewModelTest {
 
   @Test
   fun keepsDayWhenSwitchingGroupsAndGroupWhenSwitchingDays() = runTest(mainDispatcher) {
-    val viewModel = MainScreenViewModel(repository) { today }
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
     try {
       assertEquals(MainScreenUiState.Loading, viewModel.uiState.value)
       backgroundScope.launch { viewModel.uiState.collect() }
@@ -81,7 +93,7 @@ class MainScreenViewModelTest {
   @Test
   fun refreshesTodayAtMidnightAndKeepsTheArchiveDay() = runTest(mainDispatcher) {
     var currentDate = today
-    val viewModel = MainScreenViewModel(repository) { currentDate }
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { currentDate }
     try {
       backgroundScope.launch { viewModel.uiState.collect() }
       runCurrent()
@@ -106,6 +118,142 @@ class MainScreenViewModelTest {
     }
   }
 
+  @Test
+  fun restoresADraftAndSavesItOnItsOriginalDayAfterMidnight() = runTest(mainDispatcher) {
+    val handle = SavedStateHandle()
+    val original = MainScreenViewModel(repository, handle, { created }) { today }
+    val restoredState = try {
+      backgroundScope.launch { original.uiState.collect() }
+      runCurrent()
+      original.selectGroup(work.id)
+      runCurrent()
+      original.onEditorAction(NoteEditorAction.Add)
+      original.onEditorAction(NoteEditorAction.ChangeText(" \n "))
+      assertFalse(original.editorState.value.draft!!.canSave)
+      original.onEditorAction(NoteEditorAction.Save)
+      assertNull(repository.added)
+      original.onEditorAction(NoteEditorAction.ChangeText("Line one\nLine two"))
+      handle.keys().associateWith { key ->
+        val bytes = ByteArrayOutputStream()
+        ObjectOutputStream(bytes).use { it.writeObject(handle.get<NoteDraft>(key)) }
+        ObjectInputStream(ByteArrayInputStream(bytes.toByteArray())).use { it.readObject() }
+      }
+    } finally {
+      original.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+
+    val tomorrow = today.plusDays(1)
+    val restoredHandle = SavedStateHandle(restoredState)
+    val restored = MainScreenViewModel(repository, restoredHandle, { updated }) { tomorrow }
+    try {
+      backgroundScope.launch { restored.uiState.collect() }
+      runCurrent()
+      assertLoaded(restored, work, today, tomorrow)
+      assertEquals("Line one\nLine two", restored.editorState.value.draft?.text)
+
+      restored.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals(
+        Note(
+          id = 1, text = "Line one\nLine two", createdAt = created.dateTime, createdZoneId = created.zoneId,
+          groupId = work.id, day = today, sortOrder = 1,
+        ),
+        repository.added,
+      )
+      assertNull(restored.editorState.value.draft)
+      assertEquals(emptySet<String>(), restoredHandle.keys())
+      assertLoaded(restored, work, today, tomorrow)
+    } finally {
+      restored.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun guardsNavigationAndKeepsTheDraftWhenSavingFails() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Draft"))
+      viewModel.selectGroup(work.id)
+      assertEquals(NoteEditorDialog.UnsavedChanges, viewModel.editorState.value.dialog)
+      viewModel.onEditorAction(NoteEditorAction.DismissDialog)
+      runCurrent()
+      assertLoaded(viewModel, personal, today, today)
+
+      viewModel.shiftDay(-1)
+      repository.failNextWrite = true
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals(NoteEditorError.Save, viewModel.editorState.value.error)
+      assertEquals("Draft", viewModel.editorState.value.draft?.text)
+      assertLoaded(viewModel, personal, today, today)
+
+      viewModel.shiftDay(-1)
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals(today, repository.added?.day)
+      assertNull(viewModel.editorState.value.draft)
+      assertLoaded(viewModel, personal, today.minusDays(1), today)
+
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Discard this"))
+      viewModel.onEditorAction(NoteEditorAction.Back)
+      assertEquals(NoteEditorDialog.UnsavedChanges, viewModel.editorState.value.dialog)
+      viewModel.onEditorAction(NoteEditorAction.Discard)
+      assertNull(viewModel.editorState.value.draft)
+      assertEquals("Draft", repository.added?.text)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun addsAnArchivedSubnoteAndUpdatesOnlyChangedText() = runTest(mainDispatcher) {
+    var now = created
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { now }) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      val archive = today.minusDays(1)
+      viewModel.selectDay(archive)
+      runCurrent()
+
+      viewModel.onEditorAction(NoteEditorAction.AddChild(parentId = 10))
+      assertEquals(archive, viewModel.editorState.value.draft?.day)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Child"))
+      now = updated
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      val child = checkNotNull(repository.added)
+      assertEquals(10L, child.parentId)
+      assertEquals(created.dateTime, child.createdAt)
+
+      viewModel.onEditorAction(NoteEditorAction.Edit(child))
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertNull(repository.edit)
+
+      viewModel.onEditorAction(NoteEditorAction.Edit(child))
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Edited child"))
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals(Triple(child.id, "Edited child", updated), repository.edit)
+
+      viewModel.onEditorAction(NoteEditorAction.Edit(child))
+      viewModel.onEditorAction(NoteEditorAction.RequestDelete)
+      assertEquals(NoteEditorDialog.Delete, viewModel.editorState.value.dialog)
+      assertNull(repository.deletedId)
+      viewModel.onEditorAction(NoteEditorAction.ConfirmDelete)
+      runCurrent()
+      assertEquals(child.id, repository.deletedId)
+      assertNull(viewModel.editorState.value.draft)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
   private fun assertLoaded(viewModel: MainScreenViewModel, group: Group, day: LocalDate, today: LocalDate) {
     assertEquals(MainScreenUiState.Content(groups, group, day, today, emptyList()), viewModel.uiState.value)
     assertEquals(group.id to day, repository.requestedDay)
@@ -115,6 +263,13 @@ class MainScreenViewModelTest {
 private class FakeNotesRepository(private val groups: List<Group>) : NotesRepository {
   var requestedDay: Pair<Long, LocalDate>? = null
     private set
+  var added: Note? = null
+    private set
+  var edit: Triple<Long, String, NoteTimestamp>? = null
+    private set
+  var deletedId: Long? = null
+    private set
+  var failNextWrite = false
 
   override fun observeGroups(): Flow<List<Group>> = flowOf(groups)
 
@@ -123,14 +278,31 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
     return flowOf(emptyList())
   }
 
-  override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long =
-    error("Unexpected write")
+  override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long {
+    if (failNextWrite) {
+      failNextWrite = false
+      error("Write failed")
+    }
+    added = Note(
+      id = 1, text = text, createdAt = created.dateTime, createdZoneId = created.zoneId,
+      groupId = groupId, day = day, sortOrder = 1,
+    )
+    return 1
+  }
 
-  override suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long =
-    error("Unexpected write")
+  override suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long {
+    added = Note(
+      id = 2, text = text, createdAt = created.dateTime, createdZoneId = created.zoneId,
+      parentId = parentId, sortOrder = 1,
+    )
+    return 2
+  }
 
-  override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp): Unit =
-    error("Unexpected write")
+  override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp) {
+    edit = Triple(id, text, updated)
+  }
 
-  override suspend fun deleteNote(id: Long): Unit = error("Unexpected write")
+  override suspend fun deleteNote(id: Long) {
+    deletedId = id
+  }
 }
