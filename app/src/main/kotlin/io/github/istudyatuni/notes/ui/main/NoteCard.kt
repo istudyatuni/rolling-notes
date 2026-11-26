@@ -104,7 +104,7 @@ internal fun NoteCard(
 private fun ChildSurface(content: @Composable () -> Unit) {
   val colors = MaterialTheme.colorScheme
   Surface(
-    modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
+    modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.small,
     color = colors.onSurface.copy(alpha = 0.05f).compositeOver(colors.surfaceContainerHighest),
     contentColor = colors.onSurface,
