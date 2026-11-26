@@ -242,6 +242,55 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun exportsTheSelectedArchiveDayUsingOnlySavedNotes() = runTest(mainDispatcher) {
+    val archive = today.minusDays(1)
+    repository.notesForDay = { groupId, day ->
+      repository.added
+        ?.takeIf { it.groupId == groupId && it.day?.isEqual(day) == true }
+        ?.let { listOf(NoteWithChildren(it, emptyList())) }
+        .orEmpty()
+    }
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.selectGroup(work.id)
+      viewModel.selectDay(archive)
+      runCurrent()
+
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Unsaved note"))
+      viewModel.openExport()
+      assertEquals(NoteEditorDialog.UnsavedChanges, viewModel.editorState.value.dialog)
+      assertNull(viewModel.exportState.value)
+      viewModel.onEditorAction(NoteEditorAction.DismissDialog)
+      assertEquals("Unsaved note", viewModel.editorState.value.draft?.text)
+
+      viewModel.openExport()
+      viewModel.onEditorAction(NoteEditorAction.Discard)
+      runCurrent()
+      assertEquals(DayExportState.Ready(archive, work, emptyList()), viewModel.exportState.value)
+      assertNull(repository.added)
+      viewModel.closeExport()
+      assertNull(viewModel.exportState.value)
+
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Saved note"))
+      viewModel.openExport()
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      val saved = checkNotNull(repository.added)
+      assertEquals("Saved note", saved.text)
+      assertEquals(
+        DayExportState.Ready(archive, work, listOf(NoteWithChildren(saved, emptyList()))),
+        viewModel.exportState.value,
+      )
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun addsAnArchivedSubnoteAndUpdatesOnlyChangedText() = runTest(mainDispatcher) {
     var now = created
     val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { now }) { today }
@@ -302,6 +351,7 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   var deletedId: Long? = null
     private set
   var failNextWrite = false
+  var notesForDay: (Long, LocalDate) -> List<NoteWithChildren> = { _, _ -> emptyList() }
   override val selectedGroupId = MutableStateFlow<Long?>(null)
 
   override fun selectGroup(id: Long) {
@@ -317,7 +367,7 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
 
   override fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>> {
     requestedDay = groupId to day
-    return flowOf(emptyList())
+    return flowOf(notesForDay(groupId, day))
   }
 
   override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long {

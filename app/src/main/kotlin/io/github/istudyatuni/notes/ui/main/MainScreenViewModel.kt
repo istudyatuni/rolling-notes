@@ -11,6 +11,7 @@ import io.github.istudyatuni.notes.data.NotesRepository
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -37,6 +39,9 @@ class MainScreenViewModel(
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
   private val mutableReorderState = MutableStateFlow(NoteReorderState.Inactive)
   internal val reorderState: StateFlow<NoteReorderState> = mutableReorderState.asStateFlow()
+  private val mutableExportState = MutableStateFlow<DayExportState?>(null)
+  internal val exportState: StateFlow<DayExportState?> = mutableExportState.asStateFlow()
+  private var exportJob: Job? = null
   private val dates = MutableStateFlow(DaySelection(today = currentDate(), archiveDay = editorState.value.draft?.day))
   private var pendingAction: (() -> Unit)? = null
   private val settingsRequests = Channel<Unit>(Channel.CONFLATED)
@@ -86,6 +91,31 @@ class MainScreenViewModel(
 
   internal fun openSettings() {
     requestEditorExit { settingsRequests.trySend(Unit) }
+  }
+
+  internal fun openExport() {
+    val content = uiState.value as? MainScreenUiState.Content ?: return
+    if (exportState.value != null) return
+    requestEditorExit {
+      mutableExportState.value = DayExportState.Loading
+      exportJob = viewModelScope.launch {
+        mutableExportState.value = try {
+          // Read after the editor has saved, including any change still pending in the screen's flow.
+          val notes = notesRepository.observeNotes(content.group.id, content.day).first()
+          DayExportState.Ready(content.day, content.group, notes)
+        } catch (exception: CancellationException) {
+          throw exception
+        } catch (_: Exception) {
+          DayExportState.Failed
+        }
+      }
+    }
+  }
+
+  internal fun closeExport() {
+    exportJob?.cancel()
+    exportJob = null
+    mutableExportState.value = null
   }
 
   internal fun toggleReordering() {
@@ -253,6 +283,12 @@ class MainScreenViewModel(
 private const val DRAFT_KEY = "noteDraft"
 
 internal enum class NoteReorderState { Inactive, Ready, Moving, Failed }
+
+internal sealed interface DayExportState {
+  data object Loading : DayExportState
+  data object Failed : DayExportState
+  data class Ready(val day: LocalDate, val group: Group, val notes: List<NoteWithChildren>) : DayExportState
+}
 
 private data class DaySelection(val today: LocalDate, val archiveDay: LocalDate? = null) {
   val day: LocalDate get() = archiveDay ?: today

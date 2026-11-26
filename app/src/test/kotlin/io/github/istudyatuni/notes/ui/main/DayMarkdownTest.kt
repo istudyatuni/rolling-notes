@@ -1,0 +1,54 @@
+package io.github.istudyatuni.notes.ui.main
+
+import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteWithChildren
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class DayMarkdownTest {
+  private val day = LocalDate.of(2026, 11, 26)
+  private val first = Note(
+    id = 2,
+    text = "Moved to the first position\nSecond line",
+    createdAt = OffsetDateTime.parse("2026-11-26T14:30:00Z"),
+    createdZoneId = ZoneOffset.UTC,
+    groupId = 1,
+    day = day,
+    sortOrder = 2,
+  )
+
+  @Test
+  fun rendersCardsAndSubnotesByTheirSavedPositions() {
+    val last = first.copy(id = 1, text = "Last card", sortOrder = 8)
+    val child = first.copy(
+      id = 3, parentId = first.id, day = null, groupId = null,
+      text = "First subnote\r\nContinuation\n\nAfter a blank line", sortOrder = 1,
+    )
+    val otherChild = child.copy(id = 4, text = "Second subnote", sortOrder = 4)
+    val notes = listOf(NoteWithChildren(last, emptyList()), NoteWithChildren(first, listOf(otherChild, child)))
+    val expected =
+      "---\ndate: 2026-11-26\ngroup: \"Личное\"\n---\n\n" +
+        "Moved to the first position\nSecond line\n\n" +
+        "- First subnote\n  Continuation\n  \n  After a blank line\n- Second subnote\n\n---\n\nLast card\n"
+
+    assertEquals(expected, formatDayMarkdown(day, "Личное", notes))
+  }
+
+  @Test
+  fun rendersOnlyTheHeaderOnAnEmptyDayAndAlwaysQuotesGroupNames() {
+    val names = mapOf(
+      "Personal" to "\"Personal\"",
+      "Личные дела" to "\"Личные дела\"",
+      "on" to "\"on\"",
+      "2026-11-26" to "\"2026-11-26\"",
+      "  Work: \"Projects\" #1\\A\nB\t " to "\"  Work: \\\"Projects\\\" #1\\\\A\\nB\\t \"",
+      "A\u0085B\u2028C\u0001" to "\"A\\u0085B\\u2028C\\u0001\"",
+    )
+    for ((name, encoded) in names) {
+      assertEquals("---\ndate: 2026-11-26\ngroup: $encoded\n---\n", formatDayMarkdown(day, name, emptyList()))
+    }
+  }
+}

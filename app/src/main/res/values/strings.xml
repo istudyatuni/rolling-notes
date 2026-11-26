@@ -43,6 +43,11 @@
     <string name="note_save_error">Couldn’t save. Try again.</string>
     <string name="note_delete_error">Couldn’t delete. Try again.</string>
     <string name="more_options">More options</string>
+    <string name="export_day">Export day</string>
+    <string name="markdown_preview">Markdown preview</string>
+    <string name="copy_markdown">Copy</string>
+    <string name="markdown_copied">Copied</string>
+    <string name="markdown_copy_error">Couldn’t copy the Markdown.</string>
     <string name="reorder_notes">Change order</string>
     <string name="reorder_note">Move note</string>
     <string name="finish_reordering">Done</string>

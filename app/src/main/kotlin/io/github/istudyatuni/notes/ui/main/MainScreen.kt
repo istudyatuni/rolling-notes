@@ -93,6 +93,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val editorState by viewModel.editorState.collectAsStateWithLifecycle()
   val reorderState by viewModel.reorderState.collectAsStateWithLifecycle()
+  val exportState by viewModel.exportState.collectAsStateWithLifecycle()
   MainScreen(
     uiState = uiState,
     onSelectGroup = viewModel::selectGroup,
@@ -102,10 +103,12 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     editorState = editorState,
     onEditorAction = viewModel::onEditorAction,
     onOpenSettings = viewModel::openSettings,
+    onOpenExport = viewModel::openExport,
     reorderState = reorderState,
     onToggleReordering = viewModel::toggleReordering,
     onMoveRootNote = viewModel::moveRootNote,
   )
+  exportState?.let { DayExportDialog(it, viewModel::closeExport) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -119,6 +122,7 @@ internal fun MainScreen(
   editorState: NoteEditorState = NoteEditorState(),
   onEditorAction: (NoteEditorAction) -> Unit = {},
   onOpenSettings: () -> Unit = {},
+  onOpenExport: () -> Unit = {},
   reorderState: NoteReorderState = NoteReorderState.Inactive,
   onToggleReordering: () -> Unit = {},
   onMoveRootNote: (Long, Int) -> Unit = { _, _ -> },
@@ -150,7 +154,9 @@ internal fun MainScreen(
             } else {
               NotesMenu(
                 onOpenSettings = onOpenSettings,
+                onOpenExport = onOpenExport,
                 onOpenReordering = onToggleReordering,
+                canExport = uiState is MainScreenUiState.Content && !editorState.isWriting,
                 canReorder = uiState is MainScreenUiState.Content && uiState.notes != null,
               )
             }
@@ -206,13 +212,27 @@ internal fun MainScreen(
 }
 
 @Composable
-private fun NotesMenu(onOpenSettings: () -> Unit, onOpenReordering: () -> Unit, canReorder: Boolean) {
+private fun NotesMenu(
+  onOpenSettings: () -> Unit,
+  onOpenExport: () -> Unit,
+  onOpenReordering: () -> Unit,
+  canExport: Boolean,
+  canReorder: Boolean,
+) {
   var expanded by remember { mutableStateOf(false) }
   Box {
     IconButton(onClick = { expanded = true }) {
       Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options))
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.export_day)) },
+        enabled = canExport,
+        onClick = {
+          expanded = false
+          onOpenExport()
+        },
+      )
       DropdownMenuItem(
         text = { Text(stringResource(R.string.reorder_notes)) },
         enabled = canReorder,

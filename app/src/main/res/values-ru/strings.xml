@@ -46,6 +46,11 @@
     <string name="note_save_error">Не удалось сохранить. Попробуйте ещё раз.</string>
     <string name="note_delete_error">Не удалось удалить. Попробуйте ещё раз.</string>
     <string name="more_options">Другие действия</string>
+    <string name="export_day">Экспортировать день</string>
+    <string name="markdown_preview">Предпросмотр Markdown</string>
+    <string name="copy_markdown">Скопировать</string>
+    <string name="markdown_copied">Скопировано</string>
+    <string name="markdown_copy_error">Не удалось скопировать Markdown.</string>
     <string name="reorder_notes">Изменить порядок</string>
     <string name="reorder_note">Переместить заметку</string>
     <string name="finish_reordering">Готово</string>
