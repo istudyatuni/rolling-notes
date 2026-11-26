@@ -60,7 +60,7 @@ internal fun GroupSettingsList(
         Card(
           modifier = Modifier.fillMaxWidth().height(rowHeight),
           shape = MaterialTheme.shapes.medium,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
           elevation = CardDefaults.cardElevation(defaultElevation = if (dragging) 4.dp else 0.dp),
         ) {
           Row(
