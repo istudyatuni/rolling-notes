@@ -181,8 +181,13 @@ class MainScreenViewModel(
         }
       }
       NoteEditorAction.Save -> saveDraft()
+      is NoteEditorAction.SavedNoteShown -> {
+        if (state.savedRootNoteId == action.noteId) {
+          mutableEditorState.value = state.copy(savedRootNoteId = null)
+        }
+      }
       NoteEditorAction.Cancel -> finishEditing()
-      NoteEditorAction.Back -> requestEditorExit {}
+      NoteEditorAction.Back -> requestEditorExit()
       NoteEditorAction.Discard -> finishEditing(pendingAction)
       NoteEditorAction.DismissDialog -> {
         pendingAction = null
@@ -196,7 +201,10 @@ class MainScreenViewModel(
       NoteEditorAction.ConfirmDelete -> {
         if (state.dialog == NoteEditorDialog.Delete) {
           state.draft?.noteId?.let { noteId ->
-            writeDraft(NoteEditorError.Delete) { notesRepository.deleteNote(noteId) }
+            writeDraft(NoteEditorError.Delete) {
+              notesRepository.deleteNote(noteId)
+              null
+            }
           }
         }
       }
@@ -219,7 +227,7 @@ class MainScreenViewModel(
     }
   }
 
-  private fun requestEditorExit(action: () -> Unit) {
+  private fun requestEditorExit(action: (() -> Unit)? = null) {
     val state = editorState.value
     if (state.isWriting || state.dialog != null) return
     if (state.draft?.isDirty == true) {
@@ -239,17 +247,23 @@ class MainScreenViewModel(
     }
     writeDraft(NoteEditorError.Save) {
       when {
-        draft.noteId != null -> notesRepository.updateNote(draft.noteId, draft.text, currentTimestamp())
-        draft.parentId != null -> notesRepository.addChildNote(draft.parentId, draft.text, checkNotNull(draft.created))
+        draft.noteId != null -> {
+          notesRepository.updateNote(draft.noteId, draft.text, currentTimestamp())
+          null
+        }
+        draft.parentId != null -> {
+          notesRepository.addChildNote(draft.parentId, draft.text, checkNotNull(draft.created))
+          null
+        }
         else -> notesRepository.addNote(draft.groupId, draft.day, draft.text, checkNotNull(draft.created))
       }
     }
   }
 
-  private fun writeDraft(error: NoteEditorError, write: suspend () -> Unit) {
+  private fun writeDraft(error: NoteEditorError, write: suspend () -> Long?) {
     mutableEditorState.update { it.copy(isWriting = true, dialog = null, error = null) }
     viewModelScope.launch {
-      try {
+      val savedRootNoteId = try {
         write()
       } catch (exception: CancellationException) {
         throw exception
@@ -258,16 +272,18 @@ class MainScreenViewModel(
         mutableEditorState.update { it.copy(isWriting = false, error = error) }
         return@launch
       }
-      finishEditing(pendingAction)
+      finishEditing(pendingAction, savedRootNoteId)
     }
   }
 
-  private fun finishEditing(action: (() -> Unit)? = null) {
+  private fun finishEditing(action: (() -> Unit)? = null, savedRootNoteId: Long? = null) {
     pendingAction = null
     val draft = editorState.value.draft
     if (draft != null) {
       savedStateHandle.remove<NoteDraft>(DRAFT_KEY)
-      mutableEditorState.value = NoteEditorState()
+    }
+    mutableEditorState.value = NoteEditorState(savedRootNoteId = savedRootNoteId.takeIf { action == null })
+    if (draft != null) {
       val today = currentDate()
       dates.value = DaySelection(today, draft.day.takeIf { it < today })
     }

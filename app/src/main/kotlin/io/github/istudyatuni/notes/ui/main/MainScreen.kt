@@ -288,6 +288,15 @@ private fun NotesList(
       listState.scrollToItem(editorIndex)
     }
   }
+  val savedRootNoteId = editorState.savedRootNoteId
+  val savedRootIndex = savedRootNoteId?.let { id -> entries.indexOfFirst { it.note.id == id } } ?: -1
+  LaunchedEffect(savedRootNoteId, savedRootIndex) {
+    if (savedRootNoteId != null && savedRootIndex >= 0) {
+      // Room can publish the new card after the editor closes. Override the previous card's scroll anchor.
+      listState.requestScrollToItem(savedRootIndex + 1)
+      onEditorAction(NoteEditorAction.SavedNoteShown(savedRootNoteId))
+    }
+  }
   val editor: @Composable () -> Unit = {
     if (draft != null) {
       key(draft.noteId, draft.parentId, draft.created) {

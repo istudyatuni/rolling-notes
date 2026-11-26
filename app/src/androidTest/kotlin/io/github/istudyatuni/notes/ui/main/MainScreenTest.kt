@@ -189,46 +189,58 @@ class MainScreenTest {
   }
 
   @Test
-  fun addingWhileScrolledRevealsTheFocusedEditorAndSaveButton() {
+  fun addingWhileScrolledRevealsTheEditorAndKeepsTheSavedCardVisible() {
     val activity = composeTestRule.activity
-    val notes = List(30) { index ->
+    val initialNotes = List(30) { index ->
       NoteWithChildren(root.copy(id = index + 1L, text = "Note " + (index + 1)), emptyList())
     }
-    var savedText: String? = null
+    var notes by mutableStateOf(initialNotes)
+    var savedNote: NoteWithChildren? = null
+    val savedText = "First line\nSecond line"
 
     composeTestRule.setContent {
-      var draft by remember { mutableStateOf<NoteDraft?>(null) }
+      var editorState by remember { mutableStateOf(NoteEditorState()) }
       MainScreen(
         uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, notes),
-        editorState = NoteEditorState(draft),
+        editorState = editorState,
         onSelectGroup = {},
         onSelectDay = {},
         onShiftDay = {},
         onShowToday = {},
         onEditorAction = { action ->
           when (action) {
-            NoteEditorAction.Add -> draft = NoteDraft(personal.id, today, created = NoteTimestamp.now())
-            is NoteEditorAction.ChangeText -> draft = draft?.copy(text = action.text)
-            NoteEditorAction.Save -> {
-              savedText = draft?.text
-              draft = null
+            NoteEditorAction.Add -> {
+              editorState = NoteEditorState(draft = NoteDraft(personal.id, today, created = NoteTimestamp.now()))
             }
+            is NoteEditorAction.ChangeText -> {
+              editorState = editorState.copy(draft = editorState.draft?.copy(text = action.text))
+            }
+            NoteEditorAction.Save -> {
+              val note = root.copy(id = 31L, text = checkNotNull(editorState.draft).text)
+              savedNote = NoteWithChildren(note, emptyList())
+              editorState = NoteEditorState(savedRootNoteId = note.id)
+            }
+            is NoteEditorAction.SavedNoteShown -> editorState = NoteEditorState()
             else -> Unit
           }
         },
       )
     }
 
-    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText(notes.last().note.text))
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText(initialNotes.last().note.text))
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.add_note)).performClick()
 
     val field = composeTestRule.onNode(hasSetTextAction())
     val save = composeTestRule.onNodeWithText(activity.getString(R.string.save_note))
     field.assertIsDisplayed().assertIsFocused()
     save.assertIsNotEnabled()
-    field.performTextInput("First line\nSecond line")
+    field.performTextInput(savedText)
     save.assertIsDisplayed().performClick()
-    composeTestRule.runOnIdle { assertEquals("First line\nSecond line", savedText) }
+    composeTestRule.runOnIdle {
+      // Room may emit the new list only after the editor has closed and the list has been laid out again.
+      notes = listOf(checkNotNull(savedNote)) + initialNotes
+    }
+    composeTestRule.onNodeWithText(savedText).assertIsDisplayed()
   }
 
   private fun showNotes(notes: List<NoteWithChildren>) {

@@ -164,6 +164,10 @@ class MainScreenViewModelTest {
         repository.added,
       )
       assertNull(restored.editorState.value.draft)
+      val savedNoteId = checkNotNull(repository.added).id
+      assertEquals(savedNoteId, restored.editorState.value.savedRootNoteId)
+      restored.onEditorAction(NoteEditorAction.SavedNoteShown(savedNoteId))
+      assertNull(restored.editorState.value.savedRootNoteId)
       assertEquals(emptySet<String>(), restoredHandle.keys())
       assertLoaded(restored, work, today, tomorrow)
     } finally {
@@ -198,6 +202,7 @@ class MainScreenViewModelTest {
       runCurrent()
       assertEquals(today, repository.added?.day)
       assertNull(viewModel.editorState.value.draft)
+      assertNull(viewModel.editorState.value.savedRootNoteId)
       assertLoaded(viewModel, personal, today.minusDays(1), today)
 
       viewModel.onEditorAction(NoteEditorAction.Add)

@@ -24,6 +24,7 @@ internal data class NoteEditorState(
   val dialog: NoteEditorDialog? = null,
   val error: NoteEditorError? = null,
   val isWriting: Boolean = false,
+  val savedRootNoteId: Long? = null,
 )
 
 internal enum class NoteEditorDialog { UnsavedChanges, Delete }
@@ -36,6 +37,7 @@ internal sealed interface NoteEditorAction {
   data class Edit(val note: Note) : NoteEditorAction
   data class ChangeText(val text: String) : NoteEditorAction
   data object Save : NoteEditorAction
+  data class SavedNoteShown(val noteId: Long) : NoteEditorAction
   data object Cancel : NoteEditorAction
   data object Back : NoteEditorAction
   data object Discard : NoteEditorAction
