@@ -34,8 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Note
@@ -158,7 +158,7 @@ private fun NoteTime(note: Note) {
         onClickLabel = stringResource(R.string.show_time_details),
         onClick = { showDetails = true },
       )
-      .semantics { contentDescription = spoken },
+      .clearAndSetSemantics { contentDescription = spoken },
     contentAlignment = Alignment.CenterStart,
   ) {
     Text(

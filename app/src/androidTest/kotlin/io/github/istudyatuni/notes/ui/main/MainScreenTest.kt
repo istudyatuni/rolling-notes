@@ -66,7 +66,7 @@ class MainScreenTest {
   }
 
   @Test
-  fun showsCardsAndSubnoteCountAndOpensFullTimestamps() {
+  fun showsCardsAndExposesSpokenCountAndTimestamps() {
     val activity = composeTestRule.activity
     val edited = root.copy(
       updatedAt = OffsetDateTime.parse("2026-11-26T04:56:00-08:00"),
@@ -74,14 +74,20 @@ class MainScreenTest {
     )
     val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)
     val count = activity.resources.getQuantityString(R.plurals.note_count, 1, 1)
+    val childCount = activity.resources.getQuantityString(R.plurals.child_note_count, 1, 1)
     val countWithChildren = activity.getString(R.string.note_count_with_children, count, 1)
+    val spokenCount = activity.getString(R.string.note_count_spoken, count, childCount)
 
     showNotes(listOf(NoteWithChildren(edited, listOf(child))))
 
-    composeTestRule.onNodeWithText(countWithChildren).assertIsDisplayed()
+    composeTestRule.onNodeWithText(countWithChildren, useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText(countWithChildren).assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(spokenCount).assertIsDisplayed()
     composeTestRule.onNodeWithText(root.text).assertIsDisplayed()
     composeTestRule.onNodeWithText(child.text).assertIsDisplayed()
-    composeTestRule.onNodeWithText("01:23 (04:56)").performClick()
+    composeTestRule.onNodeWithText("01:23 (04:56)", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("01:23 (04:56)").assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription("America/Los_Angeles", substring = true).performClick()
     composeTestRule.onNodeWithText(activity.getString(R.string.note_time_details)).assertIsDisplayed()
     composeTestRule.onNodeWithText("Europe/Moscow", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("America/Los_Angeles", substring = true).assertIsDisplayed()

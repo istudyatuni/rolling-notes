@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -33,8 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
@@ -106,20 +108,17 @@ internal fun DayHeader(
 private fun NoteCount(notes: List<NoteWithChildren>) {
   val count = pluralStringResource(R.plurals.note_count, notes.size, notes.size)
   val children = notes.sumOf { it.children.size }
-  var label = count
-  var modifier: Modifier = Modifier
-  if (children > 0) {
+  val style = MaterialTheme.typography.labelLarge
+  val color = MaterialTheme.colorScheme.onSurfaceVariant
+  if (children == 0) {
+    Text(count, style = style, color = color)
+  } else {
     val childCount = pluralStringResource(R.plurals.child_note_count, children, children)
     val spoken = stringResource(R.string.note_count_spoken, count, childCount)
-    label = stringResource(R.string.note_count_with_children, count, children)
-    modifier = Modifier.semantics { contentDescription = spoken }
+    Box(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+      Text(stringResource(R.string.note_count_with_children, count, children), style = style, color = color)
+    }
   }
-  Text(
-    label,
-    modifier = modifier,
-    style = MaterialTheme.typography.labelLarge,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-  )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -156,7 +155,11 @@ private fun NotesCalendarDialog(
       TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
     },
   ) {
-    DatePicker(state = state, showModeToggle = false)
+    DatePicker(
+      state = state,
+      modifier = Modifier.verticalScroll(rememberScrollState()),
+      showModeToggle = false,
+    )
   }
 }
 
