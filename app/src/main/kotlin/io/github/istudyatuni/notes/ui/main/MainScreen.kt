@@ -32,8 +32,6 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,14 +51,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
-import io.github.istudyatuni.notes.data.Group
-import io.github.istudyatuni.notes.ui.GroupIcon
 import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.displayName
 import io.github.istudyatuni.notes.ui.rememberReorderableListState
@@ -356,24 +351,6 @@ private fun NotesList(
       } else {
         NoteCard(entry, draft?.takeIf { it.rootId == id }, onEditorAction, editor)
       }
-    }
-  }
-}
-
-@Composable
-private fun GroupBar(groups: List<Group>, selectedGroupId: Long, onSelectGroup: (Long) -> Unit) {
-  NavigationBar {
-    for (group in groups) {
-      NavigationBarItem(
-        selected = group.id == selectedGroupId,
-        onClick = { onSelectGroup(group.id) },
-        icon = {
-          Icon(GroupIcon.forKey(group.iconKey).image, contentDescription = null)
-        },
-        label = {
-          Text(group.displayName(), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        },
-      )
     }
   }
 }

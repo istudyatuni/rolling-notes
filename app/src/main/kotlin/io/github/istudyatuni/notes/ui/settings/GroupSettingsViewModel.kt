@@ -10,7 +10,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -35,7 +34,6 @@ internal class GroupSettingsViewModel(private val repository: NotesRepository) :
     if (name?.isBlank() == true || (dialog.groupId == null && name == null)) return
     write {
       if (dialog.groupId == null) {
-        if (repository.observeGroups().first().size >= MAX_VISIBLE_GROUPS) return@write R.string.group_limit
         repository.addGroup(checkNotNull(name), iconKey)
       } else {
         repository.updateGroup(dialog.groupId, name, iconKey)
@@ -92,8 +90,6 @@ internal class GroupSettingsViewModel(private val repository: NotesRepository) :
     }
   }
 }
-
-internal const val MAX_VISIBLE_GROUPS = 4
 
 internal data class GroupSettingsUiState(
   val groups: List<GroupWithNoteStatus>? = null,

@@ -109,17 +109,15 @@ internal fun GroupSettingsScreen(viewModel: GroupSettingsViewModel, onBack: () -
         modifier = content,
       ) { enabled ->
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-          val atLimit = groups.size >= MAX_VISIBLE_GROUPS
           Button(
             onClick = { viewModel.showDialog(GroupSettingsDialog.Edit()) },
-            enabled = enabled && !atLimit,
+            enabled = enabled,
           ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
               Icon(Icons.Filled.Add, contentDescription = null)
               Text(stringResource(R.string.create_group))
             }
           }
-          if (atLimit) GroupHint(R.string.group_limit)
           if (dialog == null) state.error?.let { GroupError(it) }
         }
       }

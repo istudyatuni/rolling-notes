@@ -176,6 +176,42 @@ class MainScreenTest {
   }
 
   @Test
+  fun switchesOverflowGroupsFromTheFourthTab() {
+    val more = composeTestRule.activity.getString(R.string.more_groups)
+    val allGroups = listOf(personal, work) + (3L..5L).map { id ->
+      Group(id = id, name = "Group $id", iconKey = "home", sortOrder = id)
+    }
+    var groups by mutableStateOf(allGroups.take(4))
+
+    composeTestRule.setContent {
+      var group by remember { mutableStateOf(personal) }
+      MainScreen(
+        uiState = MainScreenUiState.Content(groups, group, today, today, emptyList()),
+        onSelectGroup = { id -> group = groups.first { it.id == id } },
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+      )
+    }
+
+    composeTestRule.onNodeWithText("Group 4").assertIsDisplayed()
+    composeTestRule.onNodeWithText(more).assertDoesNotExist()
+
+    composeTestRule.runOnIdle { groups = allGroups }
+    composeTestRule.onNodeWithText("Group 4").assertDoesNotExist()
+    composeTestRule.onNodeWithText(more).performClick()
+    composeTestRule.onNodeWithText("Group 4").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Group 5").performClick()
+    composeTestRule.onNodeWithText("Group 5").assertIsSelected().performClick()
+    composeTestRule.onNodeWithText("Group 4").performClick()
+    composeTestRule.onNodeWithText("Group 4").assertIsSelected()
+
+    composeTestRule.onNodeWithText("Work").performClick()
+    composeTestRule.onNodeWithText("Work").assertIsSelected()
+    composeTestRule.onNodeWithText(more).assertIsDisplayed()
+  }
+
+  @Test
   fun scrollsToLastCardAboveGroupBar() {
     val notes = List(30) { index ->
       NoteWithChildren(root.copy(id = index + 1L, text = "Note ${index + 1}"), emptyList())
