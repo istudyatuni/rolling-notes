@@ -1,11 +1,9 @@
 package io.github.istudyatuni.notes.ui.main
 
 import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,9 +67,6 @@ internal fun DayExportDialog(state: DayExportState, onDismiss: () -> Unit) {
 
 private fun copyMarkdown(context: Context, label: String, markdown: String) {
   val clip = ClipData.newPlainText(label, markdown)
-  clip.description.extras = PersistableBundle().apply {
-    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-  }
   val clipboard = context.getSystemService(ClipboardManager::class.java)
   val copied = try {
     checkNotNull(clipboard).setPrimaryClip(clip)
