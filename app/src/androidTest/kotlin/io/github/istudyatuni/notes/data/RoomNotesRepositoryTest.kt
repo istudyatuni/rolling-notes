@@ -1,0 +1,187 @@
+package io.github.istudyatuni.notes.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
+import androidx.room.withTransaction
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.TimeZone
+import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class RoomNotesRepositoryTest {
+  private val context = ApplicationProvider.getApplicationContext<Context>()
+  private val databaseName = "test-notes-${UUID.randomUUID()}.db"
+  private val day = LocalDate.of(2026, 11, 23)
+  private val instant = Instant.parse("2026-11-26T22:23:00Z")
+  private val created = NoteTimestamp.now(Clock.fixed(instant, ZoneId.of("Europe/Moscow")))
+  private lateinit var database: NotesDatabase
+  private lateinit var repository: NotesRepository
+  private lateinit var group: Group
+
+  @Before
+  fun openDatabase() = runBlocking {
+    openRepository()
+    group = withTimeout(5_000) { repository.observeGroups().first().single() }
+  }
+
+  @After
+  fun deleteDatabase() {
+    database.close()
+    context.deleteDatabase(databaseName)
+  }
+
+  @Test
+  fun seedsDefaultGroupOnce() = runBlocking {
+    assertNull(group.name)
+    assertEquals("person", group.iconKey)
+    assertEquals(1L, group.sortOrder)
+    assertTrue(notes().isEmpty())
+
+    database.close()
+    openRepository()
+
+    assertEquals(listOf(group), withTimeout(5_000) { repository.observeGroups().first() })
+  }
+
+  @Test
+  fun allocatesOrderIndependentlyPerDayGroupAndParent() = runBlocking {
+    database.withTransaction {
+      database.openHelper.writableDatabase.execSQL(
+        "INSERT INTO note_groups (id, name, iconKey, sortOrder) VALUES (2, 'Work', 'work', 2)"
+      )
+    }
+    val first = repository.addNote(group.id, day, "First", created)
+    val second = repository.addNote(group.id, day, "Second", created)
+    val anotherDay = day.plusDays(1)
+    val forAnotherDay = repository.addNote(group.id, anotherDay, "Another day", created)
+    val forAnotherGroup = repository.addNote(2, day, "Another group", created)
+
+    val firstChild = repository.addChildNote(first, "First child", created)
+    val secondChild = repository.addChildNote(first, "Second child", created)
+    val onlyChild = repository.addChildNote(second, "Only child", created)
+
+    val result = notes()
+    assertEquals(listOf(second to 2L, first to 1L), result.map { it.note.id to it.note.sortOrder })
+    assertEquals(listOf(onlyChild to 1L), result[0].children.map { it.id to it.sortOrder })
+    assertEquals(
+      listOf(secondChild to 2L, firstChild to 1L),
+      result[1].children.map { it.id to it.sortOrder },
+    )
+    val otherDayNote = notes(selectedDay = anotherDay).single().note
+    assertEquals(forAnotherDay to 1L, otherDayNote.id to otherDayNote.sortOrder)
+    val otherGroupNote = notes(groupId = 2).single().note
+    assertEquals(forAnotherGroup to 1L, otherGroupNote.id to otherGroupNote.sortOrder)
+  }
+
+  @Test
+  fun allocatesDistinctPositionsForConcurrentInserts() = runBlocking {
+    val ids = (1..8).map { number ->
+      async { repository.addNote(group.id, day, "Note $number", created) }
+    }.awaitAll()
+
+    val notes = notes().map(NoteWithChildren::note)
+    assertEquals(ids.toSet(), notes.map(Note::id).toSet())
+    assertEquals((8L downTo 1L).toList(), notes.map(Note::sortOrder))
+  }
+
+  @Test
+  fun preservesArchiveDayAndRecordedTimesAcrossDeviceTimeZoneChange() = runBlocking {
+    val originalZone = TimeZone.getDefault()
+    try {
+      val rootId = repository.addNote(group.id, day, "Archive note", created)
+      val childId = repository.addChildNote(rootId, "Archive child", created)
+      assertNull(notes().single().note.updatedAt)
+
+      TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+      val updated = NoteTimestamp.now(Clock.fixed(instant.plusSeconds(3600), ZoneId.systemDefault()))
+      repository.updateNote(rootId, "Edited archive note", updated)
+      repository.updateNote(rootId, "Edited archive note", created)
+      database.close()
+      openRepository()
+
+      val saved = notes().single()
+      assertEquals("Edited archive note", saved.note.text)
+      assertEquals(day, saved.note.day)
+      assertEquals(created.dateTime, saved.note.createdAt)
+      assertEquals(created.zoneId, saved.note.createdZoneId)
+      assertEquals(updated.dateTime, saved.note.updatedAt)
+      assertEquals(updated.zoneId, saved.note.updatedZoneId)
+      assertEquals(1L, saved.note.sortOrder)
+      val child = saved.children.single()
+      assertEquals(childId, child.id)
+      assertNull(child.day)
+      assertEquals(created.dateTime, child.createdAt)
+      assertEquals(created.zoneId, child.createdZoneId)
+      assertNull(child.updatedAt)
+      assertNull(child.updatedZoneId)
+      assertTrue(notes(selectedDay = created.dateTime.toLocalDate()).isEmpty())
+    } finally {
+      TimeZone.setDefault(originalZone)
+    }
+  }
+
+  @Test
+  fun rejectsAddingBelowChildAndCascadesDeletionThroughSubtree() = runBlocking {
+    val rootId = repository.addNote(group.id, day, "Root", created)
+    val childId = repository.addChildNote(rootId, "Child", created)
+    val siblingId = repository.addChildNote(rootId, "Sibling", created)
+    val failure = runCatching {
+      repository.addChildNote(childId, "Unsupported in the app", created)
+    }.exceptionOrNull()
+    assertTrue(failure is IllegalArgumentException)
+
+    val dao = database.notesDao()
+    val grandchildId = dao.insertNote(
+      Note(
+        text = "Deeper descendant",
+        createdAt = created.dateTime,
+        createdZoneId = created.zoneId,
+        parentId = childId,
+        sortOrder = 1,
+      )
+    )
+    assertEquals(listOf(siblingId, childId), notes().single().children.map { it.id })
+
+    val groupDeletion = runCatching {
+      database.withTransaction {
+        database.openHelper.writableDatabase.execSQL(
+          "DELETE FROM note_groups WHERE id = ?", arrayOf(group.id),
+        )
+      }
+    }.exceptionOrNull()
+    assertTrue(groupDeletion is SQLiteConstraintException)
+
+    repository.deleteNote(siblingId)
+    assertNull(dao.findNote(siblingId))
+    assertEquals(rootId, notes().single().note.id)
+    repository.deleteNote(rootId)
+    assertTrue(notes().isEmpty())
+    assertNull(dao.findNote(childId))
+    assertNull(dao.findNote(grandchildId))
+  }
+
+  private fun openRepository() {
+    database = NotesDatabase.open(context, databaseName)
+    repository = RoomNotesRepository(database)
+  }
+
+  private suspend fun notes(groupId: Long = group.id, selectedDay: LocalDate = day): List<NoteWithChildren> =
+    withTimeout(5_000) { repository.observeNotes(groupId, selectedDay).first() }
+}

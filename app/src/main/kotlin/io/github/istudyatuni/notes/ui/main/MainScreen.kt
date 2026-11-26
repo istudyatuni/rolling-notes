@@ -3,9 +3,13 @@ package io.github.istudyatuni.notes.ui.main
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -18,88 +22,70 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation3.runtime.NavKey
 import io.github.istudyatuni.notes.R
-import io.github.istudyatuni.notes.data.DefaultDataRepository
-import io.github.istudyatuni.notes.ui.theme.RollingNotesTheme
 
 @Composable
-fun MainScreen(
-  onItemClick: (NavKey) -> Unit,
-  modifier: Modifier = Modifier,
-  viewModel: MainScreenViewModel = viewModel { MainScreenViewModel(DefaultDataRepository()) },
-) {
+fun MainScreen(viewModel: MainScreenViewModel) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-  when (val state = uiState) {
-    MainScreenUiState.Loading -> {
-      Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-      ) {
-        CircularProgressIndicator()
-      }
-    }
-    is MainScreenUiState.Success -> {
-      MainScreen(data = state.data, modifier = modifier)
-    }
-    is MainScreenUiState.Error -> {
-      Text("Error loading data: ${state.throwable.message}")
-    }
-  }
+  MainScreen(uiState)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MainScreen(data: List<String>, modifier: Modifier = Modifier) {
+internal fun MainScreen(uiState: MainScreenUiState) {
   Scaffold(
-    modifier = modifier,
     topBar = {
       CenterAlignedTopAppBar(
-        title = { Text(stringResource(R.string.app_name)) },
+        title = { Text(stringResource(R.string.notes_title)) },
         colors = TopAppBarDefaults.topAppBarColors(
           containerColor = MaterialTheme.colorScheme.primaryContainer,
-          titleContentColor = MaterialTheme.colorScheme.primary
-        )
+          titleContentColor = MaterialTheme.colorScheme.primary,
+        ),
       )
-    }
+    },
   ) { innerPadding ->
-
-    // App Content
-
-    Column(
-      modifier = Modifier.padding(innerPadding),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      data.forEach { Greeting(it) }
-      Button(
-        modifier = Modifier.padding(24.dp, 24.dp),
-        onClick = { /* Button clicked */ }
-      ) {
-        Text("OK")
+    val content = Modifier.fillMaxSize().padding(innerPadding)
+    when (uiState) {
+      MainScreenUiState.Loading -> Box(content, contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
       }
-
-      // TODO: Extend app UI with more Jetpack Compose UI elements here
-
+      is MainScreenUiState.Error -> Box(content.padding(16.dp), contentAlignment = Alignment.Center) {
+        Text(stringResource(R.string.notes_load_error))
+      }
+      is MainScreenUiState.Success -> NotesContent(uiState, content)
     }
   }
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-  Text(
-    text = "Hello $name !",
-    modifier = modifier.padding(16.dp, 16.dp),
-    style = MaterialTheme.typography.bodyLarge
-  )
-}
+private fun NotesContent(state: MainScreenUiState.Success, modifier: Modifier) {
+  if (state.notes.isEmpty()) {
+    val groupName = state.group.name ?: stringResource(R.string.default_group_name)
+    Box(modifier.padding(16.dp), contentAlignment = Alignment.Center) {
+      Text(stringResource(R.string.empty_notes, groupName))
+    }
+    return
+  }
 
-@Preview(showBackground = true, showSystemUi = true)
-@Composable
-fun MainScreenPreview() {
-  RollingNotesTheme { MainScreen(listOf("Android")) }
+  LazyColumn(
+    modifier = modifier,
+    contentPadding = PaddingValues(16.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    items(state.notes, key = { it.note.id }) { entry ->
+      Card(Modifier.fillMaxWidth()) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(entry.note.text)
+          entry.children.forEach { child ->
+            Text(child.text, modifier = Modifier.padding(start = 12.dp))
+          }
+        }
+      }
+    }
+  }
 }
-

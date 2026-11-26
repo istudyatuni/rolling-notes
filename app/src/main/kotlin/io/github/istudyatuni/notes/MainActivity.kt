@@ -15,8 +15,13 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
 
     enableEdgeToEdge()
+    val notesRepository = (application as NotesApplication).notesRepository
     setContent {
-      RollingNotesTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
+      RollingNotesTheme {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+          MainNavigation(notesRepository)
+        }
+      }
     }
   }
 }
