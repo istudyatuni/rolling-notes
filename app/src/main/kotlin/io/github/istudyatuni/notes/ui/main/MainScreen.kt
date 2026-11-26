@@ -198,7 +198,7 @@ private fun NotesList(
     if (showTopEditor) {
       item(key = "note-editor") {
         Card(
-          shape = MaterialTheme.shapes.extraLarge,
+          shape = MaterialTheme.shapes.medium,
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
           Column(Modifier.padding(16.dp)) { editor() }

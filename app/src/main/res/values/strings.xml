@@ -31,7 +31,6 @@
     <string name="edit_note">Edit note</string>
     <string name="edit_subnote">Edit subnote</string>
     <string name="note_text">Note text</string>
-    <string name="subnote_text">Subnote text</string>
     <string name="save_note">Save</string>
     <string name="delete_note">Delete</string>
     <string name="unsaved_note_title">Unsaved changes</string>

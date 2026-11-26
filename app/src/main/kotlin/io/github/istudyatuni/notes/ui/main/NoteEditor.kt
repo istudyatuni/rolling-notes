@@ -69,12 +69,11 @@ internal fun NoteEditor(
     modifier = Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    val label = if (draft.parentId == null) R.string.note_text else R.string.subnote_text
     OutlinedTextField(
       value = draft.text,
       onValueChange = { onAction(NoteEditorAction.ChangeText(it)) },
       modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-      label = { Text(stringResource(label)) },
+      label = { Text(stringResource(R.string.note_text)) },
       minLines = 3,
       maxLines = 5,
       readOnly = state.isWriting,

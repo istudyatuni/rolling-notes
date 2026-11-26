@@ -58,7 +58,7 @@ internal fun NoteCard(
   val note = entry.note
   Card(
     modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.extraLarge,
+    shape = MaterialTheme.shapes.medium,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
   ) {
     Column(
@@ -95,7 +95,7 @@ internal fun NoteCard(
 private fun ChildSurface(content: @Composable () -> Unit) {
   Surface(
     modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
-    shape = MaterialTheme.shapes.large,
+    shape = MaterialTheme.shapes.small,
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
   ) {
     Column(Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)) {

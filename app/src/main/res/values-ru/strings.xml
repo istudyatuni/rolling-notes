@@ -34,7 +34,6 @@
     <string name="edit_note">Редактировать заметку</string>
     <string name="edit_subnote">Редактировать подкарточку</string>
     <string name="note_text">Текст заметки</string>
-    <string name="subnote_text">Текст подкарточки</string>
     <string name="save_note">Сохранить</string>
     <string name="delete_note">Удалить</string>
     <string name="unsaved_note_title">Несохранённые изменения</string>
