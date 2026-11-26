@@ -3,6 +3,7 @@ package io.github.istudyatuni.notes.data
 import android.content.SharedPreferences
 import androidx.room.withTransaction
 import java.time.LocalDate
+import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,11 +24,9 @@ interface NotesRepository {
   suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
-  suspend fun moveRootNote(id: Long, direction: NoteMoveDirection)
+  suspend fun moveRootNote(id: Long, offset: Int)
   suspend fun deleteNote(id: Long)
 }
-
-enum class NoteMoveDirection { Up, Down }
 
 internal class RoomNotesRepository(
   private val database: NotesDatabase,
@@ -148,20 +147,28 @@ internal class RoomNotesRepository(
     }
   }
 
-  override suspend fun moveRootNote(id: Long, direction: NoteMoveDirection) {
+  override suspend fun moveRootNote(id: Long, offset: Int) {
+    if (offset == 0) return
     database.withTransaction {
       val note = dao.findNote(id) ?: return@withTransaction
       val groupId = note.groupId ?: return@withTransaction
       val day = note.day ?: return@withTransaction
-      val neighbor = when (direction) {
-        NoteMoveDirection.Up -> dao.findRootAbove(groupId, day, note.sortOrder)
-        NoteMoveDirection.Down -> dao.findRootBelow(groupId, day, note.sortOrder)
-      } ?: return@withTransaction
+      val count = abs(offset.toLong())
+      val neighbors = if (offset < 0) {
+        dao.rootPositionsAbove(groupId, day, note.sortOrder, count)
+      } else {
+        dao.rootPositionsBelow(groupId, day, note.sortOrder, count)
+      }
+      if (neighbors.size.toLong() != count) return@withTransaction
 
-      // Saved positions start at 1. Free the original position before moving its neighbor into it.
+      // Saved positions start at 1. Use 0 while shifting the intervening notes into vacant positions.
       dao.updateNoteOrder(id, 0)
-      dao.updateNoteOrder(neighbor.id, note.sortOrder)
-      dao.updateNoteOrder(id, neighbor.sortOrder)
+      var vacantOrder = note.sortOrder
+      for (neighbor in neighbors) {
+        dao.updateNoteOrder(neighbor.id, vacantOrder)
+        vacantOrder = neighbor.sortOrder
+      }
+      dao.updateNoteOrder(id, vacantOrder)
     }
   }
 

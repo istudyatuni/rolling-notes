@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
-import io.github.istudyatuni.notes.data.NoteMoveDirection
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
@@ -97,16 +96,17 @@ class MainScreenViewModel(
     }
   }
 
-  internal fun moveRootNote(id: Long, direction: NoteMoveDirection) {
+  internal fun moveRootNote(id: Long, offset: Int) {
     val state = reorderState.value
     if (state != NoteReorderState.Ready && state != NoteReorderState.Failed) return
     val notes = (uiState.value as? MainScreenUiState.Content)?.notes ?: return
-    if (notes.none { it.note.id == id }) return
+    val index = notes.indexOfFirst { it.note.id == id }
+    if (index == -1 || offset == 0 || index.toLong() + offset !in 0L..notes.lastIndex.toLong()) return
 
     mutableReorderState.value = NoteReorderState.Moving
     viewModelScope.launch {
       mutableReorderState.value = try {
-        notesRepository.moveRootNote(id, direction)
+        notesRepository.moveRootNote(id, offset)
         NoteReorderState.Ready
       } catch (exception: CancellationException) {
         throw exception

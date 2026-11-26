@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,11 +14,13 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
@@ -82,6 +85,53 @@ class MainScreenTest {
     composeTestRule.onNodeWithText(activity.getString(R.string.note_time_details)).assertIsDisplayed()
     composeTestRule.onNodeWithText("Europe/Moscow", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("America/Los_Angeles", substring = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun dropsCardAcrossTwoNeighborsAndIgnoresCancelledDrag() {
+    val activity = composeTestRule.activity
+    val moveNote = activity.getString(R.string.reorder_note)
+    val entries = listOf(
+      NoteWithChildren(root, emptyList()),
+      NoteWithChildren(root.copy(id = 2, text = "A taller note\nSecond line\nThird line"), emptyList()),
+      NoteWithChildren(root.copy(id = 3, text = "Last note"), emptyList()),
+    )
+    val moves = mutableListOf<Pair<Long, Int>>()
+
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        reorderState = NoteReorderState.Ready,
+        onMoveRootNote = { id, offset -> moves.add(id to offset) },
+      )
+    }
+
+    val handles = composeTestRule.onAllNodesWithContentDescription(moveNote)
+    val first = handles[0]
+    val last = handles[2]
+    first.assertIsDisplayed()
+    last.assertIsDisplayed()
+    val travel = last.fetchSemanticsNode().boundsInRoot.center.y - first.fetchSemanticsNode().boundsInRoot.center.y
+
+    first.performTouchInput {
+      down(center)
+      moveTo(center + Offset(0f, travel / 2))
+      moveTo(center + Offset(0f, travel))
+      cancel()
+    }
+    composeTestRule.runOnIdle { assertEquals(emptyList<Pair<Long, Int>>(), moves) }
+
+    first.performTouchInput {
+      down(center)
+      moveTo(center + Offset(0f, travel / 2))
+      moveTo(center + Offset(0f, travel))
+      up()
+    }
+    composeTestRule.runOnIdle { assertEquals(listOf(root.id to 2), moves) }
   }
 
   @Test

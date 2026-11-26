@@ -55,19 +55,19 @@ internal interface NotesDao {
 
   @Query(
     """
-    SELECT * FROM notes WHERE groupId = :groupId AND day = :day AND sortOrder > :sortOrder
-    ORDER BY sortOrder ASC LIMIT 1
+    SELECT id, sortOrder FROM notes WHERE groupId = :groupId AND day = :day AND sortOrder > :sortOrder
+    ORDER BY sortOrder ASC LIMIT :count
     """,
   )
-  suspend fun findRootAbove(groupId: Long, day: LocalDate, sortOrder: Long): Note?
+  suspend fun rootPositionsAbove(groupId: Long, day: LocalDate, sortOrder: Long, count: Long): List<NotePosition>
 
   @Query(
     """
-    SELECT * FROM notes WHERE groupId = :groupId AND day = :day AND sortOrder < :sortOrder
-    ORDER BY sortOrder DESC LIMIT 1
+    SELECT id, sortOrder FROM notes WHERE groupId = :groupId AND day = :day AND sortOrder < :sortOrder
+    ORDER BY sortOrder DESC LIMIT :count
     """,
   )
-  suspend fun findRootBelow(groupId: Long, day: LocalDate, sortOrder: Long): Note?
+  suspend fun rootPositionsBelow(groupId: Long, day: LocalDate, sortOrder: Long, count: Long): List<NotePosition>
 
   @Query("SELECT MAX(sortOrder) FROM notes WHERE parentId = :parentId")
   suspend fun maxChildOrder(parentId: Long): Long?
@@ -84,3 +84,5 @@ internal interface NotesDao {
   @Query("DELETE FROM notes WHERE id = :id")
   suspend fun deleteNote(id: Long)
 }
+
+internal data class NotePosition(val id: Long, val sortOrder: Long)

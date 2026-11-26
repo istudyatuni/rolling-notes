@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -60,9 +60,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
-import io.github.istudyatuni.notes.data.NoteMoveDirection
 import io.github.istudyatuni.notes.ui.GroupIcon
+import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.displayName
+import io.github.istudyatuni.notes.ui.rememberReorderableListState
 import java.time.LocalDate
 
 @Composable
@@ -120,7 +121,7 @@ internal fun MainScreen(
   onOpenSettings: () -> Unit = {},
   reorderState: NoteReorderState = NoteReorderState.Inactive,
   onToggleReordering: () -> Unit = {},
-  onMoveRootNote: (Long, NoteMoveDirection) -> Unit = { _, _ -> },
+  onMoveRootNote: (Long, Int) -> Unit = { _, _ -> },
 ) {
   val hasDraft = editorState.draft != null
   val reordering = reorderState != NoteReorderState.Inactive
@@ -238,10 +239,11 @@ private fun NotesList(
   onEditorAction: (NoteEditorAction) -> Unit,
   modifier: Modifier,
   reorderState: NoteReorderState,
-  onMoveRootNote: (Long, NoteMoveDirection) -> Unit,
+  onMoveRootNote: (Long, Int) -> Unit,
   header: @Composable () -> Unit,
 ) {
   val notes = uiState.notes
+  val entries = notes.orEmpty()
   val reordering = reorderState != NoteReorderState.Inactive
   val draft = editorState.draft?.takeIf { it.groupId == uiState.group.id && it.day.isEqual(uiState.day) }
   val rootIndex = draft?.rootId?.let { rootId ->
@@ -253,6 +255,12 @@ private fun NotesList(
   val showTopEditor = draft != null && (draft.rootId == null || rootIndex == -1)
   val editorIndex = if (showTopEditor) 1 else rootIndex?.plus(1)
   val listState = rememberLazyListState()
+  val reorder = rememberReorderableListState(
+    listState = listState,
+    order = if (reordering) entries.map { it.note.id } else emptyList(),
+    enabled = reordering && reorderState != NoteReorderState.Moving,
+    onMove = onMoveRootNote,
+  )
   LaunchedEffect(editorIndex, draft?.rootId, draft?.noteId, draft?.created) {
     if (editorIndex != null &&
       (showTopEditor || listState.layoutInfo.visibleItemsInfo.none { it.key == draft?.rootId })
@@ -268,8 +276,9 @@ private fun NotesList(
     }
   }
   LazyColumn(
-    modifier = modifier,
+    modifier = if (reordering) modifier.then(reorder.viewportModifier) else modifier,
     state = listState,
+    userScrollEnabled = reorder.draggedId == null,
     contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = if (reordering) 12.dp else 88.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -301,24 +310,23 @@ private fun NotesList(
         }
       }
     }
-    val entries = notes.orEmpty()
-    itemsIndexed(entries, key = { _, entry -> entry.note.id }) { index, entry ->
+    items(entries, key = { it.note.id }) { entry ->
       val id = entry.note.id
-      val reorderActions: (@Composable () -> Unit)? = if (reordering) {
-        @Composable {
-          val canMove = reorderState != NoteReorderState.Moving
-          TextButton(onClick = { onMoveRootNote(id, NoteMoveDirection.Up) }, enabled = canMove && index > 0) {
-            Text(stringResource(R.string.move_up))
-          }
-          TextButton(
-            onClick = { onMoveRootNote(id, NoteMoveDirection.Down) },
-            enabled = canMove && index < entries.lastIndex,
+      if (reordering) {
+        ReorderableItem(reorder, id) { dragging, handle ->
+          NoteCard(
+            entry = entry,
+            draft = null,
+            onEditorAction = onEditorAction,
+            editor = editor,
+            dragging = dragging,
           ) {
-            Text(stringResource(R.string.move_down))
+            handle(stringResource(R.string.reorder_note))
           }
         }
-      } else null
-      NoteCard(entry, draft?.takeIf { it.rootId == id }, onEditorAction, editor, reorderActions)
+      } else {
+        NoteCard(entry, draft?.takeIf { it.rootId == id }, onEditorAction, editor)
+      }
     }
   }
 }

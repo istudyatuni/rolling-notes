@@ -44,6 +44,7 @@
     <string name="note_delete_error">Couldn’t delete. Try again.</string>
     <string name="more_options">More options</string>
     <string name="reorder_notes">Change order</string>
+    <string name="reorder_note">Move note</string>
     <string name="finish_reordering">Done</string>
     <string name="note_reorder_error">Couldn’t move the note. Try again.</string>
     <string name="settings">Settings</string>

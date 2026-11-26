@@ -54,14 +54,16 @@ internal fun NoteCard(
   draft: NoteDraft?,
   onEditorAction: (NoteEditorAction) -> Unit,
   editor: @Composable () -> Unit,
-  reorderActions: (@Composable () -> Unit)? = null,
+  dragging: Boolean = false,
+  reorderHandle: (@Composable () -> Unit)? = null,
 ) {
   val note = entry.note
-  val editAction = onEditorAction.takeIf { reorderActions == null }
+  val editAction = onEditorAction.takeIf { reorderHandle == null }
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.medium,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    elevation = CardDefaults.cardElevation(defaultElevation = if (dragging) 4.dp else 0.dp),
   ) {
     Column(
       modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
@@ -88,7 +90,7 @@ internal fun NoteCard(
           }
         }
       }
-      NoteActions(note, draft?.noteId == note.id, editAction, reorderActions)
+      NoteActions(note, draft?.noteId == note.id, editAction, reorderHandle)
     }
   }
 }
@@ -111,11 +113,11 @@ private fun NoteActions(
   note: Note,
   editing: Boolean,
   onEditorAction: ((NoteEditorAction) -> Unit)?,
-  reorderActions: (@Composable () -> Unit)? = null,
+  reorderHandle: (@Composable () -> Unit)? = null,
 ) {
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.weight(1f)) { NoteTime(note) }
-    reorderActions?.invoke()
+    reorderHandle?.invoke()
     if (onEditorAction != null && !editing) {
       IconButton(onClick = { onEditorAction(NoteEditorAction.Edit(note)) }) {
         val label = if (note.parentId == null) R.string.edit_note else R.string.edit_subnote
