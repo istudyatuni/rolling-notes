@@ -60,6 +60,8 @@ internal fun NoteCard(
 ) {
   val note = entry.note
   val editAction = onEditorAction.takeIf { reorderHandle == null }
+  val addingChild = draft != null && draft.noteId == null
+  val bottomPadding = if (addingChild || entry.children.isNotEmpty()) 16.dp else 0.dp
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.medium,
@@ -67,7 +69,7 @@ internal fun NoteCard(
     elevation = CardDefaults.cardElevation(defaultElevation = if (dragging) 4.dp else 0.dp),
   ) {
     Column(
-      modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
+      modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = bottomPadding),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       if (draft?.noteId == note.id) {
@@ -75,7 +77,8 @@ internal fun NoteCard(
       } else {
         Text(note.text, style = MaterialTheme.typography.bodyLarge)
       }
-      if (draft != null && draft.noteId == null) {
+      NoteActions(note, draft?.noteId == note.id, editAction, reorderHandle)
+      if (addingChild) {
         ChildSurface { Box(Modifier.padding(bottom = 8.dp)) { editor() } }
       }
       for (child in entry.children) {
@@ -95,7 +98,6 @@ internal fun NoteCard(
           }
         }
       }
-      NoteActions(note, draft?.noteId == note.id, editAction, reorderHandle)
     }
   }
 }
