@@ -46,6 +46,9 @@
     <string name="note_save_error">Не удалось сохранить. Попробуйте ещё раз.</string>
     <string name="note_delete_error">Не удалось удалить. Попробуйте ещё раз.</string>
     <string name="more_options">Другие действия</string>
+    <string name="reorder_notes">Изменить порядок</string>
+    <string name="finish_reordering">Готово</string>
+    <string name="note_reorder_error">Не удалось переместить заметку. Попробуйте ещё раз.</string>
     <string name="settings">Настройки</string>
     <string name="group_settings">Настройки групп</string>
     <string name="back">Назад</string>

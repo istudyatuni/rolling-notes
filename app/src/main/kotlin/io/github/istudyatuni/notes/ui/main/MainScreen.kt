@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -36,6 +36,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -59,6 +60,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
+import io.github.istudyatuni.notes.data.NoteMoveDirection
 import io.github.istudyatuni.notes.ui.GroupIcon
 import io.github.istudyatuni.notes.ui.displayName
 import java.time.LocalDate
@@ -89,6 +91,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
 
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val editorState by viewModel.editorState.collectAsStateWithLifecycle()
+  val reorderState by viewModel.reorderState.collectAsStateWithLifecycle()
   MainScreen(
     uiState = uiState,
     onSelectGroup = viewModel::selectGroup,
@@ -98,6 +101,9 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     editorState = editorState,
     onEditorAction = viewModel::onEditorAction,
     onOpenSettings = viewModel::openSettings,
+    reorderState = reorderState,
+    onToggleReordering = viewModel::toggleReordering,
+    onMoveRootNote = viewModel::moveRootNote,
   )
 }
 
@@ -112,12 +118,17 @@ internal fun MainScreen(
   editorState: NoteEditorState = NoteEditorState(),
   onEditorAction: (NoteEditorAction) -> Unit = {},
   onOpenSettings: () -> Unit = {},
+  reorderState: NoteReorderState = NoteReorderState.Inactive,
+  onToggleReordering: () -> Unit = {},
+  onMoveRootNote: (Long, NoteMoveDirection) -> Unit = { _, _ -> },
 ) {
   val hasDraft = editorState.draft != null
+  val reordering = reorderState != NoteReorderState.Inactive
   val keyboard = LocalSoftwareKeyboardController.current
   BackHandler(enabled = hasDraft && editorState.dialog == null && !WindowInsets.isImeVisible) {
     onEditorAction(NoteEditorAction.Back)
   }
+  BackHandler(enabled = reordering, onBack = onToggleReordering)
   LaunchedEffect(hasDraft) {
     if (!hasDraft) keyboard?.hide()
   }
@@ -125,13 +136,36 @@ internal fun MainScreen(
   NoteEditorDialogs(editorState, onEditorAction)
   Scaffold(
     topBar = {
-      TopAppBar(
-        title = { Text(stringResource(R.string.notes_title)) },
-        actions = { NotesMenu(onOpenSettings) },
-        colors = TopAppBarDefaults.topAppBarColors(
-          containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
-      )
+      Column {
+        TopAppBar(
+          title = {
+            Text(stringResource(if (reordering) R.string.reorder_notes else R.string.notes_title))
+          },
+          actions = {
+            if (reordering) {
+              TextButton(onClick = onToggleReordering, enabled = reorderState != NoteReorderState.Moving) {
+                Text(stringResource(R.string.finish_reordering))
+              }
+            } else {
+              NotesMenu(
+                onOpenSettings = onOpenSettings,
+                onOpenReordering = onToggleReordering,
+                canReorder = uiState is MainScreenUiState.Content && uiState.notes != null,
+              )
+            }
+          },
+          colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+          ),
+        )
+        if (reorderState == NoteReorderState.Failed) {
+          Text(
+            stringResource(R.string.note_reorder_error),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+      }
     },
     bottomBar = {
       if (uiState is MainScreenUiState.Content) {
@@ -139,7 +173,7 @@ internal fun MainScreen(
       }
     },
     floatingActionButton = {
-      if (uiState is MainScreenUiState.Content) {
+      if (uiState is MainScreenUiState.Content && !reordering) {
         FloatingActionButton(onClick = { onEditorAction(NoteEditorAction.Add) }) {
           Icon(Icons.Filled.Add, stringResource(R.string.add_note))
         }
@@ -160,6 +194,8 @@ internal fun MainScreen(
           editorState = editorState,
           onEditorAction = onEditorAction,
           modifier = content,
+          reorderState = reorderState,
+          onMoveRootNote = onMoveRootNote,
         ) {
           DayHeader(uiState, onSelectDay, onShiftDay, onShowToday)
         }
@@ -169,13 +205,21 @@ internal fun MainScreen(
 }
 
 @Composable
-private fun NotesMenu(onOpenSettings: () -> Unit) {
+private fun NotesMenu(onOpenSettings: () -> Unit, onOpenReordering: () -> Unit, canReorder: Boolean) {
   var expanded by remember { mutableStateOf(false) }
   Box {
     IconButton(onClick = { expanded = true }) {
       Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options))
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.reorder_notes)) },
+        enabled = canReorder,
+        onClick = {
+          expanded = false
+          onOpenReordering()
+        },
+      )
       DropdownMenuItem(
         text = { Text(stringResource(R.string.settings)) },
         onClick = {
@@ -193,9 +237,12 @@ private fun NotesList(
   editorState: NoteEditorState,
   onEditorAction: (NoteEditorAction) -> Unit,
   modifier: Modifier,
+  reorderState: NoteReorderState,
+  onMoveRootNote: (Long, NoteMoveDirection) -> Unit,
   header: @Composable () -> Unit,
 ) {
   val notes = uiState.notes
+  val reordering = reorderState != NoteReorderState.Inactive
   val draft = editorState.draft?.takeIf { it.groupId == uiState.group.id && it.day.isEqual(uiState.day) }
   val rootIndex = draft?.rootId?.let { rootId ->
     notes?.indexOfFirst { entry ->
@@ -223,7 +270,7 @@ private fun NotesList(
   LazyColumn(
     modifier = modifier,
     state = listState,
-    contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
+    contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = if (reordering) 12.dp else 88.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item(key = "day-header") { header() }
@@ -254,8 +301,24 @@ private fun NotesList(
         }
       }
     }
-    items(notes.orEmpty(), key = { it.note.id }) { entry ->
-      NoteCard(entry, draft?.takeIf { it.rootId == entry.note.id }, onEditorAction, editor)
+    val entries = notes.orEmpty()
+    itemsIndexed(entries, key = { _, entry -> entry.note.id }) { index, entry ->
+      val id = entry.note.id
+      val reorderActions: (@Composable () -> Unit)? = if (reordering) {
+        @Composable {
+          val canMove = reorderState != NoteReorderState.Moving
+          TextButton(onClick = { onMoveRootNote(id, NoteMoveDirection.Up) }, enabled = canMove && index > 0) {
+            Text(stringResource(R.string.move_up))
+          }
+          TextButton(
+            onClick = { onMoveRootNote(id, NoteMoveDirection.Down) },
+            enabled = canMove && index < entries.lastIndex,
+          ) {
+            Text(stringResource(R.string.move_down))
+          }
+        }
+      } else null
+      NoteCard(entry, draft?.takeIf { it.rootId == id }, onEditorAction, editor, reorderActions)
     }
   }
 }

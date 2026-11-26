@@ -23,8 +23,11 @@ interface NotesRepository {
   suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
+  suspend fun moveRootNote(id: Long, direction: NoteMoveDirection)
   suspend fun deleteNote(id: Long)
 }
+
+enum class NoteMoveDirection { Up, Down }
 
 internal class RoomNotesRepository(
   private val database: NotesDatabase,
@@ -142,6 +145,23 @@ internal class RoomNotesRepository(
       if (note.text != text) {
         dao.updateNote(id, text, updated.dateTime, updated.zoneId)
       }
+    }
+  }
+
+  override suspend fun moveRootNote(id: Long, direction: NoteMoveDirection) {
+    database.withTransaction {
+      val note = dao.findNote(id) ?: return@withTransaction
+      val groupId = note.groupId ?: return@withTransaction
+      val day = note.day ?: return@withTransaction
+      val neighbor = when (direction) {
+        NoteMoveDirection.Up -> dao.findRootAbove(groupId, day, note.sortOrder)
+        NoteMoveDirection.Down -> dao.findRootBelow(groupId, day, note.sortOrder)
+      } ?: return@withTransaction
+
+      // Saved positions start at 1. Free the original position before moving its neighbor into it.
+      dao.updateNoteOrder(id, 0)
+      dao.updateNoteOrder(neighbor.id, note.sortOrder)
+      dao.updateNoteOrder(id, neighbor.sortOrder)
     }
   }
 

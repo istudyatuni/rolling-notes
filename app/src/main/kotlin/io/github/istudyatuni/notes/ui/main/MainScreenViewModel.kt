@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteMoveDirection
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
@@ -35,6 +36,8 @@ class MainScreenViewModel(
 ) : ViewModel() {
   private val mutableEditorState = MutableStateFlow(NoteEditorState(draft = savedStateHandle[DRAFT_KEY]))
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
+  private val mutableReorderState = MutableStateFlow(NoteReorderState.Inactive)
+  internal val reorderState: StateFlow<NoteReorderState> = mutableReorderState.asStateFlow()
   private val dates = MutableStateFlow(DaySelection(today = currentDate(), archiveDay = editorState.value.draft?.day))
   private var pendingAction: (() -> Unit)? = null
   private val settingsRequests = Channel<Unit>(Channel.CONFLATED)
@@ -86,6 +89,33 @@ class MainScreenViewModel(
     requestEditorExit { settingsRequests.trySend(Unit) }
   }
 
+  internal fun toggleReordering() {
+    when (reorderState.value) {
+      NoteReorderState.Inactive -> requestEditorExit { mutableReorderState.value = NoteReorderState.Ready }
+      NoteReorderState.Ready, NoteReorderState.Failed -> mutableReorderState.value = NoteReorderState.Inactive
+      NoteReorderState.Moving -> Unit
+    }
+  }
+
+  internal fun moveRootNote(id: Long, direction: NoteMoveDirection) {
+    val state = reorderState.value
+    if (state != NoteReorderState.Ready && state != NoteReorderState.Failed) return
+    val notes = (uiState.value as? MainScreenUiState.Content)?.notes ?: return
+    if (notes.none { it.note.id == id }) return
+
+    mutableReorderState.value = NoteReorderState.Moving
+    viewModelScope.launch {
+      mutableReorderState.value = try {
+        notesRepository.moveRootNote(id, direction)
+        NoteReorderState.Ready
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (_: Exception) {
+        NoteReorderState.Failed
+      }
+    }
+  }
+
   fun selectDay(day: LocalDate) {
     val selection = dates.value
     if (!day.isEqual(selection.day) && day <= selection.today) {
@@ -110,7 +140,7 @@ class MainScreenViewModel(
 
   internal fun onEditorAction(action: NoteEditorAction) {
     val state = editorState.value
-    if (state.isWriting) return
+    if (state.isWriting || reorderState.value != NoteReorderState.Inactive) return
     when (action) {
       NoteEditorAction.Add -> openEditor()
       is NoteEditorAction.AddChild -> openEditor(parentId = action.parentId)
@@ -221,6 +251,8 @@ class MainScreenViewModel(
 }
 
 private const val DRAFT_KEY = "noteDraft"
+
+internal enum class NoteReorderState { Inactive, Ready, Moving, Failed }
 
 private data class DaySelection(val today: LocalDate, val archiveDay: LocalDate? = null) {
   val day: LocalDate get() = archiveDay ?: today

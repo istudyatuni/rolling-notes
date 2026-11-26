@@ -54,8 +54,10 @@ internal fun NoteCard(
   draft: NoteDraft?,
   onEditorAction: (NoteEditorAction) -> Unit,
   editor: @Composable () -> Unit,
+  reorderActions: (@Composable () -> Unit)? = null,
 ) {
   val note = entry.note
+  val editAction = onEditorAction.takeIf { reorderActions == null }
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.medium,
@@ -82,11 +84,11 @@ internal fun NoteCard(
             } else {
               Text(child.text, style = MaterialTheme.typography.bodyMedium)
             }
-            NoteActions(child, editing, onEditorAction)
+            NoteActions(child, editing, editAction)
           }
         }
       }
-      NoteActions(note, draft?.noteId == note.id, onEditorAction)
+      NoteActions(note, draft?.noteId == note.id, editAction, reorderActions)
     }
   }
 }
@@ -105,16 +107,22 @@ private fun ChildSurface(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun NoteActions(note: Note, editing: Boolean, onEditorAction: (NoteEditorAction) -> Unit) {
+private fun NoteActions(
+  note: Note,
+  editing: Boolean,
+  onEditorAction: ((NoteEditorAction) -> Unit)?,
+  reorderActions: (@Composable () -> Unit)? = null,
+) {
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.weight(1f)) { NoteTime(note) }
-    if (!editing) {
+    reorderActions?.invoke()
+    if (onEditorAction != null && !editing) {
       IconButton(onClick = { onEditorAction(NoteEditorAction.Edit(note)) }) {
         val label = if (note.parentId == null) R.string.edit_note else R.string.edit_subnote
         Icon(Icons.Filled.Edit, stringResource(label))
       }
     }
-    if (note.parentId == null) {
+    if (onEditorAction != null && note.parentId == null) {
       IconButton(onClick = { onEditorAction(NoteEditorAction.AddChild(note.id)) }) {
         Icon(Icons.Filled.Add, stringResource(R.string.add_subnote))
       }

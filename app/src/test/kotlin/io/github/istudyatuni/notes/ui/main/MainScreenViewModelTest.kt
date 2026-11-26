@@ -6,6 +6,7 @@ import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.GroupDeletionResult
 import io.github.istudyatuni.notes.data.GroupWithNoteStatus
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteMoveDirection
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
@@ -343,6 +344,8 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp) {
     edit = Triple(id, text, updated)
   }
+
+  override suspend fun moveRootNote(id: Long, direction: NoteMoveDirection) = error("Move not configured")
 
   override suspend fun deleteNote(id: Long) {
     deletedId = id

@@ -53,6 +53,22 @@ internal interface NotesDao {
   @Query("SELECT MAX(sortOrder) FROM notes WHERE groupId = :groupId AND day = :day")
   suspend fun maxRootOrder(groupId: Long, day: LocalDate): Long?
 
+  @Query(
+    """
+    SELECT * FROM notes WHERE groupId = :groupId AND day = :day AND sortOrder > :sortOrder
+    ORDER BY sortOrder ASC LIMIT 1
+    """,
+  )
+  suspend fun findRootAbove(groupId: Long, day: LocalDate, sortOrder: Long): Note?
+
+  @Query(
+    """
+    SELECT * FROM notes WHERE groupId = :groupId AND day = :day AND sortOrder < :sortOrder
+    ORDER BY sortOrder DESC LIMIT 1
+    """,
+  )
+  suspend fun findRootBelow(groupId: Long, day: LocalDate, sortOrder: Long): Note?
+
   @Query("SELECT MAX(sortOrder) FROM notes WHERE parentId = :parentId")
   suspend fun maxChildOrder(parentId: Long): Long?
 
@@ -61,6 +77,9 @@ internal interface NotesDao {
 
   @Query("UPDATE notes SET text = :text, updatedAt = :updatedAt, updatedZoneId = :zoneId WHERE id = :id")
   suspend fun updateNote(id: Long, text: String, updatedAt: OffsetDateTime, zoneId: ZoneId)
+
+  @Query("UPDATE notes SET sortOrder = :sortOrder WHERE id = :id")
+  suspend fun updateNoteOrder(id: Long, sortOrder: Long)
 
   @Query("DELETE FROM notes WHERE id = :id")
   suspend fun deleteNote(id: Long)

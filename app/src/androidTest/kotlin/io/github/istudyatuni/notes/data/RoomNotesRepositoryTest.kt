@@ -142,6 +142,50 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun movesAdjacentRootNotesAcrossGapsAndPersistsOnlyTheirPositions() = runBlocking {
+    val workId = repository.addGroup("Work", "star")
+    val anotherDay = day.minusDays(1)
+    repository.addNote(workId, day, "Another group", created)
+    repository.addNote(group.id, anotherDay, "Another day", created)
+    val first = repository.addNote(group.id, day, "First", created)
+    val gap = repository.addNote(group.id, day, "Deleted", created)
+    val third = repository.addNote(group.id, day, "Third", created)
+    val fourth = repository.addNote(group.id, day, "Fourth", created)
+    repository.deleteNote(gap)
+    val child = repository.addChildNote(first, "First child", created)
+    repository.addChildNote(first, "Second child", created)
+    val updated = NoteTimestamp.now(Clock.fixed(instant.plusSeconds(60), ZoneId.of("Asia/Tokyo")))
+    repository.updateNote(first, "Edited first", updated)
+
+    val otherGroup = notes(groupId = workId)
+    val otherDay = notes(selectedDay = anotherDay)
+    val original = notes().associateBy { it.note.id }
+    repository.moveRootNote(first, NoteMoveDirection.Up)
+    assertEquals(listOf(fourth, first, third), notes().map { it.note.id })
+
+    repository.moveRootNote(fourth, NoteMoveDirection.Down)
+    repository.moveRootNote(first, NoteMoveDirection.Up)
+    repository.moveRootNote(third, NoteMoveDirection.Down)
+    repository.moveRootNote(child, NoteMoveDirection.Up)
+
+    database.close()
+    openRepository()
+
+    val expectedOrder = listOf(first to 4L, fourth to 3L, third to 1L)
+    val expected = expectedOrder.map { (id, order) ->
+      val entry = original.getValue(id)
+      entry.copy(note = entry.note.copy(sortOrder = order))
+    }
+    assertEquals(expected, notes())
+    assertEquals(otherGroup, notes(groupId = workId))
+    assertEquals(otherDay, notes(selectedDay = anotherDay))
+
+    val newest = repository.addNote(group.id, day, "Newest", created)
+    assertEquals(listOf(newest, first, fourth, third), notes().map { it.note.id })
+    assertEquals(5L, notes().first().note.sortOrder)
+  }
+
+  @Test
   fun preservesArchiveDayAndRecordedTimesAcrossDeviceTimeZoneChange() = runBlocking {
     val originalZone = TimeZone.getDefault()
     try {
