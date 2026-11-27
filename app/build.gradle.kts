@@ -18,6 +18,16 @@ val signingProps = Properties().apply {
 android {
   namespace = "io.github.istudyatuni.notes"
   compileSdk = 36
+  providers.environmentVariable("ANDROID_NDK_ROOT").orNull?.takeIf { it.isNotBlank() }?.let { path ->
+    ndkPath = path
+    val sourceProperties = layout.projectDirectory.file("$path/source.properties")
+    val ndkProperties = Properties().apply {
+      load(providers.fileContents(sourceProperties).asText.get().reader())
+    }
+    ndkVersion = requireNotNull(ndkProperties.getProperty("Pkg.Revision")) {
+      "Pkg.Revision is missing from ${sourceProperties.asFile}"
+    }
+  }
   defaultConfig {
     applicationId = "io.github.istudyatuni.notes"
     minSdk = 28
