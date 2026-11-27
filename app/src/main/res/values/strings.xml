@@ -30,6 +30,9 @@
     <string name="add_subnote">Add subnote</string>
     <string name="edit_note">Edit note</string>
     <string name="edit_subnote">Edit subnote</string>
+    <string name="copy_note_text">Copy note text</string>
+    <string name="copy_subnote_text">Copy subnote text</string>
+    <string name="note_copy_error">Couldn’t copy the text.</string>
     <string name="note_text">Note text</string>
     <string name="save_note">Save</string>
     <string name="delete_note">Delete</string>
@@ -49,7 +52,7 @@
     <string name="export_include_header">Header</string>
     <string name="export_include_separators">Separators between notes</string>
     <string name="copy_markdown">Copy</string>
-    <string name="markdown_copied">Copied</string>
+    <string name="text_copied">Copied</string>
     <string name="markdown_copy_error">Couldn’t copy the Markdown.</string>
     <string name="reorder_notes">Change order</string>
     <string name="reorder_note">Move note</string>

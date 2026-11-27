@@ -1,10 +1,5 @@
 package io.github.istudyatuni.notes.ui.main
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.Build
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,7 +88,10 @@ internal fun DayExportDialog(state: DayExportState, onDismiss: () -> Unit) {
     },
     confirmButton = {
       if (markdown != null) {
-        TextButton(enabled = markdown.isNotEmpty(), onClick = { copyMarkdown(context, title, markdown) }) {
+        TextButton(
+          enabled = markdown.isNotEmpty(),
+          onClick = { copyTextToClipboard(context, title, markdown, R.string.markdown_copy_error) },
+        ) {
           Text(stringResource(R.string.copy_markdown))
         }
       }
@@ -112,21 +110,4 @@ private fun ExportSwitch(label: String, checked: Boolean, onCheckedChange: (Bool
     Text(label, modifier = Modifier.weight(1f))
     Switch(checked = checked, onCheckedChange = null)
   }
-}
-
-private fun copyMarkdown(context: Context, label: String, markdown: String) {
-  val clip = ClipData.newPlainText(label, markdown)
-  val clipboard = context.getSystemService(ClipboardManager::class.java)
-  val copied = try {
-    checkNotNull(clipboard).setPrimaryClip(clip)
-    true
-  } catch (_: RuntimeException) {
-    false
-  }
-  val message = when {
-    !copied -> R.string.markdown_copy_error
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> R.string.markdown_copied
-    else -> return
-  }
-  Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }

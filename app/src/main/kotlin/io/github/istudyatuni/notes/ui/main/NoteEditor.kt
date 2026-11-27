@@ -18,7 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -31,7 +34,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import kotlinx.coroutines.flow.collectLatest
@@ -48,6 +53,9 @@ internal fun NoteEditor(
   val keyboard = LocalSoftwareKeyboardController.current
   val ime = WindowInsets.ime
   val density = LocalDensity.current
+  var textFieldValue by remember {
+    mutableStateOf(TextFieldValue(draft.text, selection = TextRange(draft.text.length)))
+  }
 
   LaunchedEffect(state.dialog) {
     if (state.dialog == null && !state.isWriting) {
@@ -70,8 +78,14 @@ internal fun NoteEditor(
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     OutlinedTextField(
-      value = draft.text,
-      onValueChange = { onAction(NoteEditorAction.ChangeText(it)) },
+      value = textFieldValue.copy(text = draft.text),
+      onValueChange = { value ->
+        val textChanged = value.text != textFieldValue.text
+        textFieldValue = value
+        if (textChanged) {
+          onAction(NoteEditorAction.ChangeText(value.text))
+        }
+      },
       modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
       label = { Text(stringResource(R.string.note_text)) },
       minLines = 3,

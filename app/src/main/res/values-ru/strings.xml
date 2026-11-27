@@ -33,6 +33,9 @@
     <string name="add_subnote">Добавить подкарточку</string>
     <string name="edit_note">Редактировать заметку</string>
     <string name="edit_subnote">Редактировать подкарточку</string>
+    <string name="copy_note_text">Скопировать текст заметки</string>
+    <string name="copy_subnote_text">Скопировать текст подкарточки</string>
+    <string name="note_copy_error">Не удалось скопировать текст.</string>
     <string name="note_text">Текст заметки</string>
     <string name="save_note">Сохранить</string>
     <string name="delete_note">Удалить</string>
@@ -52,7 +55,7 @@
     <string name="export_include_header">Заголовок</string>
     <string name="export_include_separators">Разделители между заметками</string>
     <string name="copy_markdown">Скопировать</string>
-    <string name="markdown_copied">Скопировано</string>
+    <string name="text_copied">Скопировано</string>
     <string name="markdown_copy_error">Не удалось скопировать Markdown.</string>
     <string name="reorder_notes">Изменить порядок</string>
     <string name="reorder_note">Переместить заметку</string>
