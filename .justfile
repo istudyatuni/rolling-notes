@@ -1,7 +1,16 @@
-# Run JVM tests and instrumented tests on a connected Android device or emulator.
-test:
-    sh ./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest
+[private]
+@default:
+    just --list --unsorted
 
-# Convert both SVG layers and update the Android launcher icon resources.
-icon:
-    sh ./gradlew :convertLauncherIcon
+# run all tests
+test:
+    ./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest
+
+# build release and copy artifact to ./build/rolling-notes-${version-suffix}.apk
+release version-suffix:
+    ./gradlew assembleRelease
+    mv 'app/build/outputs/apk/release/app-release.apk' 'build/rolling-notes-{{ version-suffix }}.apk'
+
+# convert svg and update icon resources
+convert-icon:
+    ./gradlew :convertLauncherIcon
