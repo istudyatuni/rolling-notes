@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Rolling Notes</string>
     <string name="notes_title">Notes</string>
+    <string name="notes_title_format" translatable="false">%1$s</string>
     <string name="default_group_name">Personal</string>
     <string name="empty_notes">No notes for this day in %1$s.</string>
     <string name="notes_load_error">Couldn’t load notes.</string>

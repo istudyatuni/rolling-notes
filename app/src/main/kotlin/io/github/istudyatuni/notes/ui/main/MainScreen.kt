@@ -191,7 +191,12 @@ internal fun MainScreen(
             if (searchQuery != null) {
               NotesSearchField(searchQuery, onSearchQueryChange)
             } else if (!selecting) {
-              Text(stringResource(if (reordering) R.string.reorder_notes else R.string.notes_title))
+              val title = if (reordering) {
+                stringResource(R.string.reorder_notes)
+              } else {
+                stringResource(R.string.notes_title_format, stringResource(R.string.notes_title))
+              }
+              Text(title)
             }
           },
           navigationIcon = {

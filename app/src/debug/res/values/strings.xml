@@ -1,3 +1,4 @@
 <resources>
     <string name="debug_app_name">Rolling Notes Dev</string>
+    <string name="notes_title_format" translatable="false">%1$s Dev</string>
 </resources>
