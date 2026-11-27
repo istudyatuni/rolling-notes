@@ -105,9 +105,7 @@ internal fun NoteCard(
           if (editing) {
             editor()
           } else {
-            NoteTextVisibility(textHidden) {
-              Text(note.text, style = MaterialTheme.typography.bodyLarge)
-            }
+            NotePreviewText(note.text, hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
           }
           NoteActions(note, editing, privateMode, onEditorAction) {
             if (entry.children.isNotEmpty() && !showMatchingChildren) {
@@ -141,13 +139,12 @@ internal fun NoteCard(
               if (editingChild) {
                 editor()
               } else {
-                NoteTextVisibility(childTextHidden) {
-                  Text(
-                    child.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
+                NotePreviewText(
+                  child.text,
+                  hidden = childTextHidden,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
               }
               NoteActions(child, editingChild, privateMode, onEditorAction)
             }

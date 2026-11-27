@@ -1,12 +1,16 @@
 package io.github.istudyatuni.notes.ui.main
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getFirstLinkBounds
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -145,6 +150,69 @@ class MainScreenTest {
 
     expand.performClick()
     childText.assertIsDisplayed()
+  }
+
+  @Test
+  fun opensWebLinksOnlyInVisibleNotePreviews() {
+    val activity = composeTestRule.activity
+    val rootUrl = "https://example.com/notes"
+    val childDomain = "www.example.org"
+    val note = root.copy(text = "See $rootUrl")
+    val child = root.copy(id = 2, text = childDomain, groupId = null, day = null, parentId = note.id)
+    val entries = listOf(NoteWithChildren(note, listOf(child)))
+    val openedUris = mutableListOf<String>()
+    val uriHandler = object : UriHandler {
+      override fun openUri(uri: String) {
+        openedUris.add(uri)
+      }
+    }
+    var privateMode by mutableStateOf(false)
+    var editorState by mutableStateOf(NoteEditorState())
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+        MainScreen(
+          uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+          onSelectGroup = {},
+          onSelectDay = {},
+          onShiftDay = {},
+          onShowToday = {},
+          privateMode = privateMode,
+          editorState = editorState,
+        )
+      }
+    }
+
+    val rootPreview = composeTestRule.onNodeWithText(note.text, useUnmergedTree = true)
+    val childPreview = composeTestRule.onNodeWithText(child.text, useUnmergedTree = true)
+    val rootLinkCenter = checkNotNull(rootPreview.getFirstLinkBounds()).center
+    val childLinkCenter = checkNotNull(childPreview.getFirstLinkBounds()).center
+    rootPreview.performTouchInput { click(rootLinkCenter) }
+    childPreview.performTouchInput { click(childLinkCenter) }
+
+    val list = composeTestRule.onNode(hasScrollAction())
+    val rootLinkInList = rootPreview.fetchSemanticsNode().boundsInRoot.topLeft + rootLinkCenter -
+      list.fetchSemanticsNode().boundsInRoot.topLeft
+    val expectedUris = listOf(rootUrl, "http://$childDomain")
+    composeTestRule.runOnIdle {
+      assertEquals(expectedUris, openedUris)
+      privateMode = true
+    }
+    val hiddenLabel = activity.getString(R.string.note_text_hidden)
+    composeTestRule.onAllNodesWithContentDescription(hiddenLabel)[0].assertIsDisplayed()
+    list.performTouchInput { click(rootLinkInList) }
+    rootPreview.assertIsDisplayed()
+    composeTestRule.runOnIdle { assertEquals(expectedUris, openedUris) }
+
+    rootPreview.performTouchInput { click(rootLinkCenter) }
+    rootPreview.assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertEquals(expectedUris + rootUrl, openedUris)
+      editorState = NoteEditorState(NoteDraft(personal.id, today, noteId = note.id, originalText = note.text))
+    }
+    val editor = composeTestRule.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText]
+    assertEquals(note.text, editor.text)
+    assertTrue(editor.getLinkAnnotations(0, editor.length).isEmpty())
   }
 
   @Test
