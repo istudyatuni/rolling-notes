@@ -13,16 +13,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +41,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -48,9 +55,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -91,6 +102,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
   val reorderState by viewModel.reorderState.collectAsStateWithLifecycle()
   val selectionState by viewModel.selectionState.collectAsStateWithLifecycle()
   val exportState by viewModel.exportState.collectAsStateWithLifecycle()
+  val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   MainScreen(
     uiState = uiState,
     onSelectGroup = viewModel::selectGroup,
@@ -106,6 +118,10 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     onMoveRootNote = viewModel::moveRootNote,
     selectionState = selectionState,
     onSelectionAction = viewModel::onSelectionAction,
+    searchQuery = searchQuery,
+    onOpenSearch = viewModel::openSearch,
+    onSearchQueryChange = viewModel::updateSearchQuery,
+    onCloseSearch = viewModel::closeSearch,
   )
   exportState?.let { DayExportDialog(it, viewModel::closeExport) }
 }
@@ -127,20 +143,26 @@ internal fun MainScreen(
   onMoveRootNote: (Long, Int) -> Unit = { _, _ -> },
   selectionState: NoteSelectionState? = null,
   onSelectionAction: (NoteSelectionAction) -> Unit = {},
+  searchQuery: String? = null,
+  onOpenSearch: () -> Unit = {},
+  onSearchQueryChange: (String) -> Unit = {},
+  onCloseSearch: () -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
   val reordering = reorderState != NoteReorderState.Inactive
   val selecting = selectionState != null
+  val searching = searchQuery != null
   val notes = (uiState as? MainScreenUiState.Content)?.notes
   val noteIds = remember(notes, selecting) { if (selecting) notes.orEmpty().noteIds() else emptySet() }
   val keyboard = LocalSoftwareKeyboardController.current
+  BackHandler(enabled = searching && !WindowInsets.isImeVisible, onBack = onCloseSearch)
   BackHandler(enabled = hasDraft && editorState.dialog == null && !WindowInsets.isImeVisible) {
     onEditorAction(NoteEditorAction.Back)
   }
   BackHandler(enabled = reordering, onBack = onToggleReordering)
   BackHandler(enabled = selecting) { onSelectionAction(NoteSelectionAction.Cancel) }
-  LaunchedEffect(hasDraft) {
-    if (!hasDraft) keyboard?.hide()
+  LaunchedEffect(hasDraft, searching) {
+    if (!hasDraft && !searching) keyboard?.hide()
   }
 
   NoteEditorDialogs(editorState, onEditorAction)
@@ -155,10 +177,18 @@ internal fun MainScreen(
       Column {
         TopAppBar(
           title = {
-            if (!selecting) Text(stringResource(if (reordering) R.string.reorder_notes else R.string.notes_title))
+            if (searchQuery != null) {
+              NotesSearchField(searchQuery, onSearchQueryChange)
+            } else if (!selecting) {
+              Text(stringResource(if (reordering) R.string.reorder_notes else R.string.notes_title))
+            }
           },
           navigationIcon = {
-            if (selectionState != null) {
+            if (searching) {
+              IconButton(onClick = onCloseSearch) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_note_search))
+              }
+            } else if (selectionState != null) {
               IconButton(
                 onClick = { onSelectionAction(NoteSelectionAction.Cancel) },
                 enabled = !selectionState.isDeleting,
@@ -169,21 +199,31 @@ internal fun MainScreen(
           },
           actions = {
             when {
+              searchQuery != null -> if (searchQuery.isNotEmpty()) {
+                IconButton(onClick = { onSearchQueryChange("") }) {
+                  Icon(Icons.Filled.Clear, stringResource(R.string.clear_note_search))
+                }
+              }
               selectionState != null -> NoteSelectionActions(selectionState, noteIds, onSelectionAction)
               reordering -> {
                 TextButton(onClick = onToggleReordering, enabled = reorderState != NoteReorderState.Moving) {
                   Text(stringResource(R.string.finish_reordering))
                 }
               }
-              else -> NotesMenu(
-                onOpenSettings = onOpenSettings,
-                onOpenExport = onOpenExport,
-                onOpenReordering = onToggleReordering,
-                onStartSelection = { onSelectionAction(NoteSelectionAction.Start) },
-                canExport = uiState is MainScreenUiState.Content && !editorState.isWriting,
-                canReorder = notes != null,
-                canSelect = !notes.isNullOrEmpty() && !editorState.isWriting,
-              )
+              else -> {
+                IconButton(onClick = onOpenSearch, enabled = uiState is MainScreenUiState.Content && !editorState.isWriting) {
+                  Icon(Icons.Filled.Search, stringResource(R.string.search_notes))
+                }
+                NotesMenu(
+                  onOpenSettings = onOpenSettings,
+                  onOpenExport = onOpenExport,
+                  onOpenReordering = onToggleReordering,
+                  onStartSelection = { onSelectionAction(NoteSelectionAction.Start) },
+                  canExport = uiState is MainScreenUiState.Content && !editorState.isWriting,
+                  canReorder = notes != null,
+                  canSelect = !notes.isNullOrEmpty() && !editorState.isWriting,
+                )
+              }
             }
           },
           colors = TopAppBarDefaults.topAppBarColors(
@@ -210,7 +250,7 @@ internal fun MainScreen(
       }
     },
     floatingActionButton = {
-      if (uiState is MainScreenUiState.Content && !reordering && !selecting) {
+      if (uiState is MainScreenUiState.Content && !reordering && !selecting && !searching) {
         FloatingActionButton(onClick = { onEditorAction(NoteEditorAction.Add) }) {
           Icon(Icons.Filled.Add, stringResource(R.string.add_note))
         }
@@ -226,8 +266,11 @@ internal fun MainScreen(
         Text(stringResource(R.string.notes_load_error), textAlign = TextAlign.Center)
       }
       is MainScreenUiState.Content -> key(uiState.group.id, uiState.day) {
+        val contentState = if (uiState.searchQuery == searchQuery) uiState else {
+          uiState.copy(notes = null, searchQuery = searchQuery, searchFailed = false)
+        }
         NotesList(
-          uiState = uiState,
+          uiState = contentState,
           editorState = editorState,
           onEditorAction = onEditorAction,
           modifier = content,
@@ -236,11 +279,36 @@ internal fun MainScreen(
           selectionState = selectionState,
           onToggleSelection = { onSelectionAction(NoteSelectionAction.Toggle(it)) },
         ) {
-          DayHeader(uiState, onSelectDay, onShiftDay, onShowToday)
+          DayHeader(contentState, onSelectDay, onShiftDay, onShowToday)
         }
       }
     }
   }
+}
+
+@Composable
+private fun NotesSearchField(query: String, onQueryChange: (String) -> Unit) {
+  val focusRequester = remember { FocusRequester() }
+  val keyboard = LocalSoftwareKeyboardController.current
+  LaunchedEffect(focusRequester) {
+    focusRequester.requestFocus()
+    keyboard?.show()
+  }
+  TextField(
+    value = query,
+    onValueChange = onQueryChange,
+    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+    placeholder = { Text(stringResource(R.string.search_notes)) },
+    singleLine = true,
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+    colors = TextFieldDefaults.colors(
+      focusedContainerColor = Color.Transparent,
+      unfocusedContainerColor = Color.Transparent,
+      focusedIndicatorColor = Color.Transparent,
+      unfocusedIndicatorColor = Color.Transparent,
+    ),
+  )
 }
 
 @Composable
@@ -358,7 +426,7 @@ private fun NotesList(
       start = 16.dp,
       top = 12.dp,
       end = 16.dp,
-      bottom = if (reordering || selectionState != null) 12.dp else 88.dp,
+      bottom = if (reordering || selectionState != null || uiState.searchQuery != null) 12.dp else 88.dp,
     ),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -373,7 +441,13 @@ private fun NotesList(
         }
       }
     }
-    if (notes == null) {
+    if (uiState.searchFailed) {
+      item {
+        Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+          Text(stringResource(R.string.note_search_error), textAlign = TextAlign.Center)
+        }
+      }
+    } else if (notes == null) {
       item {
         Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
           CircularProgressIndicator()
@@ -383,7 +457,11 @@ private fun NotesList(
       item {
         Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
           Text(
-            text = stringResource(R.string.empty_notes, uiState.group.displayName()),
+            text = if (uiState.searchQuery.isNullOrBlank()) {
+              stringResource(R.string.empty_notes, uiState.group.displayName())
+            } else {
+              stringResource(R.string.no_matching_notes)
+            },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
           )

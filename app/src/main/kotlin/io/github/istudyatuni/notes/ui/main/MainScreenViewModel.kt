@@ -43,6 +43,8 @@ class MainScreenViewModel(
   internal val selectionState: StateFlow<NoteSelectionState?> = mutableSelectionState.asStateFlow()
   private val mutableExportState = MutableStateFlow<DayExportState?>(null)
   internal val exportState: StateFlow<DayExportState?> = mutableExportState.asStateFlow()
+  private val mutableSearchQuery = MutableStateFlow<String?>(null)
+  internal val searchQuery: StateFlow<String?> = mutableSearchQuery.asStateFlow()
   private var exportJob: Job? = null
   private val dates = MutableStateFlow(DaySelection(today = currentDate(), archiveDay = editorState.value.draft?.day))
   private var pendingAction: (() -> Unit)? = null
@@ -71,10 +73,16 @@ class MainScreenViewModel(
       )
     }
       .distinctUntilChanged()
+      .combine(searchQuery) { content, query -> content.copy(searchQuery = query) }
       .flatMapLatest { content ->
-        notesRepository.observeNotes(content.group.id, content.day)
-          .map { content.copy(notes = it) }
-          .onStart { emit(content) }
+        val query = content.searchQuery
+        if (query.isNullOrBlank()) {
+          notesRepository.observeNotes(content.group.id, content.day).map { content.copy(notes = it) }
+        } else {
+          notesRepository.searchNotes(content.group.id, content.day, query)
+            .map { content.copy(notes = it) }
+            .catch { emit(content.copy(searchFailed = true)) }
+        }.onStart { emit(content) }
       }
       .combine<MainScreenUiState.Content, LocalDate, MainScreenUiState>(
         dates.map { it.today }.distinctUntilChanged(),
@@ -93,6 +101,21 @@ class MainScreenViewModel(
 
   internal fun openSettings() {
     requestEditorExit { settingsRequests.trySend(Unit) }
+  }
+
+  internal fun openSearch() {
+    if (uiState.value !is MainScreenUiState.Content || searchQuery.value != null ||
+      selectionState.value != null || reorderState.value != NoteReorderState.Inactive
+    ) return
+    requestEditorExit { mutableSearchQuery.value = "" }
+  }
+
+  internal fun updateSearchQuery(query: String) {
+    mutableSearchQuery.update { it?.let { query } }
+  }
+
+  internal fun closeSearch() {
+    mutableSearchQuery.value = null
   }
 
   internal fun openExport() {
@@ -298,6 +321,7 @@ class MainScreenViewModel(
       originalText = note?.text.orEmpty(),
     )
     requestEditorExit {
+      closeSearch()
       dates.update { it.copy(archiveDay = draft.day) }
       putDraft(draft)
     }
@@ -400,5 +424,7 @@ sealed interface MainScreenUiState {
     val day: LocalDate,
     val today: LocalDate,
     val notes: List<NoteWithChildren>? = null,
+    val searchQuery: String? = null,
+    val searchFailed: Boolean = false,
   ) : MainScreenUiState
 }

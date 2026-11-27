@@ -4,6 +4,11 @@
     <string name="default_group_name">Personal</string>
     <string name="empty_notes">No notes for this day in %1$s.</string>
     <string name="notes_load_error">Couldn’t load notes.</string>
+    <string name="search_notes">Search notes</string>
+    <string name="close_note_search">Close search</string>
+    <string name="clear_note_search">Clear search</string>
+    <string name="no_matching_notes">No matching notes.</string>
+    <string name="note_search_error">Couldn’t search notes.</string>
     <string name="previous_day">Previous day</string>
     <string name="next_day">Next day</string>
     <string name="today">Today</string>

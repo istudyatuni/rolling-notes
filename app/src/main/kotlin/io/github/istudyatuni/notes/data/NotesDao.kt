@@ -47,6 +47,18 @@ internal interface NotesDao {
   @Query("SELECT * FROM notes WHERE groupId = :groupId AND day = :day ORDER BY sortOrder DESC")
   fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>
 
+  @Transaction
+  @Query(
+    """
+    SELECT matched.* FROM notes_fts
+    JOIN notes AS matched ON matched.id = notes_fts.rowid
+    JOIN notes AS root ON root.id = COALESCE(matched.parentId, matched.id)
+    WHERE notes_fts MATCH :match AND root.groupId = :groupId AND root.day = :day
+    ORDER BY root.sortOrder DESC, matched.sortOrder DESC
+    """
+  )
+  fun observeNoteMatches(groupId: Long, day: LocalDate, match: String): Flow<List<NoteSearchMatch>>
+
   @Query("SELECT * FROM notes WHERE id = :id")
   suspend fun findNote(id: Long): Note?
 

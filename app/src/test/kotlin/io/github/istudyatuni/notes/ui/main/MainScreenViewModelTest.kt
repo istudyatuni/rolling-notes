@@ -438,6 +438,9 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
     return flowOf(notesForDay(groupId, day))
   }
 
+  override fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>> =
+    error("Search not configured")
+
   override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long {
     if (failNextWrite) {
       failNextWrite = false

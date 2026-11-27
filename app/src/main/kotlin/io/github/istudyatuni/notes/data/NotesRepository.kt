@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 interface NotesRepository {
@@ -21,6 +22,7 @@ interface NotesRepository {
   suspend fun moveGroup(id: Long, offset: Int)
   suspend fun deleteGroup(id: Long): GroupDeletionResult
   fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>
+  fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>>
   suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
@@ -100,6 +102,18 @@ internal class RoomNotesRepository(
         notes.map { it.copy(children = it.children.sortedByDescending(Note::sortOrder)) }
       }
       .distinctUntilChanged()
+
+  override fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>> {
+    val match = searchWord.findAll(query).joinToString(" ") { "\"${it.value}*\"" }
+    if (match.isEmpty()) return flowOf(emptyList())
+    return dao.observeNoteMatches(groupId, day, match)
+      .map { matches ->
+        matches.groupBy { it.parent ?: it.note }.map { (root, entries) ->
+          NoteWithChildren(root, entries.filter { it.parent != null }.map { it.note })
+        }
+      }
+      .distinctUntilChanged()
+  }
 
   override suspend fun addNote(
     groupId: Long,
@@ -187,3 +201,4 @@ internal class RoomNotesRepository(
 }
 
 private const val SELECTED_GROUP_KEY = "selected_group_id"
+private val searchWord = Regex("[\\p{L}\\p{N}\\p{Co}][\\p{L}\\p{N}\\p{M}\\p{Co}]*")
