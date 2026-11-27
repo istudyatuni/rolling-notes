@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -60,6 +61,20 @@ class RoomNotesRepositoryTest {
     openRepository()
 
     assertEquals(listOf(group), withTimeout(5_000) { repository.observeGroups().first() })
+  }
+
+  @Test
+  fun persistsPrivateModeWhenReopeningRepository() {
+    assertFalse(repository.privateMode.value)
+    repository.setPrivateMode(true)
+    database.close()
+    openRepository()
+    assertTrue(repository.privateMode.value)
+
+    repository.setPrivateMode(false)
+    database.close()
+    openRepository()
+    assertFalse(repository.privateMode.value)
   }
 
   @Test

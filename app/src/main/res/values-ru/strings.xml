@@ -4,6 +4,10 @@
     <string name="empty_notes">В группе «%1$s» пока нет заметок за этот день.</string>
     <string name="notes_load_error">Не удалось загрузить заметки.</string>
     <string name="search_notes">Поиск по заметкам</string>
+    <string name="private_mode">Приватный режим</string>
+    <string name="reveal_note_text">Показать текст</string>
+    <string name="hide_note_text">Скрыть текст</string>
+    <string name="note_text_hidden">Текст скрыт</string>
     <string name="close_note_search">Закрыть поиск</string>
     <string name="clear_note_search">Очистить поиск</string>
     <string name="no_matching_notes">Заметки не найдены.</string>

@@ -32,7 +32,7 @@ import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.ui.displayName
 
 @Composable
-internal fun DayExportDialog(state: DayExportState, onDismiss: () -> Unit) {
+internal fun DayExportDialog(state: DayExportState, privateMode: Boolean, onDismiss: () -> Unit) {
   val context = LocalContext.current
   val title = stringResource(R.string.markdown_preview)
   var includeHeader by rememberSaveable { mutableStateOf(true) }
@@ -56,7 +56,9 @@ internal fun DayExportDialog(state: DayExportState, onDismiss: () -> Unit) {
     text = {
       when {
         markdown != null -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          if (markdown.isNotEmpty()) {
+          if (markdown.isNotEmpty() && privateMode) {
+            Text(stringResource(R.string.note_text_hidden), style = MaterialTheme.typography.bodyMedium)
+          } else if (markdown.isNotEmpty()) {
             Text(
               text = markdown,
               modifier = Modifier.fillMaxWidth()
@@ -90,7 +92,7 @@ internal fun DayExportDialog(state: DayExportState, onDismiss: () -> Unit) {
       if (markdown != null) {
         TextButton(
           enabled = markdown.isNotEmpty(),
-          onClick = { copyTextToClipboard(context, title, markdown, R.string.markdown_copy_error) },
+          onClick = { copyTextToClipboard(context, title, markdown, R.string.markdown_copy_error, sensitive = privateMode) },
         ) {
           Text(stringResource(R.string.copy_markdown))
         }

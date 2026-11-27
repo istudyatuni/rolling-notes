@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -39,6 +40,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -98,6 +100,68 @@ class MainScreenTest {
     composeTestRule.onNodeWithText(activity.getString(R.string.note_time_details)).assertIsDisplayed()
     composeTestRule.onNodeWithText("Europe/Moscow", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("America/Los_Angeles", substring = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun privateModeTogglesNotesIndependentlyAndKeepsTheEditorReadable() {
+    val activity = composeTestRule.activity
+    val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)
+    val entries = listOf(NoteWithChildren(root, listOf(child)))
+    var privateMode by mutableStateOf(false)
+    var editorState by mutableStateOf(NoteEditorState())
+
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        privateMode = privateMode,
+        onPrivateModeChange = { privateMode = it },
+        editorState = editorState,
+        onEditorAction = { action ->
+          if (action is NoteEditorAction.Edit) {
+            editorState = NoteEditorState(
+              NoteDraft(personal.id, today, noteId = action.note.id, originalText = action.note.text),
+            )
+          }
+        },
+      )
+    }
+
+    val toggle = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.private_mode))
+    val hidden = composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.note_text_hidden))
+    val rootText = composeTestRule.onNodeWithText(root.text)
+    val childText = composeTestRule.onNodeWithText(child.text)
+    toggle.assertIsOff()
+    rootText.assertIsDisplayed()
+    childText.assertIsDisplayed()
+
+    toggle.performClick().assertIsOn()
+    rootText.assertDoesNotExist()
+    childText.assertDoesNotExist()
+    val list = composeTestRule.onNode(hasScrollAction())
+    val rootBounds = hidden[0].fetchSemanticsNode().boundsInRoot
+    val childBounds = hidden[1].fetchSemanticsNode().boundsInRoot
+    assertTrue(rootBounds.bottom <= childBounds.top)
+    val cardTopInList = rootBounds.top - list.fetchSemanticsNode().boundsInRoot.top
+    list.performTouchInput {
+      click(Offset(24.dp.toPx(), cardTopInList + 8.dp.toPx()))
+    }
+    rootText.assertIsDisplayed()
+    childText.assertDoesNotExist()
+    hidden[0].performTouchInput { click(Offset(center.x, 6.dp.toPx())) }
+    childText.assertIsDisplayed()
+    rootText.performClick()
+    rootText.assertDoesNotExist()
+    childText.assertIsDisplayed()
+
+    toggle.performClick().assertIsOff()
+    toggle.performClick().assertIsOn()
+    childText.assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_note)).performClick()
+    composeTestRule.onNode(hasSetTextAction()).assertIsDisplayed().assert(hasText(root.text))
   }
 
   @Test

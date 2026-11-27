@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -103,6 +106,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
   val selectionState by viewModel.selectionState.collectAsStateWithLifecycle()
   val exportState by viewModel.exportState.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+  val privateMode by viewModel.privateMode.collectAsStateWithLifecycle()
   MainScreen(
     uiState = uiState,
     onSelectGroup = viewModel::selectGroup,
@@ -122,8 +126,10 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     onOpenSearch = viewModel::openSearch,
     onSearchQueryChange = viewModel::updateSearchQuery,
     onCloseSearch = viewModel::closeSearch,
+    privateMode = privateMode,
+    onPrivateModeChange = viewModel::setPrivateMode,
   )
-  exportState?.let { DayExportDialog(it, viewModel::closeExport) }
+  exportState?.let { DayExportDialog(it, privateMode, viewModel::closeExport) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -147,6 +153,8 @@ internal fun MainScreen(
   onOpenSearch: () -> Unit = {},
   onSearchQueryChange: (String) -> Unit = {},
   onCloseSearch: () -> Unit = {},
+  privateMode: Boolean = false,
+  onPrivateModeChange: (Boolean) -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
   val reordering = reorderState != NoteReorderState.Inactive
@@ -211,6 +219,12 @@ internal fun MainScreen(
                 }
               }
               else -> {
+                IconToggleButton(checked = privateMode, onCheckedChange = onPrivateModeChange) {
+                  Icon(
+                    if (privateMode) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                    stringResource(R.string.private_mode),
+                  )
+                }
                 IconButton(onClick = onOpenSearch, enabled = uiState is MainScreenUiState.Content && !editorState.isWriting) {
                   Icon(Icons.Filled.Search, stringResource(R.string.search_notes))
                 }
@@ -278,6 +292,7 @@ internal fun MainScreen(
           onMoveRootNote = onMoveRootNote,
           selectionState = selectionState,
           onToggleSelection = { onSelectionAction(NoteSelectionAction.Toggle(it)) },
+          privateMode = privateMode,
         ) {
           DayHeader(contentState, onSelectDay, onShiftDay, onShowToday)
         }
@@ -372,10 +387,17 @@ private fun NotesList(
   onMoveRootNote: (Long, Int) -> Unit,
   selectionState: NoteSelectionState?,
   onToggleSelection: (Long) -> Unit,
+  privateMode: Boolean,
   header: @Composable () -> Unit,
 ) {
   val notes = uiState.notes
   val entries = notes.orEmpty()
+  var revealedNoteIds by remember(privateMode) { mutableStateOf(emptySet<Long>()) }
+  val toggleNoteVisibility: ((Long) -> Unit)? = if (privateMode) {
+    { id -> revealedNoteIds = if (id in revealedNoteIds) revealedNoteIds - id else revealedNoteIds + id }
+  } else {
+    null
+  }
   val reordering = reorderState != NoteReorderState.Inactive
   val draft = editorState.draft?.takeIf {
     selectionState == null && it.groupId == uiState.group.id && it.day.isEqual(uiState.day)
@@ -472,7 +494,12 @@ private fun NotesList(
       val id = entry.note.id
       if (reordering) {
         ReorderableItem(reorder, id) { dragging, handle ->
-          ReorderNoteCard(entry.note.text, dragging) {
+          ReorderNoteCard(
+            text = entry.note.text,
+            dragging = dragging,
+            textHidden = privateMode && id !in revealedNoteIds,
+            onToggleVisibility = toggleNoteVisibility?.let { toggle -> { toggle(id) } },
+          ) {
             handle(stringResource(R.string.reorder_note))
           }
         }
@@ -484,6 +511,8 @@ private fun NotesList(
           editor = editor,
           selection = selectionState,
           onToggleSelection = onToggleSelection,
+          revealedNoteIds = revealedNoteIds,
+          onToggleVisibility = toggleNoteVisibility,
         )
       }
     }

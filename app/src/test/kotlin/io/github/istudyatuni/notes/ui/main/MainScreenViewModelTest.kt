@@ -421,6 +421,11 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   var failNextWrite = false
   var notesForDay: (Long, LocalDate) -> List<NoteWithChildren> = { _, _ -> emptyList() }
   override val selectedGroupId = MutableStateFlow<Long?>(null)
+  override val privateMode = MutableStateFlow(false)
+
+  override fun setPrivateMode(enabled: Boolean) {
+    privateMode.value = enabled
+  }
 
   override fun selectGroup(id: Long) {
     selectedGroupId.value = id

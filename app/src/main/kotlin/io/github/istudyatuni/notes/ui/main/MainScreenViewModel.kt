@@ -35,6 +35,8 @@ class MainScreenViewModel(
   private val currentTimestamp: () -> NoteTimestamp = { NoteTimestamp.now() },
   private val currentDate: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
+  internal val privateMode = notesRepository.privateMode
+
   private val mutableEditorState = MutableStateFlow(NoteEditorState(draft = savedStateHandle[DRAFT_KEY]))
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
   private val mutableReorderState = MutableStateFlow(NoteReorderState.Inactive)
@@ -91,6 +93,8 @@ class MainScreenViewModel(
       }
       .catch { emit(MainScreenUiState.Error(it)) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MainScreenUiState.Loading)
+
+  internal fun setPrivateMode(enabled: Boolean) = notesRepository.setPrivateMode(enabled)
 
   fun selectGroup(groupId: Long) {
     val selectedId = editorState.value.draft?.groupId ?: notesRepository.selectedGroupId.value

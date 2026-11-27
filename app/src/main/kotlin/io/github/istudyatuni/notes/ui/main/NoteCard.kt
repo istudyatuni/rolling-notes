@@ -64,47 +64,72 @@ internal fun NoteCard(
   editor: @Composable () -> Unit,
   selection: NoteSelectionState?,
   onToggleSelection: (Long) -> Unit,
+  revealedNoteIds: Set<Long>,
+  onToggleVisibility: ((Long) -> Unit)?,
 ) {
   val note = entry.note
+  val privateMode = onToggleVisibility != null
+  val textHidden = privateMode && note.id !in revealedNoteIds
+  val editing = draft?.noteId == note.id
+  val toggleNoteText = onToggleVisibility?.let { toggle -> { toggle(note.id) } }
   val addingChild = draft != null && draft.noteId == null
   val bottomPadding = if (addingChild || entry.children.isNotEmpty()) 16.dp else 0.dp
+  val childPadding = Modifier.padding(horizontal = 16.dp)
   NoteCardSurface {
     Column(
-      modifier = Modifier
+      modifier = Modifier.fillMaxWidth()
         .toggleNoteSelection(note.id, selection, onToggleSelection)
-        .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = bottomPadding),
+        .padding(bottom = bottomPadding),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      if (selection != null) {
-        NoteSelectionContent(note, selection)
-      } else {
-        if (draft?.noteId == note.id) {
-          editor()
+      Column(
+        modifier = Modifier.fillMaxWidth()
+          .tapToToggleNoteText(textHidden, toggleNoteText.takeUnless { editing || selection != null })
+          .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (selection != null) {
+          NoteSelectionContent(note, selection, textHidden, toggleNoteText)
         } else {
-          Text(note.text, style = MaterialTheme.typography.bodyLarge)
+          if (editing) {
+            editor()
+          } else {
+            NoteTextVisibility(textHidden) {
+              Text(note.text, style = MaterialTheme.typography.bodyLarge)
+            }
+          }
+          NoteActions(note, editing, privateMode, onEditorAction)
         }
-        NoteActions(note, draft?.noteId == note.id, onEditorAction)
       }
       if (addingChild) {
-        ChildSurface { Box(Modifier.padding(bottom = 8.dp)) { editor() } }
+        ChildSurface(modifier = childPadding) { Box(Modifier.padding(bottom = 8.dp)) { editor() } }
       }
       for (child in entry.children) {
         key(child.id) {
-          ChildSurface(contentModifier = Modifier.toggleNoteSelection(child.id, selection, onToggleSelection)) {
+          val editingChild = draft?.noteId == child.id
+          val childTextHidden = privateMode && child.id !in revealedNoteIds
+          val toggleChildText = onToggleVisibility?.let { toggle -> { toggle(child.id) } }
+          val childModifier = if (selection != null) {
+            Modifier.toggleNoteSelection(child.id, selection, onToggleSelection)
+          } else {
+            Modifier.tapToToggleNoteText(childTextHidden, toggleChildText.takeUnless { editingChild })
+          }
+          ChildSurface(modifier = childPadding, contentModifier = childModifier) {
             if (selection != null) {
-              NoteSelectionContent(child, selection)
+              NoteSelectionContent(child, selection, childTextHidden, toggleChildText)
             } else {
-              val editing = draft?.noteId == child.id
-              if (editing) {
+              if (editingChild) {
                 editor()
               } else {
-                Text(
-                  child.text,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                NoteTextVisibility(childTextHidden) {
+                  Text(
+                    child.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
               }
-              NoteActions(child, editing, onEditorAction)
+              NoteActions(child, editingChild, privateMode, onEditorAction)
             }
           }
         }
@@ -125,7 +150,12 @@ private fun Modifier.toggleNoteSelection(
 )
 
 @Composable
-private fun NoteSelectionContent(note: Note, selection: NoteSelectionState) {
+private fun NoteSelectionContent(
+  note: Note,
+  selection: NoteSelectionState,
+  textHidden: Boolean,
+  onToggleVisibility: (() -> Unit)?,
+) {
   val subnote = note.parentId != null
   Row(
     modifier = Modifier
@@ -137,31 +167,43 @@ private fun NoteSelectionContent(note: Note, selection: NoteSelectionState) {
   ) {
     Checkbox(checked = note.id in selection.ids, onCheckedChange = null, enabled = !selection.isDeleting)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text(
-        note.text,
-        style = if (subnote) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-        color = if (subnote) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
-      )
+      NoteTextVisibility(textHidden, Modifier.tapToToggleNoteText(textHidden, onToggleVisibility)) {
+        Text(
+          note.text,
+          style = if (subnote) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+          color = if (subnote) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
+        )
+      }
       NoteTime(note, interactive = false)
     }
   }
 }
 
 @Composable
-internal fun ReorderNoteCard(text: String, dragging: Boolean, handle: @Composable () -> Unit) {
+internal fun ReorderNoteCard(
+  text: String,
+  dragging: Boolean,
+  textHidden: Boolean,
+  onToggleVisibility: (() -> Unit)?,
+  handle: @Composable () -> Unit,
+) {
   NoteCardSurface(dragging) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text,
-        modifier = Modifier.weight(1f),
-        style = MaterialTheme.typography.bodyLarge,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
+      NoteTextVisibility(
+        hidden = textHidden,
+        modifier = Modifier.weight(1f).tapToToggleNoteText(textHidden, onToggleVisibility),
+      ) {
+        Text(
+          text,
+          style = MaterialTheme.typography.bodyLarge,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
       handle()
     }
   }
@@ -179,10 +221,14 @@ private fun NoteCardSurface(dragging: Boolean = false, content: @Composable Colu
 }
 
 @Composable
-private fun ChildSurface(contentModifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun ChildSurface(
+  modifier: Modifier,
+  contentModifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
   val colors = MaterialTheme.colorScheme
   Surface(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.small,
     color = colors.onSurface.copy(alpha = 0.05f).compositeOver(colors.surfaceContainerHighest),
     contentColor = colors.onSurface,
@@ -197,6 +243,7 @@ private fun ChildSurface(contentModifier: Modifier = Modifier, content: @Composa
 private fun NoteActions(
   note: Note,
   editing: Boolean,
+  privateMode: Boolean,
   onEditorAction: (NoteEditorAction) -> Unit,
 ) {
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -204,7 +251,9 @@ private fun NoteActions(
     if (!editing) {
       val context = LocalContext.current
       val clipLabel = stringResource(R.string.note_text)
-      IconButton(onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error) }) {
+      IconButton(
+        onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error, sensitive = privateMode) },
+      ) {
         val label = if (note.parentId == null) R.string.copy_note_text else R.string.copy_subnote_text
         Icon(Icons.Filled.ContentCopy, stringResource(label))
       }

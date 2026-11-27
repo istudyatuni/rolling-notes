@@ -5,6 +5,10 @@
     <string name="empty_notes">No notes for this day in %1$s.</string>
     <string name="notes_load_error">Couldn’t load notes.</string>
     <string name="search_notes">Search notes</string>
+    <string name="private_mode">Private mode</string>
+    <string name="reveal_note_text">Reveal text</string>
+    <string name="hide_note_text">Hide text</string>
+    <string name="note_text_hidden">Text hidden</string>
     <string name="close_note_search">Close search</string>
     <string name="clear_note_search">Clear search</string>
     <string name="no_matching_notes">No matching notes.</string>

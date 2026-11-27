@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.map
 interface NotesRepository {
   val selectedGroupId: StateFlow<Long?>
   fun selectGroup(id: Long)
+  val privateMode: StateFlow<Boolean>
+  fun setPrivateMode(enabled: Boolean)
   fun observeGroups(): Flow<List<Group>>
   fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>>
   suspend fun addGroup(name: String, iconKey: String): Long
@@ -38,12 +40,21 @@ internal class RoomNotesRepository(
   private val dao = database.notesDao()
   private val selection = MutableStateFlow(preferences.getLong(SELECTED_GROUP_KEY, 0).takeIf { it != 0L })
   override val selectedGroupId: StateFlow<Long?> = selection.asStateFlow()
+  private val mutablePrivateMode = MutableStateFlow(preferences.getBoolean(PRIVATE_MODE_KEY, false))
+  override val privateMode: StateFlow<Boolean> = mutablePrivateMode.asStateFlow()
 
   @Synchronized
   override fun selectGroup(id: Long) {
     if (id == selection.value) return
     preferences.edit().putLong(SELECTED_GROUP_KEY, id).apply()
     selection.value = id
+  }
+
+  @Synchronized
+  override fun setPrivateMode(enabled: Boolean) {
+    if (enabled == privateMode.value) return
+    preferences.edit().putBoolean(PRIVATE_MODE_KEY, enabled).apply()
+    mutablePrivateMode.value = enabled
   }
 
   override fun observeGroups(): Flow<List<Group>> = dao.observeGroups()
@@ -244,4 +255,5 @@ internal class RoomNotesRepository(
 }
 
 private const val SELECTED_GROUP_KEY = "selected_group_id"
+private const val PRIVATE_MODE_KEY = "private_mode"
 private val searchWord = Regex("[\\p{L}\\p{N}\\p{Co}][\\p{L}\\p{N}\\p{M}\\p{Co}]*")
