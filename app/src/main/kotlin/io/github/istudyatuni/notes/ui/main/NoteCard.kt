@@ -24,6 +24,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -107,9 +109,13 @@ internal fun NoteCard(
           } else {
             NotePreviewText(note.text, hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
           }
-          NoteActions(note, editing, privateMode, onEditorAction) {
+          NoteActions(note, editing, privateMode, onEditorAction) { actionColors ->
             if (entry.children.isNotEmpty() && !showMatchingChildren) {
-              IconButton(onClick = { childrenExpanded = !childrenExpanded }, enabled = !editingSubnote) {
+              IconButton(
+                onClick = { childrenExpanded = !childrenExpanded },
+                enabled = !editingSubnote,
+                colors = actionColors,
+              ) {
                 Icon(
                   if (showChildren) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                   stringResource(if (showChildren) R.string.collapse_subnotes else R.string.expand_subnotes),
@@ -262,27 +268,29 @@ private fun NoteActions(
   editing: Boolean,
   privateMode: Boolean,
   onEditorAction: (NoteEditorAction) -> Unit,
-  leadingAction: @Composable () -> Unit = {},
+  leadingAction: @Composable (IconButtonColors) -> Unit = {},
 ) {
+  val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.weight(1f)) { NoteTime(note) }
     if (!editing) {
-      leadingAction()
+      leadingAction(actionColors)
       val context = LocalContext.current
       val clipLabel = stringResource(R.string.note_text)
       IconButton(
         onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error, sensitive = privateMode) },
+        colors = actionColors,
       ) {
         val label = if (note.parentId == null) R.string.copy_note_text else R.string.copy_subnote_text
         Icon(Icons.Filled.ContentCopy, stringResource(label))
       }
-      IconButton(onClick = { onEditorAction(NoteEditorAction.Edit(note)) }) {
+      IconButton(onClick = { onEditorAction(NoteEditorAction.Edit(note)) }, colors = actionColors) {
         val label = if (note.parentId == null) R.string.edit_note else R.string.edit_subnote
         Icon(Icons.Filled.Edit, stringResource(label))
       }
     }
     if (note.parentId == null) {
-      IconButton(onClick = { onEditorAction(NoteEditorAction.AddChild(note.id)) }) {
+      IconButton(onClick = { onEditorAction(NoteEditorAction.AddChild(note.id)) }, colors = actionColors) {
         Icon(Icons.Filled.Add, stringResource(R.string.add_subnote))
       }
     }
