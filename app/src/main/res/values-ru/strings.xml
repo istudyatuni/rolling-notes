@@ -73,7 +73,8 @@
     <string name="delete_selected_notes_title">Удалить выбранные карточки?</string>
     <string name="delete_selected_notes_with_children">Подкарточки выбранных заметок тоже будут удалены.</string>
     <string name="settings">Настройки</string>
-    <string name="group_settings">Настройки групп</string>
+    <string name="groups">Группы</string>
+    <string name="groups_settings_description">Управление группами</string>
     <string name="back">Назад</string>
     <string name="add_group">Добавить группу</string>
     <string name="create_group">Создать</string>

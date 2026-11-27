@@ -13,6 +13,7 @@ import io.github.istudyatuni.notes.ui.main.MainScreen
 import io.github.istudyatuni.notes.ui.main.MainScreenViewModel
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsViewModel
+import io.github.istudyatuni.notes.ui.settings.SettingsScreen
 
 @Composable
 fun MainNavigation(notesRepository: NotesRepository) {
@@ -31,7 +32,13 @@ fun MainNavigation(notesRepository: NotesRepository) {
         entry<Main> {
           MainScreen(
             viewModel = viewModel { MainScreenViewModel(notesRepository, createSavedStateHandle()) },
-            onOpenSettings = { if (backStack.lastOrNull() == Main) backStack.add(GroupSettings) },
+            onOpenSettings = { if (backStack.lastOrNull() == Main) backStack.add(Settings) },
+          )
+        }
+        entry<Settings> {
+          SettingsScreen(
+            onBack = goBack,
+            onOpenGroups = { if (backStack.lastOrNull() == Settings) backStack.add(GroupSettings) },
           )
         }
         entry<GroupSettings> {
