@@ -14,6 +14,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -38,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -52,7 +52,6 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import com.composables.icons.lucide.R as LucideResources
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val offsetFormat = DateTimeFormatter.ofPattern("xxx")
@@ -207,7 +206,7 @@ private fun NoteActions(
       val clipLabel = stringResource(R.string.note_text)
       IconButton(onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error) }) {
         val label = if (note.parentId == null) R.string.copy_note_text else R.string.copy_subnote_text
-        Icon(painterResource(LucideResources.drawable.lucide_ic_copy), stringResource(label))
+        Icon(Icons.Filled.ContentCopy, stringResource(label))
       }
       IconButton(onClick = { onEditorAction(NoteEditorAction.Edit(note)) }) {
         val label = if (note.parentId == null) R.string.edit_note else R.string.edit_subnote
