@@ -137,6 +137,26 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun observesDistinctNoteDaysForOneGroup() = runBlocking {
+    val workId = repository.addGroup("Work", "star")
+    val archiveDay = day.minusMonths(1)
+    val groupDays = repository.observeNoteDays(group.id)
+    val first = repository.addNote(group.id, day, "First", created)
+    val second = repository.addNote(group.id, day, "Second", created)
+    repository.addChildNote(first, "Child", created)
+    repository.addNote(group.id, archiveDay, "Archived", created)
+    val workDay = day.minusDays(1)
+    repository.addNote(workId, workDay, "Work note", created)
+
+    assertEquals(setOf(day, archiveDay), groupDays.first())
+    assertEquals(setOf(workDay), repository.observeNoteDays(workId).first())
+    repository.deleteNote(second)
+    assertEquals(setOf(day, archiveDay), groupDays.first())
+    repository.deleteNote(first)
+    assertEquals(setOf(archiveDay), groupDays.first())
+  }
+
+  @Test
   fun restoresGroupsNotesAndSearchFromCompactJson() = runBlocking {
     val workId = repository.addGroup("Работа", "star")
     repository.moveGroup(workId, -1)

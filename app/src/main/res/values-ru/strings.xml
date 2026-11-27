@@ -16,6 +16,9 @@
     <string name="next_day">Следующий день</string>
     <string name="today">Сегодня</string>
     <string name="confirm_day">Выбрать</string>
+    <string name="previous_month">Предыдущий месяц</string>
+    <string name="next_month">Следующий месяц</string>
+    <string name="calendar_day_has_notes">Есть заметки</string>
     <string name="cancel">Отмена</string>
     <string name="close">Закрыть</string>
     <plurals name="note_count">

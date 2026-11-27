@@ -450,6 +450,8 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
     return flowOf(notesForDay(groupId, day))
   }
 
+  override fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>> = flowOf(emptySet())
+
   override fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>> =
     error("Search not configured")
 

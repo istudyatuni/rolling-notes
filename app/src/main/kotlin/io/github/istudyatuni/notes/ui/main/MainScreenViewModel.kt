@@ -98,6 +98,9 @@ class MainScreenViewModel(
 
   internal fun setPrivateMode(enabled: Boolean) = notesRepository.setPrivateMode(enabled)
 
+  internal fun observeNoteDays(groupId: Long) =
+    notesRepository.observeNoteDays(groupId).catch { emit(emptySet()) }
+
   fun selectGroup(groupId: Long) {
     val selectedId = editorState.value.draft?.groupId ?: notesRepository.selectedGroupId.value
     if (groupId != selectedId) {

@@ -18,6 +18,9 @@
     <string name="next_day">Next day</string>
     <string name="today">Today</string>
     <string name="confirm_day">Select</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="calendar_day_has_notes">Has notes</string>
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
     <plurals name="note_count">

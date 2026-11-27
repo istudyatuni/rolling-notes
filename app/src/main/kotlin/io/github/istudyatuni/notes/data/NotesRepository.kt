@@ -26,6 +26,7 @@ interface NotesRepository {
   suspend fun moveGroup(id: Long, offset: Int)
   suspend fun deleteGroup(id: Long): GroupDeletionResult
   fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>
+  fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>>
   fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>>
   suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
@@ -187,6 +188,9 @@ internal class RoomNotesRepository(
         notes.map { it.copy(children = it.children.sortedByDescending(Note::sortOrder)) }
       }
       .distinctUntilChanged()
+
+  override fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>> =
+    dao.observeNoteDays(groupId).map { it.toSet() }.distinctUntilChanged()
 
   override fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>> {
     val match = searchWord.findAll(query).joinToString(" ") { "\"${it.value}*\"" }

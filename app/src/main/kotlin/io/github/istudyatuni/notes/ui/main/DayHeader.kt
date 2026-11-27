@@ -5,25 +5,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.getSelectedDate
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +30,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.flow.Flow
 
 @Composable
 internal fun DayHeader(
@@ -52,6 +44,7 @@ internal fun DayHeader(
   onSelectDay: (LocalDate) -> Unit,
   onShiftDay: (Long) -> Unit,
   onShowToday: () -> Unit,
+  observeNoteDays: (Long) -> Flow<Set<LocalDate>>,
 ) {
   val locale = LocalConfiguration.current.locales[0]
   val formatter = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
@@ -92,9 +85,12 @@ internal fun DayHeader(
     }
   }
   if (showCalendar) {
+    val noteDays by remember(state.group.id, observeNoteDays) { observeNoteDays(state.group.id) }
+      .collectAsStateWithLifecycle(initialValue = emptySet())
     NotesCalendarDialog(
       day = state.day,
       today = state.today,
+      noteDays = noteDays,
       onDismiss = { showCalendar = false },
       onSelectDay = { day ->
         showCalendar = false
@@ -120,47 +116,3 @@ private fun NoteCount(notes: List<NoteWithChildren>) {
     }
   }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NotesCalendarDialog(
-  day: LocalDate,
-  today: LocalDate,
-  onDismiss: () -> Unit,
-  onSelectDay: (LocalDate) -> Unit,
-) {
-  val selectableDates = remember(today) {
-    object : SelectableDates {
-      override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= today.utcDayMillis()
-      override fun isSelectableYear(year: Int): Boolean = year <= today.year
-    }
-  }
-  val state = rememberDatePickerState(
-    initialSelectedDateMillis = day.utcDayMillis(),
-    yearRange = minOf(day.year, DatePickerDefaults.YearRange.first)..today.year,
-    selectableDates = selectableDates,
-  )
-  val selected = state.getSelectedDate()
-  DatePickerDialog(
-    onDismissRequest = onDismiss,
-    confirmButton = {
-      TextButton(
-        onClick = { selected?.let(onSelectDay) },
-        enabled = selected != null && selected <= today,
-      ) {
-        Text(stringResource(R.string.confirm_day))
-      }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-    },
-  ) {
-    DatePicker(
-      state = state,
-      modifier = Modifier.verticalScroll(rememberScrollState()),
-      showModeToggle = false,
-    )
-  }
-}
-
-private fun LocalDate.utcDayMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()

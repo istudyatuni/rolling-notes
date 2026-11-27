@@ -53,6 +53,9 @@ internal interface NotesDao {
   @Query("SELECT * FROM notes WHERE groupId = :groupId AND day = :day ORDER BY sortOrder DESC")
   fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>
 
+  @Query("SELECT DISTINCT day FROM notes WHERE groupId = :groupId AND day IS NOT NULL")
+  fun observeNoteDays(groupId: Long): Flow<List<LocalDate>>
+
   @Transaction
   @Query(
     """

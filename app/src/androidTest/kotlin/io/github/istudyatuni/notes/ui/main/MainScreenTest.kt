@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -44,6 +45,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -416,6 +418,7 @@ class MainScreenTest {
         },
         onShiftDay = { day = day.plusDays(it) },
         onShowToday = { day = today },
+        observeNoteDays = { groupId -> flowOf(if (groupId == work.id) setOf(yesterday) else emptySet()) },
       )
     }
 
@@ -425,6 +428,11 @@ class MainScreenTest {
     composeTestRule.onNodeWithText("Work").assertIsSelected()
 
     composeTestRule.onNodeWithText(dateLabel(yesterday)).performClick()
+    val hasNotes = SemanticsMatcher.expectValue(
+      SemanticsProperties.StateDescription,
+      activity.getString(R.string.calendar_day_has_notes),
+    )
+    composeTestRule.onNode(hasNotes).assertIsSelected()
     composeTestRule.onNodeWithText(activity.getString(R.string.confirm_day)).performClick()
     composeTestRule.runOnIdle { assertEquals(yesterday, calendarSelection) }
 

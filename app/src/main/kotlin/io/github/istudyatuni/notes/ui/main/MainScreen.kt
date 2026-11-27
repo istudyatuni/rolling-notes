@@ -75,6 +75,8 @@ import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.displayName
 import io.github.istudyatuni.notes.ui.rememberReorderableListState
 import java.time.LocalDate
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 @Composable
 fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
@@ -128,6 +130,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     onCloseSearch = viewModel::closeSearch,
     privateMode = privateMode,
     onPrivateModeChange = viewModel::setPrivateMode,
+    observeNoteDays = viewModel::observeNoteDays,
   )
   exportState?.let { state ->
     val options by viewModel.markdownExportOptions.collectAsStateWithLifecycle()
@@ -158,6 +161,7 @@ internal fun MainScreen(
   onCloseSearch: () -> Unit = {},
   privateMode: Boolean = false,
   onPrivateModeChange: (Boolean) -> Unit = {},
+  observeNoteDays: (Long) -> Flow<Set<LocalDate>> = { emptyFlow() },
 ) {
   val hasDraft = editorState.draft != null
   val reordering = reorderState != NoteReorderState.Inactive
@@ -302,7 +306,7 @@ internal fun MainScreen(
           onToggleSelection = { onSelectionAction(NoteSelectionAction.Toggle(it)) },
           privateMode = privateMode,
         ) {
-          DayHeader(contentState, onSelectDay, onShiftDay, onShowToday)
+          DayHeader(contentState, onSelectDay, onShiftDay, onShowToday, observeNoteDays)
         }
       }
     }
