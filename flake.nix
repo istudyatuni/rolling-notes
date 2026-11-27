@@ -26,6 +26,9 @@
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+
+          # override prompt name
+          export name="android-dev"
         '';
 
         runScript = "bash";
