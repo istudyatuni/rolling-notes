@@ -1,5 +1,6 @@
 package io.github.istudyatuni.notes.ui.main
 
+import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import java.time.LocalDate
@@ -36,7 +37,7 @@ class DayMarkdownTest {
     assertEquals(header + "Top card\n\n---\n\n" + cardWithChildren, formatDayMarkdown(day, "Личное", notes))
     assertEquals(
       header + cardWithChildren + "\n---\n\nTop card\n",
-      formatDayMarkdown(day, "Личное", notes, reverseNotes = true),
+      formatDayMarkdown(day, "Личное", notes, MarkdownExportOptions(reverseNotes = true)),
     )
   }
 
@@ -49,17 +50,17 @@ class DayMarkdownTest {
 
     assertEquals(
       "First card\n\n---\n\nSecond card\n",
-      formatDayMarkdown(day, "Personal", notes, includeHeader = false),
+      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeHeader = false)),
     )
     assertEquals(
       "---\ndate: 2026-11-26\ngroup: \"Personal\"\n---\n\nFirst card\n\nSecond card\n",
-      formatDayMarkdown(day, "Personal", notes, includeSeparators = false),
+      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeSeparators = false)),
     )
     assertEquals(
       "First card\n\nSecond card\n",
-      formatDayMarkdown(day, "Personal", notes, includeHeader = false, includeSeparators = false),
+      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeHeader = false, includeSeparators = false)),
     )
-    assertEquals("", formatDayMarkdown(day, "Personal", emptyList(), includeHeader = false))
+    assertEquals("", formatDayMarkdown(day, "Personal", emptyList(), MarkdownExportOptions(includeHeader = false)))
   }
 
   @Test

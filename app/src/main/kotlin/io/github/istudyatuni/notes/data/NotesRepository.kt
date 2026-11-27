@@ -17,6 +17,8 @@ interface NotesRepository {
   fun selectGroup(id: Long)
   val privateMode: StateFlow<Boolean>
   fun setPrivateMode(enabled: Boolean)
+  val markdownExportOptions: StateFlow<MarkdownExportOptions>
+  fun updateMarkdownExportOptions(update: (MarkdownExportOptions) -> MarkdownExportOptions)
   fun observeGroups(): Flow<List<Group>>
   fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>>
   suspend fun addGroup(name: String, iconKey: String): Long
@@ -33,6 +35,12 @@ interface NotesRepository {
   suspend fun deleteNotes(ids: Set<Long>)
 }
 
+data class MarkdownExportOptions(
+  val includeHeader: Boolean = true,
+  val includeSeparators: Boolean = true,
+  val reverseNotes: Boolean = false,
+)
+
 internal class RoomNotesRepository(
   private val database: NotesDatabase,
   private val preferences: SharedPreferences,
@@ -42,6 +50,16 @@ internal class RoomNotesRepository(
   override val selectedGroupId: StateFlow<Long?> = selection.asStateFlow()
   private val mutablePrivateMode = MutableStateFlow(preferences.getBoolean(PRIVATE_MODE_KEY, false))
   override val privateMode: StateFlow<Boolean> = mutablePrivateMode.asStateFlow()
+  private val mutableMarkdownExportOptions = MutableStateFlow(
+    MarkdownExportOptions().let { defaults ->
+      defaults.copy(
+        includeHeader = preferences.getBoolean(EXPORT_INCLUDE_HEADER_KEY, defaults.includeHeader),
+        includeSeparators = preferences.getBoolean(EXPORT_INCLUDE_SEPARATORS_KEY, defaults.includeSeparators),
+        reverseNotes = preferences.getBoolean(EXPORT_REVERSE_NOTES_KEY, defaults.reverseNotes),
+      )
+    },
+  )
+  override val markdownExportOptions: StateFlow<MarkdownExportOptions> = mutableMarkdownExportOptions.asStateFlow()
 
   @Synchronized
   override fun selectGroup(id: Long) {
@@ -55,6 +73,19 @@ internal class RoomNotesRepository(
     if (enabled == privateMode.value) return
     preferences.edit().putBoolean(PRIVATE_MODE_KEY, enabled).apply()
     mutablePrivateMode.value = enabled
+  }
+
+  @Synchronized
+  override fun updateMarkdownExportOptions(update: (MarkdownExportOptions) -> MarkdownExportOptions) {
+    val currentOptions = markdownExportOptions.value
+    val options = update(currentOptions)
+    if (options == currentOptions) return
+    preferences.edit()
+      .putBoolean(EXPORT_INCLUDE_HEADER_KEY, options.includeHeader)
+      .putBoolean(EXPORT_INCLUDE_SEPARATORS_KEY, options.includeSeparators)
+      .putBoolean(EXPORT_REVERSE_NOTES_KEY, options.reverseNotes)
+      .apply()
+    mutableMarkdownExportOptions.value = options
   }
 
   override fun observeGroups(): Flow<List<Group>> = dao.observeGroups()
@@ -256,4 +287,7 @@ internal class RoomNotesRepository(
 
 private const val SELECTED_GROUP_KEY = "selected_group_id"
 private const val PRIVATE_MODE_KEY = "private_mode"
+private const val EXPORT_INCLUDE_HEADER_KEY = "markdown_export_include_header"
+private const val EXPORT_INCLUDE_SEPARATORS_KEY = "markdown_export_include_separators"
+private const val EXPORT_REVERSE_NOTES_KEY = "markdown_export_reverse_notes"
 private val searchWord = Regex("[\\p{L}\\p{N}\\p{Co}][\\p{L}\\p{N}\\p{M}\\p{Co}]*")

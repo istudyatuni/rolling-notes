@@ -78,6 +78,22 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun persistsMarkdownExportOptionsWhenReopeningRepository() {
+    val defaults = MarkdownExportOptions(includeHeader = true, includeSeparators = true, reverseNotes = false)
+    assertEquals(defaults, repository.markdownExportOptions.value)
+
+    repository.updateMarkdownExportOptions { it.copy(includeHeader = false) }
+    repository.updateMarkdownExportOptions { it.copy(includeSeparators = false) }
+    repository.updateMarkdownExportOptions { it.copy(reverseNotes = true) }
+    val saved = MarkdownExportOptions(includeHeader = false, includeSeparators = false, reverseNotes = true)
+    assertEquals(saved, repository.markdownExportOptions.value)
+
+    database.close()
+    openRepository()
+    assertEquals(saved, repository.markdownExportOptions.value)
+  }
+
+  @Test
   fun persistsGroupNameIconOrderAndSelection() = runBlocking {
     val selectedId = repository.addGroup("Work", "star")
     val otherId = repository.addGroup("Home", "home")

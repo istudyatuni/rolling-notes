@@ -129,7 +129,10 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     privateMode = privateMode,
     onPrivateModeChange = viewModel::setPrivateMode,
   )
-  exportState?.let { DayExportDialog(it, privateMode, viewModel::closeExport) }
+  exportState?.let { state ->
+    val options by viewModel.markdownExportOptions.collectAsStateWithLifecycle()
+    DayExportDialog(state, options, privateMode, viewModel::updateMarkdownExportOptions, viewModel::closeExport)
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

@@ -1,5 +1,6 @@
 package io.github.istudyatuni.notes.ui.main
 
+import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import java.time.LocalDate
@@ -8,21 +9,19 @@ internal fun formatDayMarkdown(
   day: LocalDate,
   groupName: String,
   notes: List<NoteWithChildren>,
-  includeHeader: Boolean = true,
-  includeSeparators: Boolean = true,
-  reverseNotes: Boolean = false,
+  options: MarkdownExportOptions = MarkdownExportOptions(),
 ): String = buildString {
-  if (includeHeader) {
+  if (options.includeHeader) {
     appendLine("---")
     appendLine("date: $day")
     appendLine("group: ${groupName.yamlString()}")
     appendLine("---")
   }
 
-  val orderedNotes = if (reverseNotes) notes.asReversed() else notes
+  val orderedNotes = if (options.reverseNotes) notes.asReversed() else notes
   orderedNotes.forEachIndexed { index, entry ->
-    if (index > 0 && includeSeparators) append("\n---\n")
-    if (includeHeader || index > 0) appendLine()
+    if (index > 0 && options.includeSeparators) append("\n---\n")
+    if (options.includeHeader || index > 0) appendLine()
     appendLine(entry.note.text)
     if (entry.children.isNotEmpty()) {
       appendLine()

@@ -16,11 +16,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,24 +25,23 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.ui.displayName
 
 @Composable
-internal fun DayExportDialog(state: DayExportState, privateMode: Boolean, onDismiss: () -> Unit) {
+internal fun DayExportDialog(
+  state: DayExportState,
+  options: MarkdownExportOptions,
+  privateMode: Boolean,
+  onOptionsChange: ((MarkdownExportOptions) -> MarkdownExportOptions) -> Unit,
+  onDismiss: () -> Unit,
+) {
   val context = LocalContext.current
   val title = stringResource(R.string.markdown_preview)
-  var includeHeader by rememberSaveable { mutableStateOf(true) }
-  var includeSeparators by rememberSaveable { mutableStateOf(true) }
-  var reverseNotes by rememberSaveable { mutableStateOf(false) }
   val markdown = if (state is DayExportState.Ready) {
     val groupName = state.group.displayName()
-    remember(state, groupName, includeHeader, includeSeparators, reverseNotes) {
-      formatDayMarkdown(
-        state.day, groupName, state.notes,
-        includeHeader = includeHeader,
-        includeSeparators = includeSeparators,
-        reverseNotes = reverseNotes,
-      )
+    remember(state, groupName, options) {
+      formatDayMarkdown(state.day, groupName, state.notes, options)
     }
   } else {
     null
@@ -72,18 +67,18 @@ internal fun DayExportDialog(state: DayExportState, privateMode: Boolean, onDism
           }
           ExportSwitch(
             label = stringResource(R.string.export_include_header),
-            checked = includeHeader,
-            onCheckedChange = { includeHeader = it },
+            checked = options.includeHeader,
+            onCheckedChange = { checked -> onOptionsChange { it.copy(includeHeader = checked) } },
           )
           ExportSwitch(
             label = stringResource(R.string.export_include_separators),
-            checked = includeSeparators,
-            onCheckedChange = { includeSeparators = it },
+            checked = options.includeSeparators,
+            onCheckedChange = { checked -> onOptionsChange { it.copy(includeSeparators = checked) } },
           )
           ExportSwitch(
             label = stringResource(R.string.export_reverse_notes),
-            checked = reverseNotes,
-            onCheckedChange = { reverseNotes = it },
+            checked = options.reverseNotes,
+            onCheckedChange = { checked -> onOptionsChange { it.copy(reverseNotes = checked) } },
           )
         }
         state == DayExportState.Loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

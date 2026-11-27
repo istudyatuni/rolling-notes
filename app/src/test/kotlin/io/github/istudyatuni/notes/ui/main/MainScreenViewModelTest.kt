@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.GroupDeletionResult
 import io.github.istudyatuni.notes.data.GroupWithNoteStatus
+import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -422,9 +424,14 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   var notesForDay: (Long, LocalDate) -> List<NoteWithChildren> = { _, _ -> emptyList() }
   override val selectedGroupId = MutableStateFlow<Long?>(null)
   override val privateMode = MutableStateFlow(false)
+  override val markdownExportOptions = MutableStateFlow(MarkdownExportOptions())
 
   override fun setPrivateMode(enabled: Boolean) {
     privateMode.value = enabled
+  }
+
+  override fun updateMarkdownExportOptions(update: (MarkdownExportOptions) -> MarkdownExportOptions) {
+    markdownExportOptions.update(update)
   }
 
   override fun selectGroup(id: Long) {

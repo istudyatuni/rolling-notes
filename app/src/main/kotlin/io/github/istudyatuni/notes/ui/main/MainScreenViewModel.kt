@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
+import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
@@ -45,6 +46,7 @@ class MainScreenViewModel(
   internal val selectionState: StateFlow<NoteSelectionState?> = mutableSelectionState.asStateFlow()
   private val mutableExportState = MutableStateFlow<DayExportState?>(null)
   internal val exportState: StateFlow<DayExportState?> = mutableExportState.asStateFlow()
+  internal val markdownExportOptions = notesRepository.markdownExportOptions
   private val mutableSearchQuery = MutableStateFlow<String?>(null)
   internal val searchQuery: StateFlow<String?> = mutableSearchQuery.asStateFlow()
   private var exportJob: Job? = null
@@ -146,6 +148,9 @@ class MainScreenViewModel(
     exportJob = null
     mutableExportState.value = null
   }
+
+  internal fun updateMarkdownExportOptions(update: (MarkdownExportOptions) -> MarkdownExportOptions) =
+    notesRepository.updateMarkdownExportOptions(update)
 
   internal fun toggleReordering() {
     if (selectionState.value != null) return
