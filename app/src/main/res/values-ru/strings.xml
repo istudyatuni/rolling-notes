@@ -75,6 +75,17 @@
     <string name="settings">Настройки</string>
     <string name="groups">Группы</string>
     <string name="groups_settings_description">Управление группами</string>
+    <string name="backup_settings">Резервное копирование</string>
+    <string name="backup_settings_description">Создание и восстановление данных</string>
+    <string name="backup_create">Создать резервную копию</string>
+    <string name="backup_restore">Восстановить резервную копию</string>
+    <string name="backup_restore_title">Восстановить резервную копию?</string>
+    <string name="backup_restore_confirmation">Резервная копия заменит все текущие группы и заметки.</string>
+    <string name="backup_created">Резервная копия создана.</string>
+    <string name="backup_restored">Резервная копия восстановлена.</string>
+    <string name="backup_json_required">Выберите файл с расширением .json.</string>
+    <string name="backup_create_error">Не удалось создать резервную копию.</string>
+    <string name="backup_restore_error">Не удалось восстановить резервную копию. Проверьте файл и попробуйте ещё раз.</string>
     <string name="back">Назад</string>
     <string name="add_group">Добавить группу</string>
     <string name="create_group">Создать</string>

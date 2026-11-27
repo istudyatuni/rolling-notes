@@ -31,6 +31,12 @@ internal interface NotesDao {
   @Insert
   suspend fun insertGroup(group: Group): Long
 
+  @Insert
+  suspend fun insertGroups(groups: List<Group>)
+
+  @Query("DELETE FROM note_groups")
+  suspend fun deleteAllGroups()
+
   @Query("UPDATE note_groups SET name = :name, iconKey = :iconKey WHERE id = :id")
   suspend fun updateGroup(id: Long, name: String?, iconKey: String): Int
 
@@ -62,6 +68,9 @@ internal interface NotesDao {
   @Query("SELECT * FROM notes WHERE id = :id")
   suspend fun findNote(id: Long): Note?
 
+  @Query("SELECT * FROM notes ORDER BY id")
+  suspend fun listNotes(): List<Note>
+
   @Query("SELECT MAX(sortOrder) FROM notes WHERE groupId = :groupId AND day = :day")
   suspend fun maxRootOrder(groupId: Long, day: LocalDate): Long?
 
@@ -86,6 +95,12 @@ internal interface NotesDao {
 
   @Insert
   suspend fun insertNote(note: Note): Long
+
+  @Insert
+  suspend fun insertNotes(notes: List<Note>)
+
+  @Query("DELETE FROM notes")
+  suspend fun deleteAllNotes()
 
   @Query("UPDATE notes SET text = :text, updatedAt = :updatedAt, updatedZoneId = :zoneId WHERE id = :id")
   suspend fun updateNote(id: Long, text: String, updatedAt: OffsetDateTime, zoneId: ZoneId)

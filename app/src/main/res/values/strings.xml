@@ -72,6 +72,17 @@
     <string name="settings">Settings</string>
     <string name="groups">Groups</string>
     <string name="groups_settings_description">Manage groups</string>
+    <string name="backup_settings">Backup</string>
+    <string name="backup_settings_description">Back up and restore data</string>
+    <string name="backup_create">Create backup</string>
+    <string name="backup_restore">Restore backup</string>
+    <string name="backup_restore_title">Restore backup?</string>
+    <string name="backup_restore_confirmation">The backup will replace all current groups and notes.</string>
+    <string name="backup_created">Backup created.</string>
+    <string name="backup_restored">Backup restored.</string>
+    <string name="backup_json_required">Choose a file with the .json extension.</string>
+    <string name="backup_create_error">Couldn’t create the backup.</string>
+    <string name="backup_restore_error">Couldn’t restore the backup. Check the file and try again.</string>
     <string name="back">Back</string>
     <string name="add_group">Add group</string>
     <string name="create_group">Create</string>

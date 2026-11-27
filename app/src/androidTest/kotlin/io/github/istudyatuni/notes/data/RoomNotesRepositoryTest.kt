@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayOutputStream
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -32,7 +33,7 @@ class RoomNotesRepositoryTest {
   private val instant = Instant.parse("2026-11-26T22:23:00Z")
   private val created = NoteTimestamp.now(Clock.fixed(instant, ZoneId.of("Europe/Moscow")))
   private lateinit var database: NotesDatabase
-  private lateinit var repository: NotesRepository
+  private lateinit var repository: RoomNotesRepository
   private lateinit var group: Group
 
   @Before
@@ -102,6 +103,52 @@ class RoomNotesRepositoryTest {
     repository.deleteNote(noteId)
     assertEquals(GroupDeletionResult.Deleted, repository.deleteGroup(group.id))
     assertEquals(listOf(otherId), withTimeout(5_000) { repository.observeGroups().first() }.map(Group::id))
+  }
+
+  @Test
+  fun restoresGroupsNotesAndSearchFromCompactJson() = runBlocking {
+    val workId = repository.addGroup("Работа", "star")
+    repository.moveGroup(workId, -1)
+    val archiveDay = day.minusDays(10)
+    val rootId = repository.addNote(workId, archiveDay, "Архив\nЕщё строка", created)
+    val childId = repository.addChildNote(rootId, "Черновик", created)
+    val updated = NoteTimestamp.now(Clock.fixed(instant.plusSeconds(60), ZoneId.of("Asia/Tokyo")))
+    repository.updateNote(childId, "Критерий поиска", updated)
+    repository.addNote(group.id, day, "Личная заметка", created)
+
+    val backup = repository.createBackup()
+    val output = ByteArrayOutputStream()
+    backup.copy(notes = backup.notes.reversed()).writeTo(output)
+    val json = output.toString(Charsets.UTF_8.name())
+    assertTrue('\n' !in json)
+    val decoded = output.toByteArray().inputStream().use { NotesBackup.readFrom(it) }
+
+    repository.updateNote(childId, "Временная запись", created)
+    repository.addNote(workId, archiveDay, "Временная заметка", created)
+    repository.addGroup("Временная группа", "home")
+    repository.restoreBackup(decoded)
+
+    assertEquals(backup, repository.createBackup())
+    val matches = repository.searchNotes(workId, archiveDay, "крит").first()
+    assertEquals(rootId, matches.single().note.id)
+    assertEquals(childId, matches.single().children.single().id)
+    assertTrue(repository.searchNotes(workId, archiveDay, "врем").first().isEmpty())
+  }
+
+  @Test
+  fun keepsExistingDataAndSearchWhenBackupInsertFails() = runBlocking {
+    repository.addNote(group.id, day, "Original", created)
+    val backup = repository.createBackup()
+    val first = backup.notes.single().copy(text = "Replacement")
+    val duplicatePosition = first.copy(id = first.id + 1)
+    val invalidBackup = backup.copy(notes = listOf(first, duplicatePosition))
+
+    val failure = runCatching { repository.restoreBackup(invalidBackup) }.exceptionOrNull()
+
+    assertTrue(failure is SQLiteConstraintException)
+    assertEquals(backup, repository.createBackup())
+    assertEquals("Original", repository.searchNotes(group.id, day, "Original").first().single().note.text)
+    assertTrue(repository.searchNotes(group.id, day, "Replacement").first().isEmpty())
   }
 
   @Test

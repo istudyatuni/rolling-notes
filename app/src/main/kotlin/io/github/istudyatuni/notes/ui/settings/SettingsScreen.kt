@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 
 @Composable
-internal fun SettingsScreen(onBack: () -> Unit, onOpenGroups: () -> Unit) {
+internal fun SettingsScreen(onBack: () -> Unit, onOpenGroups: () -> Unit, onOpenBackup: () -> Unit) {
   Scaffold(topBar = { SettingsTopBar(R.string.settings, onBack) }) { padding ->
     Column(
       modifier = Modifier.fillMaxSize().padding(padding)
@@ -46,6 +47,12 @@ internal fun SettingsScreen(onBack: () -> Unit, onOpenGroups: () -> Unit) {
         description = R.string.groups_settings_description,
         icon = Icons.Filled.Group,
         onClick = onOpenGroups,
+      )
+      SettingsItem(
+        title = R.string.backup_settings,
+        description = R.string.backup_settings_description,
+        icon = Icons.Filled.Save,
+        onClick = onOpenBackup,
       )
     }
   }

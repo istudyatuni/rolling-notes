@@ -100,6 +100,7 @@ dependencies {
 
   implementation(libs.androidx.room.runtime)
   ksp(libs.androidx.room.compiler)
+  implementation(libs.kotlinx.serialization.json)
 
   // Compose
   implementation(libs.androidx.compose.ui)

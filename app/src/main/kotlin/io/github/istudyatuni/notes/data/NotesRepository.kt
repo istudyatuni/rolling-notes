@@ -51,6 +51,49 @@ internal class RoomNotesRepository(
   override fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>> =
     dao.observeGroupsWithNoteStatus().distinctUntilChanged()
 
+  suspend fun createBackup(): NotesBackup = database.withTransaction {
+    NotesBackup(
+      version = NotesBackup.CURRENT_VERSION,
+      groups = dao.listGroups().map(::BackupGroup),
+      notes = dao.listNotes().map(::BackupNote),
+    )
+  }
+
+  suspend fun restoreBackup(backup: NotesBackup) {
+    require(backup.version == NotesBackup.CURRENT_VERSION) { "Unsupported backup version" }
+    val groups = backup.groups.map(BackupGroup::toGroup)
+    val groupIds = groups.mapTo(mutableSetOf(), Group::id)
+    require(groupIds.isNotEmpty() && groupIds.size == groups.size && groupIds.all { it > 0 })
+    val notes = backup.notes.map(BackupNote::toNote)
+    require(notes.mapTo(mutableSetOf(), Note::id).size == notes.size && notes.all { it.id > 0 })
+    require(notes.all { note ->
+      if (note.parentId == null) {
+        note.groupId != null && note.groupId in groupIds && note.day != null
+      } else {
+        note.groupId == null && note.day == null
+      }
+    })
+
+    // Insert parents before their children, regardless of their order in the file.
+    val byParent = notes.groupBy(Note::parentId)
+    val pending = ArrayDeque(byParent[null].orEmpty())
+    val ordered = buildList(notes.size) {
+      while (pending.isNotEmpty()) {
+        val note = pending.removeFirst()
+        add(note)
+        pending.addAll(byParent[note.id].orEmpty())
+      }
+    }
+    require(ordered.size == notes.size) { "Backup contains missing or cyclic parent references" }
+
+    database.withTransaction {
+      dao.deleteAllNotes()
+      dao.deleteAllGroups()
+      dao.insertGroups(groups)
+      dao.insertNotes(ordered)
+    }
+  }
+
   override suspend fun addGroup(name: String, iconKey: String): Long {
     require(name.isNotBlank())
     return database.withTransaction {
