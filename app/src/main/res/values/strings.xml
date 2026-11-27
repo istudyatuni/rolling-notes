@@ -39,6 +39,8 @@
     <string name="add_subnote">Add subnote</string>
     <string name="edit_note">Edit note</string>
     <string name="edit_subnote">Edit subnote</string>
+    <string name="collapse_subnotes">Collapse subnotes</string>
+    <string name="expand_subnotes">Expand subnotes</string>
     <string name="copy_note_text">Copy note text</string>
     <string name="copy_subnote_text">Copy subnote text</string>
     <string name="note_copy_error">Couldn’t copy the text.</string>

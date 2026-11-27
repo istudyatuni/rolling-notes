@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -28,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +67,7 @@ internal fun NoteCard(
   editor: @Composable () -> Unit,
   selection: NoteSelectionState?,
   onToggleSelection: (Long) -> Unit,
+  showMatchingChildren: Boolean,
   revealedNoteIds: Set<Long>,
   onToggleVisibility: ((Long) -> Unit)?,
 ) {
@@ -71,9 +75,16 @@ internal fun NoteCard(
   val privateMode = onToggleVisibility != null
   val textHidden = privateMode && note.id !in revealedNoteIds
   val editing = draft?.noteId == note.id
+  val editingSubnote = draft?.parentId == note.id
   val toggleNoteText = onToggleVisibility?.let { toggle -> { toggle(note.id) } }
   val addingChild = draft != null && draft.noteId == null
-  val bottomPadding = if (addingChild || entry.children.isNotEmpty()) 16.dp else 0.dp
+  var childrenExpanded by rememberSaveable { mutableStateOf(true) }
+  LaunchedEffect(editingSubnote) {
+    if (editingSubnote) childrenExpanded = true
+  }
+  val showChildren = childrenExpanded || editingSubnote || selection != null || showMatchingChildren
+  val visibleChildren = if (showChildren) entry.children else emptyList()
+  val bottomPadding = if (addingChild || visibleChildren.isNotEmpty()) 16.dp else 0.dp
   val childPadding = Modifier.padding(horizontal = 16.dp)
   NoteCardSurface {
     Column(
@@ -98,13 +109,22 @@ internal fun NoteCard(
               Text(note.text, style = MaterialTheme.typography.bodyLarge)
             }
           }
-          NoteActions(note, editing, privateMode, onEditorAction)
+          NoteActions(note, editing, privateMode, onEditorAction) {
+            if (entry.children.isNotEmpty() && !showMatchingChildren) {
+              IconButton(onClick = { childrenExpanded = !childrenExpanded }, enabled = !editingSubnote) {
+                Icon(
+                  if (showChildren) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                  stringResource(if (showChildren) R.string.collapse_subnotes else R.string.expand_subnotes),
+                )
+              }
+            }
+          }
         }
       }
       if (addingChild) {
         ChildSurface(modifier = childPadding) { Box(Modifier.padding(bottom = 8.dp)) { editor() } }
       }
-      for (child in entry.children) {
+      for (child in visibleChildren) {
         key(child.id) {
           val editingChild = draft?.noteId == child.id
           val childTextHidden = privateMode && child.id !in revealedNoteIds
@@ -245,10 +265,12 @@ private fun NoteActions(
   editing: Boolean,
   privateMode: Boolean,
   onEditorAction: (NoteEditorAction) -> Unit,
+  leadingAction: @Composable () -> Unit = {},
 ) {
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.weight(1f)) { NoteTime(note) }
     if (!editing) {
+      leadingAction()
       val context = LocalContext.current
       val clipLabel = stringResource(R.string.note_text)
       IconButton(

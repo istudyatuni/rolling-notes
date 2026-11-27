@@ -103,6 +103,51 @@ class MainScreenTest {
   }
 
   @Test
+  fun collapsesSubnotesAndKeepsThemVisibleDuringSelectionAndSearch() {
+    val activity = composeTestRule.activity
+    val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)
+    val entries = listOf(NoteWithChildren(root, listOf(child)))
+    var selection by mutableStateOf<NoteSelectionState?>(null)
+    var searchQuery by mutableStateOf<String?>(null)
+
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries, searchQuery = searchQuery),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        selectionState = selection,
+        searchQuery = searchQuery,
+      )
+    }
+
+    val collapse = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.collapse_subnotes))
+    val expand = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.expand_subnotes))
+    val copy = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.copy_note_text))
+    val childText = composeTestRule.onNodeWithText(child.text)
+    childText.assertIsDisplayed()
+    assertTrue(collapse.fetchSemanticsNode().boundsInRoot.right <= copy.fetchSemanticsNode().boundsInRoot.left)
+    collapse.performClick()
+    childText.assertDoesNotExist()
+    composeTestRule.onNodeWithText(root.text).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { selection = NoteSelectionState() }
+    childText.assertIsOff()
+    composeTestRule.runOnIdle { selection = null }
+    childText.assertDoesNotExist()
+
+    composeTestRule.runOnIdle { searchQuery = "Child" }
+    childText.assertIsDisplayed()
+    expand.assertDoesNotExist()
+    composeTestRule.runOnIdle { searchQuery = null }
+    childText.assertDoesNotExist()
+
+    expand.performClick()
+    childText.assertIsDisplayed()
+  }
+
+  @Test
   fun privateModeTogglesNotesIndependentlyAndKeepsTheEditorReadable() {
     val activity = composeTestRule.activity
     val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)

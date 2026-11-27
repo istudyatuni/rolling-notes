@@ -511,6 +511,7 @@ private fun NotesList(
           editor = editor,
           selection = selectionState,
           onToggleSelection = onToggleSelection,
+          showMatchingChildren = !uiState.searchQuery.isNullOrBlank(),
           revealedNoteIds = revealedNoteIds,
           onToggleVisibility = toggleNoteVisibility,
         )

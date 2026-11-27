@@ -42,6 +42,8 @@
     <string name="add_subnote">Добавить подкарточку</string>
     <string name="edit_note">Редактировать заметку</string>
     <string name="edit_subnote">Редактировать подкарточку</string>
+    <string name="collapse_subnotes">Свернуть подзаметки</string>
+    <string name="expand_subnotes">Развернуть подзаметки</string>
     <string name="copy_note_text">Скопировать текст заметки</string>
     <string name="copy_subnote_text">Скопировать текст подкарточки</string>
     <string name="note_copy_error">Не удалось скопировать текст.</string>
