@@ -21,7 +21,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.UpdateSettingsToolbar
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.ui.DEFAULT_GROUP_ICON_KEY
 import io.github.istudyatuni.notes.ui.GroupIcon
@@ -57,6 +57,7 @@ internal fun GroupSettingsScreen(viewModel: GroupSettingsViewModel, onBack: () -
   val dialog = state.dialog
   val closeDialog = { viewModel.showDialog(null) }
   BackHandler(enabled = state.isWriting) {}
+  UpdateSettingsToolbar(R.string.groups, onBack, backEnabled = !state.isWriting)
 
   if (dialog != null) {
     val groupId = when (dialog) {
@@ -83,34 +84,30 @@ internal fun GroupSettingsScreen(viewModel: GroupSettingsViewModel, onBack: () -
     }
   }
 
-  Scaffold(
-    topBar = { SettingsTopBar(R.string.groups, onBack, backEnabled = !state.isWriting) },
-  ) { padding ->
-    val content = Modifier.fillMaxSize().padding(padding)
-    when {
-      state.loadFailed -> Box(content.padding(16.dp), contentAlignment = Alignment.Center) {
-        GroupError(R.string.group_load_error)
-      }
-      groups == null -> Box(content, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-      else -> GroupSettingsList(
-        groups = groups,
-        enabled = !state.isWriting && dialog == null,
-        onEdit = { viewModel.showDialog(GroupSettingsDialog.Edit(it)) },
-        onMove = viewModel::moveGroup,
-        modifier = content,
-      ) { enabled ->
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-          Button(
-            onClick = { viewModel.showDialog(GroupSettingsDialog.Edit()) },
-            enabled = enabled,
-          ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Filled.Add, contentDescription = null)
-              Text(stringResource(R.string.create_group))
-            }
+  val content = Modifier.fillMaxSize()
+  when {
+    state.loadFailed -> Box(content.padding(16.dp), contentAlignment = Alignment.Center) {
+      GroupError(R.string.group_load_error)
+    }
+    groups == null -> Box(content, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    else -> GroupSettingsList(
+      groups = groups,
+      enabled = !state.isWriting && dialog == null,
+      onEdit = { viewModel.showDialog(GroupSettingsDialog.Edit(it)) },
+      onMove = viewModel::moveGroup,
+      modifier = content,
+    ) { enabled ->
+      Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Button(
+          onClick = { viewModel.showDialog(GroupSettingsDialog.Edit()) },
+          enabled = enabled,
+        ) {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Add, contentDescription = null)
+            Text(stringResource(R.string.create_group))
           }
-          if (dialog == null) state.error?.let { GroupError(it) }
         }
+        if (dialog == null) state.error?.let { GroupError(it) }
       }
     }
   }

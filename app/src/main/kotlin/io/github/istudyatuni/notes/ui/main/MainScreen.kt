@@ -393,6 +393,11 @@ private fun NotesList(
   val notes = uiState.notes
   val entries = notes.orEmpty()
   var revealedNoteIds by remember(privateMode) { mutableStateOf(emptySet<Long>()) }
+  if (privateMode) {
+    LifecycleResumeEffect(Unit) {
+      onPauseOrDispose { revealedNoteIds = emptySet() }
+    }
+  }
   val toggleNoteVisibility: ((Long) -> Unit)? = if (privateMode) {
     { id -> revealedNoteIds = if (id in revealedNoteIds) revealedNoteIds - id else revealedNoteIds + id }
   } else {

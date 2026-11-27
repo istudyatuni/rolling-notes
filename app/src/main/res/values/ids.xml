@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="settings_content" type="id" />
+    <item name="settings_root_body" type="id" />
+    <item name="settings_group_body" type="id" />
+    <item name="settings_backup_body" type="id" />
+</resources>

@@ -20,7 +20,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -33,28 +32,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.UpdateSettingsToolbar
 
 @Composable
 internal fun SettingsScreen(onBack: () -> Unit, onOpenGroups: () -> Unit, onOpenBackup: () -> Unit) {
-  Scaffold(topBar = { SettingsTopBar(R.string.settings, onBack) }) { padding ->
-    Column(
-      modifier = Modifier.fillMaxSize().padding(padding)
-        .verticalScroll(rememberScrollState()).padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      SettingsItem(
-        title = R.string.groups,
-        description = R.string.groups_settings_description,
-        icon = Icons.Filled.Group,
-        onClick = onOpenGroups,
-      )
-      SettingsItem(
-        title = R.string.backup_settings,
-        description = R.string.backup_settings_description,
-        icon = Icons.Filled.Save,
-        onClick = onOpenBackup,
-      )
-    }
+  UpdateSettingsToolbar(R.string.settings, onBack)
+  Column(
+    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    SettingsItem(
+      title = R.string.groups,
+      description = R.string.groups_settings_description,
+      icon = Icons.Filled.Group,
+      onClick = onOpenGroups,
+    )
+    SettingsItem(
+      title = R.string.backup_settings,
+      description = R.string.backup_settings_description,
+      icon = Icons.Filled.Save,
+      onClick = onOpenBackup,
+    )
   }
 }
 

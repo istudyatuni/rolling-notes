@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.UpdateSettingsToolbar
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -50,9 +52,10 @@ internal fun BackupSettingsScreen(viewModel: BackupSettingsViewModel, onBack: ()
     viewModel.feedback.collectLatest { snackbarHost.showSnackbar(context.getString(it)) }
   }
   BackHandler(enabled = isBusy) {}
+  UpdateSettingsToolbar(R.string.backup_settings, onBack, backEnabled = !isBusy)
 
   Scaffold(
-    topBar = { SettingsTopBar(R.string.backup_settings, onBack, backEnabled = !isBusy) },
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     snackbarHost = { SnackbarHost(snackbarHost) },
   ) { padding ->
     Column(
