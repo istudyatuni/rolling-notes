@@ -10,6 +10,7 @@ internal fun formatDayMarkdown(
   notes: List<NoteWithChildren>,
   includeHeader: Boolean = true,
   includeSeparators: Boolean = true,
+  reverseNotes: Boolean = false,
 ): String = buildString {
   if (includeHeader) {
     appendLine("---")
@@ -18,7 +19,8 @@ internal fun formatDayMarkdown(
     appendLine("---")
   }
 
-  notes.sortedBy { it.note.sortOrder }.forEachIndexed { index, entry ->
+  val orderedNotes = if (reverseNotes) notes.asReversed() else notes
+  orderedNotes.forEachIndexed { index, entry ->
     if (index > 0 && includeSeparators) append("\n---\n")
     if (includeHeader || index > 0) appendLine()
     appendLine(entry.note.text)

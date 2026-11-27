@@ -37,13 +37,15 @@ internal fun DayExportDialog(state: DayExportState, privateMode: Boolean, onDism
   val title = stringResource(R.string.markdown_preview)
   var includeHeader by rememberSaveable { mutableStateOf(true) }
   var includeSeparators by rememberSaveable { mutableStateOf(true) }
+  var reverseNotes by rememberSaveable { mutableStateOf(false) }
   val markdown = if (state is DayExportState.Ready) {
     val groupName = state.group.displayName()
-    remember(state, groupName, includeHeader, includeSeparators) {
+    remember(state, groupName, includeHeader, includeSeparators, reverseNotes) {
       formatDayMarkdown(
         state.day, groupName, state.notes,
         includeHeader = includeHeader,
         includeSeparators = includeSeparators,
+        reverseNotes = reverseNotes,
       )
     }
   } else {
@@ -77,6 +79,11 @@ internal fun DayExportDialog(state: DayExportState, privateMode: Boolean, onDism
             label = stringResource(R.string.export_include_separators),
             checked = includeSeparators,
             onCheckedChange = { includeSeparators = it },
+          )
+          ExportSwitch(
+            label = stringResource(R.string.export_reverse_notes),
+            checked = reverseNotes,
+            onCheckedChange = { reverseNotes = it },
           )
         }
         state == DayExportState.Loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

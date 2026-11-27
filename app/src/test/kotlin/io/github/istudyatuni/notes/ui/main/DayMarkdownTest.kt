@@ -21,27 +21,30 @@ class DayMarkdownTest {
   )
 
   @Test
-  fun rendersCardsAndSubnotesByTheirSavedPositions() {
-    val last = first.copy(id = 1, text = "Last card", sortOrder = 8)
+  fun reversesOnlyTopLevelNotesWhenRequested() {
+    val top = first.copy(id = 1, text = "Top card", sortOrder = 8)
     val child = first.copy(
       id = 3, parentId = first.id, day = null, groupId = null,
       text = "First subnote\r\nContinuation\n\nAfter a blank line", sortOrder = 1,
     )
     val otherChild = child.copy(id = 4, text = "Second subnote", sortOrder = 4)
-    val notes = listOf(NoteWithChildren(last, emptyList()), NoteWithChildren(first, listOf(otherChild, child)))
-    val expected =
-      "---\ndate: 2026-11-26\ngroup: \"Личное\"\n---\n\n" +
-        "Moved to the first position\nSecond line\n\n" +
-        "- First subnote\n  Continuation\n  \n  After a blank line\n- Second subnote\n\n---\n\nLast card\n"
+    val notes = listOf(NoteWithChildren(top, emptyList()), NoteWithChildren(first, listOf(otherChild, child)))
+    val header = "---\ndate: 2026-11-26\ngroup: \"Личное\"\n---\n\n"
+    val cardWithChildren = "Moved to the first position\nSecond line\n\n" +
+      "- First subnote\n  Continuation\n  \n  After a blank line\n- Second subnote\n"
 
-    assertEquals(expected, formatDayMarkdown(day, "Личное", notes))
+    assertEquals(header + "Top card\n\n---\n\n" + cardWithChildren, formatDayMarkdown(day, "Личное", notes))
+    assertEquals(
+      header + cardWithChildren + "\n---\n\nTop card\n",
+      formatDayMarkdown(day, "Личное", notes, reverseNotes = true),
+    )
   }
 
   @Test
   fun omitsHeaderAndNoteSeparatorsIndependently() {
     val notes = listOf(
-      NoteWithChildren(first.copy(text = "First card"), emptyList()),
-      NoteWithChildren(first.copy(id = 3, text = "Second card", sortOrder = 3), emptyList()),
+      NoteWithChildren(first.copy(id = 3, text = "First card", sortOrder = 3), emptyList()),
+      NoteWithChildren(first.copy(text = "Second card"), emptyList()),
     )
 
     assertEquals(
