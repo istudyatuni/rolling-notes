@@ -92,7 +92,7 @@ class SettingsActivity : FragmentActivity() {
 }
 
 private data class SettingsToolbarState(
-  @StringRes val title: Int,
+  @param:StringRes val title: Int,
   val backEnabled: Boolean,
   val onBack: () -> Unit,
 )
