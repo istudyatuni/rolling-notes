@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -117,12 +119,12 @@ internal fun NoteCard(
   NoteCardSurface {
     Column(
       modifier = Modifier.fillMaxWidth()
-        .toggleNoteSelection(note.id, selection, onToggleSelection)
         .padding(bottom = bottomPadding),
       verticalArrangement = Arrangement.spacedBy(subnoteSpacing),
     ) {
       Column(
         modifier = Modifier.fillMaxWidth()
+          .toggleNoteSelection(note.id, selection, onToggleSelection)
           .tapToToggleNoteText(textHidden, toggleNoteText.takeUnless { editing || selection != null })
           .padding(start = 16.dp, top = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -259,8 +261,8 @@ private fun NoteSelectionContent(
     verticalAlignment = Alignment.Top,
   ) {
     Checkbox(checked = note.id in selection.ids, onCheckedChange = null, enabled = !selection.isDeleting)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      NoteTextVisibility(textHidden, Modifier.tapToToggleNoteText(textHidden, onToggleVisibility)) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      NoteTextVisibility(textHidden) {
         Text(
           note.text,
           style = if (subnote) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
@@ -268,6 +270,20 @@ private fun NoteSelectionContent(
         )
       }
       NoteTime(note, interactive = false)
+    }
+    if (onToggleVisibility != null) {
+      IconButton(
+        onClick = onToggleVisibility,
+        // Align the center of the 48 dp button with the 24 dp passive checkbox.
+        modifier = Modifier.offset(y = (-12).dp),
+        enabled = !selection.isDeleting,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+      ) {
+        Icon(
+          if (textHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+          stringResource(if (textHidden) R.string.reveal_note_text else R.string.hide_note_text),
+        )
+      }
     }
   }
 }

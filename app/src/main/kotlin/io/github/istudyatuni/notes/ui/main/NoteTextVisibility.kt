@@ -31,7 +31,6 @@ internal fun Modifier.tapToToggleNoteText(hidden: Boolean, onClick: (() -> Unit)
 @Composable
 internal fun NoteTextVisibility(
   hidden: Boolean,
-  modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
   val textModifier = if (hidden) {
@@ -45,9 +44,9 @@ internal fun NoteTextVisibility(
         drawRoundRect(color = color, cornerRadius = CornerRadius(radius))
       }
     }
-    modifier.clearAndSetSemantics { contentDescription = label }.then(concealment)
+    Modifier.clearAndSetSemantics { contentDescription = label }.then(concealment)
   } else {
-    modifier
+    Modifier
   }
   Box(textModifier) { content() }
 }

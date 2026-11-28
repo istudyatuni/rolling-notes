@@ -341,19 +341,20 @@ class MainScreenTest {
     delete.assertIsNotEnabled()
 
     val rootCard = composeTestRule.onNodeWithText(root.text)
-    val rootTop = rootCard.fetchSemanticsNode().boundsInRoot.top
+    val rootBounds = rootCard.fetchSemanticsNode().boundsInRoot
     val textTop = composeTestRule.onNodeWithText(root.text, useUnmergedTree = true)
       .fetchSemanticsNode().boundsInRoot.top
     rootCard.performTouchInput {
-      click(Offset(center.x, textTop - rootTop - 8.dp.toPx()))
+      click(Offset(center.x, textTop - rootBounds.top - 8.dp.toPx()))
     }
 
     val childCard = composeTestRule.onNodeWithText(child.text)
-    val childLeft = childCard.fetchSemanticsNode().boundsInRoot.left
+    val childBounds = childCard.fetchSemanticsNode().boundsInRoot
+    assertTrue(rootBounds.bottom <= childBounds.top)
     val listLeft = composeTestRule.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot.left
     childCard.assertIsOff().performTouchInput {
       val childSurfaceLeft = listLeft + 2 * 16.dp.roundToPx()
-      click(Offset(childSurfaceLeft - childLeft + 4.dp.toPx(), center.y))
+      click(Offset(childSurfaceLeft - childBounds.left + 4.dp.toPx(), center.y))
     }
     composeTestRule.runOnIdle {
       assertEquals(
@@ -368,6 +369,59 @@ class MainScreenTest {
     composeTestRule.runOnIdle { assertEquals(NoteSelectionAction.RequestDelete, actions.last()) }
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.cancel_note_selection)).performClick()
     composeTestRule.runOnIdle { assertEquals(NoteSelectionAction.Cancel, actions.last()) }
+  }
+
+  @Test
+  fun selectsNotesByTappingTextAndTogglesVisibilityWithButtonsInPrivateMode() {
+    val activity = composeTestRule.activity
+    val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)
+    val entries = listOf(NoteWithChildren(root, listOf(child)))
+    val actions = mutableListOf<NoteSelectionAction>()
+
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        selectionState = NoteSelectionState(),
+        onSelectionAction = { actions.add(it) },
+        privateMode = true,
+      )
+    }
+
+    val hidden = composeTestRule.onAllNodesWithContentDescription(
+      activity.getString(R.string.note_text_hidden),
+      useUnmergedTree = true,
+    )
+    val reveal = composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.reveal_note_text))
+    val hide = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.hide_note_text))
+    val rootText = composeTestRule.onNodeWithText(root.text, useUnmergedTree = true)
+    val childText = composeTestRule.onNodeWithText(child.text, useUnmergedTree = true)
+
+    hidden.assertCountEquals(2)
+    hidden[0].performTouchInput { click(center) }
+    hidden[1].performTouchInput { click(center) }
+    hidden.assertCountEquals(2)
+
+    reveal.assertCountEquals(2)
+    reveal[0].performTouchInput { click(center) }
+    rootText.assertIsDisplayed().performTouchInput { click(center) }
+    hidden.assertCountEquals(1)
+    hide.performTouchInput { click(center) }
+    hidden.assertCountEquals(2)
+
+    reveal[1].performTouchInput { click(center) }
+    childText.assertIsDisplayed().performTouchInput { click(center) }
+    hidden.assertCountEquals(1)
+    hide.performTouchInput { click(center) }
+    hidden.assertCountEquals(2)
+
+    composeTestRule.runOnIdle {
+      val expectedActions = listOf(root.id, child.id, root.id, child.id).map { NoteSelectionAction.Toggle(it) }
+      assertEquals(expectedActions, actions)
+    }
   }
 
   @Test
