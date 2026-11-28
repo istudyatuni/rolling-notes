@@ -25,9 +25,9 @@ interface NotesRepository {
   suspend fun updateGroup(id: Long, name: String?, iconKey: String)
   suspend fun moveGroup(id: Long, offset: Int)
   suspend fun deleteGroup(id: Long): GroupDeletionResult
-  fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>
+  fun observeNotes(groupId: Long, day: LocalDate?): Flow<List<NoteWithChildren>>
   fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>>
-  fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>>
+  fun searchNotes(groupId: Long, day: LocalDate?, query: String): Flow<List<NoteWithChildren>>
   suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
@@ -194,8 +194,8 @@ internal class RoomNotesRepository(
     return result
   }
 
-  override fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>> =
-    dao.observeNotes(groupId, day)
+  override fun observeNotes(groupId: Long, day: LocalDate?): Flow<List<NoteWithChildren>> =
+    (if (day == null) dao.observeAllNotes(groupId) else dao.observeNotes(groupId, day))
       .map { notes ->
         notes.map { it.copy(children = it.children.sortedByDescending(Note::sortOrder)) }
       }
@@ -204,7 +204,7 @@ internal class RoomNotesRepository(
   override fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>> =
     dao.observeNoteDays(groupId).map { it.toSet() }.distinctUntilChanged()
 
-  override fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>> {
+  override fun searchNotes(groupId: Long, day: LocalDate?, query: String): Flow<List<NoteWithChildren>> {
     val match = searchWord.findAll(query).joinToString(" ") { "\"${it.value}*\"" }
     if (match.isEmpty()) return flowOf(emptyList())
     return dao.observeNoteMatches(groupId, day, match)

@@ -14,6 +14,9 @@
     <string name="clear_note_search">Clear search</string>
     <string name="no_matching_notes">No matching notes.</string>
     <string name="note_search_error">Couldn’t search notes.</string>
+    <string name="notes_all_days">Notes from all days</string>
+    <string name="choose_date">Choose date</string>
+    <string name="empty_group">No notes in %1$s.</string>
     <string name="previous_day">Previous day</string>
     <string name="next_day">Next day</string>
     <string name="today">Today</string>

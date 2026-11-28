@@ -46,8 +46,7 @@ internal fun DayHeader(
   onShowToday: () -> Unit,
   observeNoteDays: (Long) -> Flow<Set<LocalDate>>,
 ) {
-  val locale = LocalConfiguration.current.locales[0]
-  val formatter = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
+  val formatter = rememberDayFormatter()
   var showCalendar by rememberSaveable { mutableStateOf(false) }
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(
@@ -55,8 +54,10 @@ internal fun DayHeader(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      IconButton(onClick = { onShiftDay(-1) }) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.previous_day))
+      if (state.day != null) {
+        IconButton(onClick = { onShiftDay(-1) }) {
+          Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.previous_day))
+        }
       }
       FilledTonalButton(onClick = { showCalendar = true }, modifier = Modifier.weight(1f)) {
         Row(
@@ -64,11 +65,17 @@ internal fun DayHeader(
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
           Icon(Icons.Filled.DateRange, contentDescription = null)
-          Text(formatter.format(state.day), modifier = Modifier.weight(1f, fill = false), textAlign = TextAlign.Center)
+          Text(
+            state.day?.format(formatter) ?: stringResource(R.string.choose_date),
+            modifier = Modifier.weight(1f, fill = false),
+            textAlign = TextAlign.Center,
+          )
         }
       }
-      IconButton(onClick = { onShiftDay(1) }, enabled = state.day < state.today) {
-        Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.next_day))
+      if (state.day != null) {
+        IconButton(onClick = { onShiftDay(1) }, enabled = state.day < state.today) {
+          Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.next_day))
+        }
       }
     }
     Row(
@@ -79,7 +86,7 @@ internal fun DayHeader(
       Box(Modifier.weight(1f)) {
         state.notes?.let { NoteCount(it) }
       }
-      if (state.day < state.today) {
+      if (state.day != state.today) {
         TextButton(onClick = onShowToday) { Text(stringResource(R.string.today)) }
       }
     }
@@ -88,7 +95,7 @@ internal fun DayHeader(
     val noteDays by remember(state.group.id, observeNoteDays) { observeNoteDays(state.group.id) }
       .collectAsStateWithLifecycle(initialValue = emptySet())
     NotesCalendarDialog(
-      day = state.day,
+      day = state.day ?: state.today,
       today = state.today,
       noteDays = noteDays,
       onDismiss = { showCalendar = false },
@@ -115,4 +122,10 @@ private fun NoteCount(notes: List<NoteWithChildren>) {
       Text(stringResource(R.string.note_count_with_children, count, children), style = style, color = color)
     }
   }
+}
+
+@Composable
+internal fun rememberDayFormatter(): DateTimeFormatter {
+  val locale = LocalConfiguration.current.locales[0]
+  return remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
 }

@@ -157,6 +157,23 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun browsesAndSearchesAllDaysWithinOneGroup() = runBlocking {
+    val archive = day.minusDays(1)
+    val first = repository.addNote(group.id, day, "Match one", created)
+    val second = repository.addNote(group.id, day, "Match two", created)
+    val older = repository.addNote(group.id, archive, "Archive", created)
+    val child = repository.addChildNote(older, "Matching child", created)
+    val otherGroup = repository.addGroup("Other", "star")
+    repository.addNote(otherGroup, day, "Match in another group", created)
+
+    val all = repository.observeNotes(group.id, null).first()
+    assertEquals(listOf(second, first, older), all.map { it.note.id })
+    assertEquals(listOf(child), all.last().children.map(Note::id))
+    assertEquals(all, repository.searchNotes(group.id, null, "match").first())
+    assertEquals(all.take(2), repository.searchNotes(group.id, day, "match").first())
+  }
+
+  @Test
   fun restoresGroupsNotesAndSearchFromCompactJson() = runBlocking {
     val workId = repository.addGroup("Работа", "star")
     repository.moveGroup(workId, -1)

@@ -97,6 +97,42 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun browsesAllDaysUntilADateIsChosenAndCreatesNotesForToday() = runTest(mainDispatcher) {
+    var now = today
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { now }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.showAllDays()
+      runCurrent()
+      assertLoaded(viewModel, personal, null, now)
+      viewModel.selectGroup(work.id)
+      now = today.plusDays(1)
+      viewModel.refreshToday()
+      runCurrent()
+      assertLoaded(viewModel, work, null, now)
+
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("New note"))
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals(now, repository.added?.day)
+      assertLoaded(viewModel, work, null, now)
+
+      viewModel.selectDay(today)
+      runCurrent()
+      assertLoaded(viewModel, work, today, now)
+      viewModel.showAllDays()
+      runCurrent()
+      viewModel.showToday()
+      runCurrent()
+      assertLoaded(viewModel, work, now, now)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun groupShortcutOpensTodaysEditorOnColdStart() = runTest(mainDispatcher) {
     val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
     try {
@@ -296,7 +332,7 @@ class MainScreenViewModelTest {
     val archive = today.minusDays(1)
     repository.notesForDay = { groupId, day ->
       repository.added
-        ?.takeIf { it.groupId == groupId && it.day?.isEqual(day) == true }
+        ?.takeIf { it.groupId == groupId && it.day == day }
         ?.let { listOf(NoteWithChildren(it, emptyList())) }
         .orEmpty()
     }
@@ -446,14 +482,14 @@ class MainScreenViewModelTest {
     }
   }
 
-  private fun assertLoaded(viewModel: MainScreenViewModel, group: Group, day: LocalDate, today: LocalDate) {
+  private fun assertLoaded(viewModel: MainScreenViewModel, group: Group, day: LocalDate?, today: LocalDate) {
     assertEquals(MainScreenUiState.Content(groups, group, day, today, emptyList()), viewModel.uiState.value)
     assertEquals(group.id to day, repository.requestedDay)
   }
 }
 
 private class FakeNotesRepository(private val groups: List<Group>) : NotesRepository {
-  var requestedDay: Pair<Long, LocalDate>? = null
+  var requestedDay: Pair<Long, LocalDate?>? = null
     private set
   var added: Note? = null
     private set
@@ -464,7 +500,7 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   var deletedIds: Set<Long>? = null
     private set
   var failNextWrite = false
-  var notesForDay: (Long, LocalDate) -> List<NoteWithChildren> = { _, _ -> emptyList() }
+  var notesForDay: (Long, LocalDate?) -> List<NoteWithChildren> = { _, _ -> emptyList() }
   override val selectedGroupId = MutableStateFlow<Long?>(null)
   override val privateMode = MutableStateFlow(false)
   override val markdownExportOptions = MutableStateFlow(MarkdownExportOptions())
@@ -488,14 +524,14 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   override suspend fun moveGroup(id: Long, offset: Int) = error("Not used by this screen")
   override suspend fun deleteGroup(id: Long): GroupDeletionResult = error("Not used by this screen")
 
-  override fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>> {
+  override fun observeNotes(groupId: Long, day: LocalDate?): Flow<List<NoteWithChildren>> {
     requestedDay = groupId to day
     return flowOf(notesForDay(groupId, day))
   }
 
   override fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>> = flowOf(emptySet())
 
-  override fun searchNotes(groupId: Long, day: LocalDate, query: String): Flow<List<NoteWithChildren>> =
+  override fun searchNotes(groupId: Long, day: LocalDate?, query: String): Flow<List<NoteWithChildren>> =
     error("Search not configured")
 
   override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long {

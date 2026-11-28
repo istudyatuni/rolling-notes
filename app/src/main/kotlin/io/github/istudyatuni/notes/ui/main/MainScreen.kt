@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -155,6 +156,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     onSelectDay = viewModel::selectDay,
     onShiftDay = viewModel::shiftDay,
     onShowToday = viewModel::showToday,
+    onShowAllDays = viewModel::showAllDays,
     editorState = editorState,
     onEditorAction = viewModel::onEditorAction,
     onOpenSettings = viewModel::openSettings,
@@ -194,6 +196,7 @@ internal fun MainScreen(
   onSelectDay: (LocalDate) -> Unit,
   onShiftDay: (Long) -> Unit,
   onShowToday: () -> Unit,
+  onShowAllDays: () -> Unit = {},
   editorState: NoteEditorState = NoteEditorState(),
   onEditorAction: (NoteEditorAction) -> Unit = {},
   onOpenSettings: () -> Unit = {},
@@ -220,6 +223,7 @@ internal fun MainScreen(
   val rootReorder = reorderState?.takeIf { it.parentId == null }
   val selecting = selectionState != null
   val searching = searchQuery != null
+  val daySelected = (uiState as? MainScreenUiState.Content)?.day != null
   val notes = (uiState as? MainScreenUiState.Content)?.notes
   val noteIds = remember(notes, selecting) { if (selecting) notes.orEmpty().noteIds() else emptySet() }
   val keyboard = LocalSoftwareKeyboardController.current
@@ -301,8 +305,9 @@ internal fun MainScreen(
                   onOpenExport = onOpenExport,
                   onOpenReordering = onStartReordering,
                   onStartSelection = { onSelectionAction(NoteSelectionAction.Start) },
-                  canExport = uiState is MainScreenUiState.Content && !editorState.isWriting,
-                  canReorder = notes != null,
+                  onShowAllDays = onShowAllDays,
+                  dayActionsEnabled = daySelected && !editorState.isWriting,
+                  canReorder = notes != null && daySelected,
                   canSelect = !notes.isNullOrEmpty() && !editorState.isWriting,
                 )
               }
@@ -411,7 +416,8 @@ private fun NotesMenu(
   onOpenExport: () -> Unit,
   onOpenReordering: () -> Unit,
   onStartSelection: () -> Unit,
-  canExport: Boolean,
+  onShowAllDays: () -> Unit,
+  dayActionsEnabled: Boolean,
   canReorder: Boolean,
   canSelect: Boolean,
 ) {
@@ -422,8 +428,16 @@ private fun NotesMenu(
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
       DropdownMenuItem(
+        text = { Text(stringResource(R.string.notes_all_days)) },
+        enabled = dayActionsEnabled,
+        onClick = {
+          expanded = false
+          onShowAllDays()
+        },
+      )
+      DropdownMenuItem(
         text = { Text(stringResource(R.string.export_day)) },
-        enabled = canExport,
+        enabled = dayActionsEnabled,
         onClick = {
           expanded = false
           onOpenExport()
@@ -482,6 +496,7 @@ private fun NotesList(
 ) {
   val notes = uiState.notes
   val entries = notes.orEmpty()
+  val dayFormatter = rememberDayFormatter()
   var revealedNoteIds by remember(privateMode) { mutableStateOf(emptySet<Long>()) }
   if (privateMode) {
     LifecycleResumeEffect(Unit) {
@@ -502,7 +517,7 @@ private fun NotesList(
     else -> emptyList()
   }
   val draft = editorState.draft?.takeIf {
-    selectionState == null && it.groupId == uiState.group.id && it.day.isEqual(uiState.day)
+    selectionState == null && it.groupId == uiState.group.id && (uiState.day == null || it.day == uiState.day)
   }
   val rootIndex = draft?.rootId?.let { rootId ->
     notes?.indexOfFirst { entry ->
@@ -583,7 +598,8 @@ private fun NotesList(
         Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
           Text(
             text = if (uiState.searchQuery.isNullOrBlank()) {
-              stringResource(R.string.empty_notes, uiState.group.displayName())
+              val message = if (uiState.day == null) R.string.empty_group else R.string.empty_notes
+              stringResource(message, uiState.group.displayName())
             } else {
               stringResource(R.string.no_matching_notes)
             },
@@ -608,7 +624,15 @@ private fun NotesList(
         }
       }
     } else {
-      items(entries, key = { it.note.id }) { entry ->
+      itemsIndexed(entries, key = { _, entry -> entry.note.id }) { index, entry ->
+        val day = entry.note.day
+        if (uiState.day == null && day != null && entries.getOrNull(index - 1)?.note?.day != day) {
+          Text(
+            day.format(dayFormatter),
+            modifier = Modifier.padding(bottom = 8.dp),
+            style = MaterialTheme.typography.titleSmall,
+          )
+        }
         val id = entry.note.id
         NoteCard(
           entry = entry,

@@ -53,6 +53,10 @@ internal interface NotesDao {
   @Query("SELECT * FROM notes WHERE groupId = :groupId AND day = :day ORDER BY sortOrder DESC")
   fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>
 
+  @Transaction
+  @Query("SELECT * FROM notes WHERE groupId = :groupId ORDER BY day DESC, sortOrder DESC")
+  fun observeAllNotes(groupId: Long): Flow<List<NoteWithChildren>>
+
   @Query("SELECT DISTINCT day FROM notes WHERE groupId = :groupId AND day IS NOT NULL")
   fun observeNoteDays(groupId: Long): Flow<List<LocalDate>>
 
@@ -62,11 +66,11 @@ internal interface NotesDao {
     SELECT matched.* FROM notes_fts
     JOIN notes AS matched ON matched.id = notes_fts.rowid
     JOIN notes AS root ON root.id = COALESCE(matched.parentId, matched.id)
-    WHERE notes_fts MATCH :match AND root.groupId = :groupId AND root.day = :day
-    ORDER BY root.sortOrder DESC, matched.sortOrder DESC
+    WHERE notes_fts MATCH :match AND root.groupId = :groupId AND (:day IS NULL OR root.day = :day)
+    ORDER BY root.day DESC, root.sortOrder DESC, matched.sortOrder DESC
     """
   )
-  fun observeNoteMatches(groupId: Long, day: LocalDate, match: String): Flow<List<NoteSearchMatch>>
+  fun observeNoteMatches(groupId: Long, day: LocalDate?, match: String): Flow<List<NoteSearchMatch>>
 
   @Query("SELECT * FROM notes WHERE id = :id")
   suspend fun findNote(id: Long): Note?

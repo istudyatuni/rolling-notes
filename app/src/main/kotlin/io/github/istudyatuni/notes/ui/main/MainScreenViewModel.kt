@@ -57,7 +57,10 @@ class MainScreenViewModel(
   private val mutableSearchQuery = MutableStateFlow<String?>(null)
   internal val searchQuery: StateFlow<String?> = mutableSearchQuery.asStateFlow()
   private var exportJob: Job? = null
-  private val dates = MutableStateFlow(DaySelection(today = currentDate(), archiveDay = editorState.value.draft?.day))
+  private val dates = MutableStateFlow(currentDate().let { today ->
+    val allDays = savedStateHandle.get<Boolean>(ALL_DAYS_KEY) == true
+    DaySelection(today, if (allDays) null else editorState.value.draft?.day ?: today)
+  })
   private var pendingAction: (() -> Unit)? = null
   private val settingsRequests = Channel<Unit>(Channel.CONFLATED)
   internal val openSettingsEvents = settingsRequests.receiveAsFlow()
@@ -138,7 +141,8 @@ class MainScreenViewModel(
         closeExport()
         val today = currentDate()
         notesRepository.selectGroup(groupId)
-        dates.value = DaySelection(today, archiveDay = today)
+        savedStateHandle.remove<Boolean>(ALL_DAYS_KEY)
+        dates.value = DaySelection(today)
         putDraft(NoteDraft(groupId = groupId, day = today, created = currentTimestamp()))
       }
     }
@@ -164,6 +168,7 @@ class MainScreenViewModel(
 
   internal fun openExport() {
     val content = uiState.value as? MainScreenUiState.Content ?: return
+    val day = content.day ?: return
     if (exportState.value != null || reorderBlocksOtherModes) return
     requestEditorExit {
       finishSubnoteReordering()
@@ -171,8 +176,8 @@ class MainScreenViewModel(
       exportJob = viewModelScope.launch {
         mutableExportState.value = try {
           // Read after the editor has saved, including any change still pending in the screen's flow.
-          val notes = notesRepository.observeNotes(content.group.id, content.day).first()
-          DayExportState.Ready(content.day, content.group, notes)
+          val notes = notesRepository.observeNotes(content.group.id, day).first()
+          DayExportState.Ready(day, content.group, notes)
         } catch (exception: CancellationException) {
           throw exception
         } catch (_: Exception) {
@@ -226,6 +231,7 @@ class MainScreenViewModel(
 
   internal fun startReordering(parentId: Long? = null) {
     if (selectionState.value != null || reorderBlocksOtherModes || searchQuery.value != null) return
+    if (parentId == null && dates.value.day == null) return
     if (parentId != null &&
       currentNotes().none { it.note.id == parentId && it.children.size > 1 }
     ) return
@@ -355,17 +361,25 @@ class MainScreenViewModel(
 
   fun selectDay(day: LocalDate) {
     val selection = dates.value
-    if (!day.isEqual(selection.day) && day <= selection.today) {
-      changeNotesContext { dates.update { it.select(day) } }
+    if (day != selection.day && day <= selection.today) {
+      changeNotesContext {
+        savedStateHandle.remove<Boolean>(ALL_DAYS_KEY)
+        dates.update { it.copy(day = day) }
+      }
     }
   }
 
-  fun shiftDay(days: Long) = selectDay(dates.value.day.plusDays(days))
+  fun shiftDay(days: Long) {
+    dates.value.day?.let { selectDay(it.plusDays(days)) }
+  }
 
-  fun showToday() {
-    val selection = dates.value
-    if (!selection.day.isEqual(selection.today)) {
-      changeNotesContext { dates.update { it.copy(archiveDay = null) } }
+  fun showToday() = selectDay(dates.value.today)
+
+  internal fun showAllDays() {
+    if (dates.value.day == null || reorderBlocksOtherModes) return
+    changeNotesContext {
+      savedStateHandle[ALL_DAYS_KEY] = true
+      dates.update { it.copy(day = null) }
     }
   }
 
@@ -373,7 +387,15 @@ class MainScreenViewModel(
     val today = currentDate()
     val draft = editorState.value.draft
     val previousDay = dates.value.day
-    dates.update { DaySelection(today, draft?.day ?: it.archiveDay?.takeIf { day -> day < today }) }
+    dates.update { selection ->
+      val day = when {
+        selection.day == null -> null
+        draft != null -> draft.day
+        selection.day == selection.today -> today
+        else -> minOf(selection.day, today)
+      }
+      DaySelection(today, day)
+    }
     if (dates.value.day != previousDay) {
       mutableSelectionState.value = null
       finishSubnoteReordering()
@@ -433,10 +455,14 @@ class MainScreenViewModel(
 
   private fun openEditor(parentId: Long? = null, note: Note? = null) {
     val content = uiState.value as? MainScreenUiState.Content ?: return
+    val rootParentId = note?.parentId ?: parentId
+    val draftDay = content.day ?: note?.day ?: if (rootParentId == null) content.today else {
+      content.notes?.firstOrNull { it.note.id == rootParentId }?.note?.day ?: return
+    }
     val draft = NoteDraft(
       groupId = content.group.id,
-      day = content.day,
-      parentId = note?.parentId ?: parentId,
+      day = draftDay,
+      parentId = rootParentId,
       noteId = note?.id,
       created = if (note == null) currentTimestamp() else null,
       originalText = note?.text.orEmpty(),
@@ -444,7 +470,6 @@ class MainScreenViewModel(
     requestEditorExit {
       finishSubnoteReordering()
       closeSearch()
-      dates.update { it.copy(archiveDay = draft.day) }
       putDraft(draft)
     }
   }
@@ -516,7 +541,7 @@ class MainScreenViewModel(
     mutableEditorState.value = NoteEditorState(savedRootNoteId = savedRootNoteId.takeIf { action == null })
     if (draft != null) {
       val today = currentDate()
-      dates.value = DaySelection(today, draft.day.takeIf { it < today })
+      dates.update { DaySelection(today, if (it.day == null) null else minOf(draft.day, today)) }
     }
     action?.invoke()
   }
@@ -527,6 +552,7 @@ class MainScreenViewModel(
   }
 }
 
+private const val ALL_DAYS_KEY = "showAllDays"
 private const val DRAFT_KEY = "noteDraft"
 
 internal data class NoteTransferState(
@@ -549,12 +575,7 @@ internal sealed interface DayExportState {
   data class Ready(val day: LocalDate, val group: Group, val notes: List<NoteWithChildren>) : DayExportState
 }
 
-private data class DaySelection(val today: LocalDate, val archiveDay: LocalDate? = null) {
-  val day: LocalDate get() = archiveDay ?: today
-
-  fun select(day: LocalDate): DaySelection =
-    if (day <= today) copy(archiveDay = day.takeIf { it < today }) else this
-}
+private data class DaySelection(val today: LocalDate, val day: LocalDate? = today)
 
 sealed interface MainScreenUiState {
   data object Loading : MainScreenUiState
@@ -564,7 +585,7 @@ sealed interface MainScreenUiState {
   data class Content(
     val groups: List<Group>,
     val group: Group,
-    val day: LocalDate,
+    val day: LocalDate?,
     val today: LocalDate,
     val notes: List<NoteWithChildren>? = null,
     val searchQuery: String? = null,
