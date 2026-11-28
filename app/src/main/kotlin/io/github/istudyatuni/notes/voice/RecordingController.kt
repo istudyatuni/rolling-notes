@@ -34,7 +34,7 @@ internal class RecordingController(private val context: Context, private val sto
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val mutableState = MutableStateFlow<RecordingState>(RecordingState.Busy)
   val state = mutableState.asStateFlow()
-  val playback = VoicePlayback(storage.files)
+  val playback = VoicePlayback(storage.files, scope)
   private var current: VoiceDraft? = null
   private var service: RecordingService? = null
 

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -43,6 +44,7 @@ import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.VoiceAttachment
+import io.github.istudyatuni.notes.data.durationLabel
 import io.github.istudyatuni.notes.voice.RecordingState
 import io.github.istudyatuni.notes.voice.writeSilentAdts
 import java.util.UUID
@@ -331,19 +333,29 @@ class MainScreenTest {
         )
       }
       val play = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_play))
+      val total = composeTestRule.onNodeWithText(durationLabel(audio.durationMs), useUnmergedTree = true)
+      total.assertIsDisplayed()
       play.performClick()
-      composeTestRule.runOnIdle { assertEquals(uuid, controller.playback.playing.value) }
+      composeTestRule.waitUntil(5_000) { (controller.playback.state.value?.positionMs ?: 0L) >= 1_000L }
+      total.assertDoesNotExist()
       composeTestRule.onNodeWithContentDescription(activity.getString(R.string.private_mode)).performClick()
       play.assertDoesNotExist()
-      composeTestRule.runOnIdle { assertEquals(null, controller.playback.playing.value) }
+      val paused = composeTestRule.runOnIdle { checkNotNull(controller.playback.state.value) }
+      assertEquals(uuid, paused.uuid)
+      assertEquals(false, paused.isPlaying)
 
       val hidden = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_text_hidden), useUnmergedTree = true)
       hidden.performTouchInput { click() }
+      composeTestRule.onNodeWithText(durationLabel(paused.positionMs), useUnmergedTree = true).assertIsDisplayed()
+      val progress = ProgressBarRangeInfo(paused.positionMs.toFloat() / audio.durationMs, 0f..1f)
+      composeTestRule.onNode(
+        SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, progress), useUnmergedTree = true,
+      ).assertIsDisplayed()
       play.performClick()
-      composeTestRule.runOnIdle { assertEquals(uuid, controller.playback.playing.value) }
+      composeTestRule.waitUntil(5_000) { (controller.playback.state.value?.positionMs ?: 0L) > paused.positionMs }
       composeTestRule.onNodeWithText(root.text).performClick()
       play.assertDoesNotExist()
-      composeTestRule.runOnIdle { assertEquals(null, controller.playback.playing.value) }
+      composeTestRule.runOnIdle { assertEquals(false, controller.playback.state.value?.isPlaying) }
     } finally {
       composeTestRule.runOnUiThread { controller.playback.stop() }
       listOf("adts", "part", "m4a").forEach { files.file(uuid, it).delete() }

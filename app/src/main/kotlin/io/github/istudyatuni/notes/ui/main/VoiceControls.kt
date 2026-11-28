@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import io.github.istudyatuni.notes.voice.RecordingState
 import java.io.Serializable
 import java.time.LocalDate
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 
 private data class Destination(val group: Long, val day: LocalDate, val parent: Long?) : Serializable
 
@@ -134,25 +136,32 @@ internal fun NoteBody(note: Note, audio: VoiceAttachment?, hidden: Boolean, styl
   val context = LocalContext.current
   val controller = (context.applicationContext as NotesApplication).recording
   val player = controller.playback
-  val playing by player.playing.collectAsStateWithLifecycle()
+  val playback by remember(player, audio.uuid) {
+    player.state.map { it?.takeIf { session -> session.uuid == audio.uuid } }
+  }.collectAsStateWithLifecycle(initialValue = null)
   val state by controller.state.collectAsStateWithLifecycle()
   DisposableEffect(player, audio.uuid) { onDispose { player.pause(audio.uuid) } }
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text(durationLabel(audio.durationMs), style = MaterialTheme.typography.labelLarge)
+    val position = playback?.positionMs?.coerceIn(0L, audio.durationMs)
+    Text(durationLabel(position ?: audio.durationMs), style = MaterialTheme.typography.labelLarge)
+    val progress = position?.let { it.toFloat() / audio.durationMs.coerceAtLeast(1L) }
     val tint = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.weight(1f).height(24.dp)) {
+    val muted = tint.copy(alpha = 0.3f)
+    val progressModifier = progress?.let { Modifier.progressSemantics(it) } ?: Modifier
+    Canvas(Modifier.weight(1f).height(24.dp).then(progressModifier)) {
       val spacing = 5.dp.toPx()
       val pattern = listOf(0.2f, 0.5f, 0.8f, 0.4f, 0.65f, 0.3f, 0.9f)
       repeat((size.width / spacing).toInt()) { index ->
         val x = (index + 0.5f) * spacing
         val half = size.height * pattern[index % pattern.size] / 2
-        drawLine(tint, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx(), StrokeCap.Round)
+        val barColor = if (progress == null || x <= size.width * progress) tint else muted
+        drawLine(barColor, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx(), StrokeCap.Round)
       }
     }
     IconButton(enabled = state == RecordingState.Idle, onClick = {
       player.toggle(audio.uuid) { Toast.makeText(context, R.string.voice_play_error, Toast.LENGTH_SHORT).show() }
     }) {
-      if (playing == audio.uuid) Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
+      if (playback?.isPlaying == true) Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
       else Icon(Icons.Filled.PlayArrow, stringResource(R.string.voice_play))
     }
   }
