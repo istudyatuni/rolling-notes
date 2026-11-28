@@ -131,7 +131,7 @@ internal fun NoteCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         if (selection != null) {
-          NoteSelectionContent(note, selection, textHidden, toggleNoteText)
+          NoteSelectionContent(note, selection, textHidden, toggleNoteText, hasVisibleChildren = visibleChildren.isNotEmpty())
         } else {
           if (editing) {
             editor()
@@ -261,6 +261,7 @@ private fun NoteSelectionContent(
   selection: NoteSelectionState,
   textHidden: Boolean,
   onToggleVisibility: (() -> Unit)?,
+  hasVisibleChildren: Boolean = false,
 ) {
   val subnote = note.parentId != null
   Row(
@@ -271,14 +272,16 @@ private fun NoteSelectionContent(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.Top,
   ) {
-    Checkbox(checked = note.id in selection.ids, onCheckedChange = null, enabled = !selection.isDeleting)
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      NoteTextVisibility(textHidden) {
-        Text(
-          note.text,
-          style = if (subnote) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-          color = if (subnote) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
-        )
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (hasVisibleChildren) 12.dp else 6.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Checkbox(checked = note.id in selection.ids, onCheckedChange = null, enabled = !selection.isDeleting)
+        NoteTextVisibility(textHidden) {
+          Text(
+            note.text,
+            style = if (subnote) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+            color = if (subnote) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
+          )
+        }
       }
       NoteTime(note, interactive = false)
     }
