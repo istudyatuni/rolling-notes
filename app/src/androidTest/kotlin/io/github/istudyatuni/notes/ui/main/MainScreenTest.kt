@@ -88,7 +88,14 @@ class MainScreenTest {
       updatedAt = OffsetDateTime.parse("2026-11-26T04:56:00-08:00"),
       updatedZoneId = ZoneId.of("America/Los_Angeles"),
     )
-    val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)
+    val child = root.copy(
+      id = 2,
+      text = "Child note",
+      createdAt = root.createdAt.plusMinutes(1),
+      groupId = null,
+      day = null,
+      parentId = root.id,
+    )
     val count = activity.resources.getQuantityString(R.plurals.note_count, 1, 1)
     val childCount = activity.resources.getQuantityString(R.plurals.child_note_count, 1, 1)
     val countWithChildren = activity.getString(R.string.note_count_with_children, count, 1)
@@ -101,8 +108,13 @@ class MainScreenTest {
     composeTestRule.onNodeWithContentDescription(spokenCount).assertIsDisplayed()
     composeTestRule.onNodeWithText(root.text).assertIsDisplayed()
     composeTestRule.onNodeWithText(child.text).assertIsDisplayed()
-    composeTestRule.onNodeWithText("01:23 (04:56)", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("01:23 (04:56)").assertDoesNotExist()
+    composeTestRule.onNodeWithText("01:23", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("01:23").assertDoesNotExist()
+    composeTestRule.onNodeWithText("04:56", substring = true, useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(
+      activity.getString(R.string.note_updated_at, "04:56"),
+      useUnmergedTree = true,
+    ).assertIsDisplayed()
     composeTestRule.onNodeWithContentDescription("America/Los_Angeles", substring = true).performClick()
     composeTestRule.onNodeWithText(activity.getString(R.string.note_time_details)).assertIsDisplayed()
     composeTestRule.onNodeWithText("Europe/Moscow", substring = true).assertIsDisplayed()

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -299,11 +300,9 @@ private fun NoteActions(
 @Composable
 private fun NoteTime(note: Note, interactive: Boolean = true) {
   val createdTime = note.createdAt.format(clockFormat)
-  val timeLabel = note.updatedAt?.let {
-    stringResource(R.string.note_time_with_edit, createdTime, it.format(clockFormat))
-  } ?: createdTime
+  val updatedTime = note.updatedAt?.format(clockFormat)
   if (!interactive) {
-    NoteTimeLabel(timeLabel)
+    NoteTimeLabel(createdTime, updatedTime)
     return
   }
 
@@ -330,7 +329,7 @@ private fun NoteTime(note: Note, interactive: Boolean = true) {
       .clearAndSetSemantics { contentDescription = spoken },
     contentAlignment = Alignment.CenterStart,
   ) {
-    NoteTimeLabel(timeLabel)
+    NoteTimeLabel(createdTime, updatedTime)
   }
   if (showDetails) {
     AlertDialog(
@@ -345,12 +344,22 @@ private fun NoteTime(note: Note, interactive: Boolean = true) {
 }
 
 @Composable
-private fun NoteTimeLabel(timeLabel: String) {
-  Text(
-    timeLabel,
-    style = MaterialTheme.typography.labelMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-  )
+private fun NoteTimeLabel(createdTime: String, updatedTime: String?) {
+  val color = MaterialTheme.colorScheme.onSurfaceVariant
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(createdTime, style = MaterialTheme.typography.labelMedium, color = color)
+    if (updatedTime != null) {
+      Icon(
+        Icons.Filled.Edit,
+        contentDescription = stringResource(R.string.note_updated_at, updatedTime),
+        modifier = Modifier.size(12.dp),
+        tint = color,
+      )
+    }
+  }
 }
 
 @Composable
