@@ -109,7 +109,7 @@ internal fun NoteCard(
           } else {
             NotePreviewText(note.text, hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
           }
-          NoteActions(note, editing, privateMode, onEditorAction) { actionColors ->
+          NoteActions(note, editing, onEditorAction) { actionColors ->
             if (entry.children.isNotEmpty() && !showMatchingChildren) {
               IconButton(
                 onClick = { childrenExpanded = !childrenExpanded },
@@ -152,7 +152,7 @@ internal fun NoteCard(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
-              NoteActions(child, editingChild, privateMode, onEditorAction)
+              NoteActions(child, editingChild, onEditorAction)
             }
           }
         }
@@ -266,7 +266,6 @@ private fun ChildSurface(
 private fun NoteActions(
   note: Note,
   editing: Boolean,
-  privateMode: Boolean,
   onEditorAction: (NoteEditorAction) -> Unit,
   leadingAction: @Composable (IconButtonColors) -> Unit = {},
 ) {
@@ -278,7 +277,7 @@ private fun NoteActions(
       val context = LocalContext.current
       val clipLabel = stringResource(R.string.note_text)
       IconButton(
-        onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error, sensitive = privateMode) },
+        onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error) },
         colors = actionColors,
       ) {
         val label = if (note.parentId == null) R.string.copy_note_text else R.string.copy_subnote_text

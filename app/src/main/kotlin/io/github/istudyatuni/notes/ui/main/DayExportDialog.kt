@@ -94,7 +94,7 @@ internal fun DayExportDialog(
       if (markdown != null) {
         TextButton(
           enabled = markdown.isNotEmpty(),
-          onClick = { copyTextToClipboard(context, title, markdown, R.string.markdown_copy_error, sensitive = privateMode) },
+          onClick = { copyTextToClipboard(context, title, markdown, R.string.markdown_copy_error) },
         ) {
           Text(stringResource(R.string.copy_markdown))
         }
