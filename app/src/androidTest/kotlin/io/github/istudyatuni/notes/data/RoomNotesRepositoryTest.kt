@@ -240,6 +240,25 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun transfersRootToTopOfSameDayWithAllChildren() = runBlocking {
+    val destination = repository.addGroup("Work", "star")
+    repository.addNote(destination, day, "Already here", created)
+    val existing = notes(groupId = destination).single()
+    val root = repository.addNote(group.id, day, "Parent", created)
+    repository.addChildNote(root, "First child", created)
+    repository.addChildNote(root, "Second child", created)
+    val original = notes().single()
+
+    repository.transferRootNote(root, group.id, destination)
+
+    val moved = original.copy(note = original.note.copy(groupId = destination, sortOrder = 2L))
+    assertTrue(notes().isEmpty())
+    assertEquals(listOf(moved, existing), notes(groupId = destination))
+    assertTrue(repository.searchNotes(group.id, day, "child").first().isEmpty())
+    assertEquals(listOf(moved), repository.searchNotes(destination, day, "child").first())
+  }
+
+  @Test
   fun movesRootNotesAcrossGapsAndPersistsOnlyTheirPositions() = runBlocking {
     val workId = repository.addGroup("Work", "star")
     val anotherDay = day.minusDays(1)

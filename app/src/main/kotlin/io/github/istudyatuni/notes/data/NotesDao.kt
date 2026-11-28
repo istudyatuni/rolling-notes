@@ -114,6 +114,17 @@ internal interface NotesDao {
   @Query("UPDATE notes SET sortOrder = :sortOrder WHERE id = :id")
   suspend fun updateNoteOrder(id: Long, sortOrder: Long)
 
+  @Query(
+    """
+    UPDATE notes SET groupId = :targetGroupId, sortOrder = (
+      SELECT COALESCE(MAX(target.sortOrder), 0) + 1 FROM notes AS target
+      WHERE target.groupId = :targetGroupId AND target.day = notes.day
+    )
+    WHERE id = :id AND parentId IS NULL AND groupId = :sourceGroupId
+    """,
+  )
+  suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long): Int
+
   @Query("DELETE FROM notes WHERE id IN (:ids)")
   suspend fun deleteNotes(ids: List<Long>)
 }

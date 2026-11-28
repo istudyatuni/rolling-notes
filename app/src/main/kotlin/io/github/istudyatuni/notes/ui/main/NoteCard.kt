@@ -95,6 +95,7 @@ internal fun NoteCard(
   revealedNoteIds: Set<Long>,
   onToggleVisibility: ((Long) -> Unit)?,
   onReorderChildren: (() -> Unit)?,
+  onTransfer: (() -> Unit)?,
   childReorder: ReorderableListState?,
   childReorderStatus: NoteReorderStatus?,
   onFinishReordering: () -> Unit,
@@ -163,8 +164,8 @@ internal fun NoteCard(
                   )
                 }
               }
-              if (onReorderChildren != null) {
-                NoteMenu(actionColors, canReorder = entry.children.size > 1, onReorderChildren = onReorderChildren)
+              if (onReorderChildren != null || onTransfer != null) {
+                NoteMenu(actionColors, entry.children.size > 1, onReorderChildren, onTransfer)
               }
             }
           }
@@ -357,19 +358,34 @@ private fun ChildSurface(
 }
 
 @Composable
-private fun NoteMenu(colors: IconButtonColors, canReorder: Boolean, onReorderChildren: () -> Unit) {
+private fun NoteMenu(
+  colors: IconButtonColors,
+  canReorder: Boolean,
+  onReorderChildren: (() -> Unit)?,
+  onTransfer: (() -> Unit)?,
+) {
   var expanded by remember { mutableStateOf(false) }
   Box {
     IconButton(onClick = { expanded = true }, colors = colors) {
       Icon(Icons.Filled.MoreVert, stringResource(R.string.note_options))
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      if (onReorderChildren != null) {
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.reorder_notes)) },
+          enabled = canReorder,
+          onClick = {
+            expanded = false
+            onReorderChildren()
+          },
+        )
+      }
       DropdownMenuItem(
-        text = { Text(stringResource(R.string.reorder_notes)) },
-        enabled = canReorder,
+        text = { Text(stringResource(R.string.move_to_group)) },
+        enabled = onTransfer != null,
         onClick = {
           expanded = false
-          onReorderChildren()
+          onTransfer?.invoke()
         },
       )
     }

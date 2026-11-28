@@ -522,6 +522,7 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   }
 
   override suspend fun moveRootNote(id: Long, offset: Int) = error("Move not configured")
+  override suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long) = error("Transfer not configured")
   override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) = error("Move not configured")
 
   override suspend fun deleteNote(id: Long) {

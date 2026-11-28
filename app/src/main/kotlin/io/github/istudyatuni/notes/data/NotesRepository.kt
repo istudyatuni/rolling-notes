@@ -32,6 +32,7 @@ interface NotesRepository {
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
   suspend fun moveRootNote(id: Long, offset: Int)
+  suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long)
   suspend fun moveChildNote(parentId: Long, id: Long, offset: Int)
   suspend fun deleteNote(id: Long)
   suspend fun deleteNotes(ids: Set<Long>)
@@ -269,6 +270,11 @@ internal class RoomNotesRepository(
       // Root positions start at 1, leaving 0 free while the intervening notes move.
       shiftNotePositions(NotePosition(id, note.sortOrder), neighbors, temporaryOrder = 0)
     }
+  }
+
+  override suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long) {
+    require(sourceGroupId != targetGroupId)
+    check(dao.transferRootNote(id, sourceGroupId, targetGroupId) == 1) { "Note $id is no longer in its source group" }
   }
 
   override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) {

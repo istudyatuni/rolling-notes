@@ -108,6 +108,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   val editorState by viewModel.editorState.collectAsStateWithLifecycle()
   val reorderState by viewModel.reorderState.collectAsStateWithLifecycle()
   val selectionState by viewModel.selectionState.collectAsStateWithLifecycle()
+  val transferState by viewModel.transferState.collectAsStateWithLifecycle()
   val exportState by viewModel.exportState.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val privateMode by viewModel.privateMode.collectAsStateWithLifecycle()
@@ -125,6 +126,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     reorderState = reorderState,
     onStartReordering = { viewModel.startReordering() },
     onStartSubnoteReordering = viewModel::startReordering,
+    onRequestTransfer = viewModel::requestTransfer,
     onFinishReordering = viewModel::finishReordering,
     onMoveNote = viewModel::moveNote,
     selectionState = selectionState,
@@ -137,6 +139,10 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     onPrivateModeChange = viewModel::setPrivateMode,
     observeNoteDays = viewModel::observeNoteDays,
   )
+  transferState?.let { state ->
+    val groups = (uiState as? MainScreenUiState.Content)?.groups.orEmpty()
+    NoteTransferDialog(state, groups.filter { it.id != state.sourceGroupId }, viewModel::confirmTransfer, viewModel::dismissTransfer)
+  }
   exportState?.let { state ->
     val options by viewModel.markdownExportOptions.collectAsStateWithLifecycle()
     DayExportDialog(state, options, privateMode, viewModel::updateMarkdownExportOptions, viewModel::closeExport)
@@ -159,6 +165,7 @@ internal fun MainScreen(
   reorderState: NoteReorderState? = null,
   onStartReordering: () -> Unit = {},
   onStartSubnoteReordering: (Long) -> Unit = {},
+  onRequestTransfer: (Long) -> Unit = {},
   onFinishReordering: () -> Unit = {},
   onMoveNote: (Long, Int) -> Unit = { _, _ -> },
   selectionState: NoteSelectionState? = null,
@@ -313,6 +320,9 @@ internal fun MainScreen(
           modifier = content,
           reorderState = reorderState,
           onStartSubnoteReordering = onStartSubnoteReordering.takeUnless { searching || editorState.isWriting },
+          onRequestTransfer = onRequestTransfer.takeIf {
+            uiState.groups.size > 1 && !editorState.isWriting && reorderState?.status != NoteReorderStatus.Moving
+          },
           onFinishReordering = onFinishReordering,
           onMoveNote = onMoveNote,
           selectionState = selectionState,
@@ -419,6 +429,7 @@ private fun NotesList(
   modifier: Modifier,
   reorderState: NoteReorderState?,
   onStartSubnoteReordering: ((Long) -> Unit)?,
+  onRequestTransfer: ((Long) -> Unit)?,
   onFinishReordering: () -> Unit,
   onMoveNote: (Long, Int) -> Unit,
   selectionState: NoteSelectionState?,
@@ -567,6 +578,7 @@ private fun NotesList(
           revealedNoteIds = revealedNoteIds,
           onToggleVisibility = toggleNoteVisibility,
           onReorderChildren = onStartSubnoteReordering?.let { start -> { start(id) } },
+          onTransfer = onRequestTransfer?.let { request -> { request(id) } },
           childReorder = reorder.takeIf { id == reorderParentId },
           childReorderStatus = reorderState?.takeIf { it.parentId == id }?.status,
           onFinishReordering = onFinishReordering,

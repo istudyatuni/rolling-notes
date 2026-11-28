@@ -46,6 +46,8 @@ class MainScreenViewModel(
     get() = reorderState.value?.let { it.parentId == null || it.status == NoteReorderStatus.Moving } == true
   private val mutableSelectionState = MutableStateFlow<NoteSelectionState?>(null)
   internal val selectionState: StateFlow<NoteSelectionState?> = mutableSelectionState.asStateFlow()
+  private val mutableTransferState = MutableStateFlow<NoteTransferState?>(null)
+  internal val transferState = mutableTransferState.asStateFlow()
   private val mutableExportState = MutableStateFlow<DayExportState?>(null)
   internal val exportState: StateFlow<DayExportState?> = mutableExportState.asStateFlow()
   internal val markdownExportOptions = notesRepository.markdownExportOptions
@@ -122,8 +124,11 @@ class MainScreenViewModel(
     viewModelScope.launch {
       val content = uiState.first { it !is MainScreenUiState.Loading } as? MainScreenUiState.Content ?: return@launch
       if (content.groups.none { it.id == groupId }) return@launch
-      if (selectionState.value?.isDeleting == true || reorderState.value?.status == NoteReorderStatus.Moving) return@launch
+      if (selectionState.value?.isDeleting == true || reorderState.value?.status == NoteReorderStatus.Moving ||
+        transferState.value?.isMoving == true
+      ) return@launch
       requestEditorExit {
+        dismissTransfer()
         mutableSelectionState.value = null
         mutableReorderState.value = null
         closeSearch()
@@ -182,6 +187,39 @@ class MainScreenViewModel(
 
   internal fun updateMarkdownExportOptions(update: (MarkdownExportOptions) -> MarkdownExportOptions) =
     notesRepository.updateMarkdownExportOptions(update)
+
+  internal fun requestTransfer(id: Long) {
+    val content = uiState.value as? MainScreenUiState.Content ?: return
+    if (transferState.value != null || selectionState.value != null || reorderBlocksOtherModes ||
+      content.groups.size < 2 || currentNotes().none { it.note.id == id }
+    ) return
+    requestEditorExit {
+      finishSubnoteReordering()
+      mutableTransferState.value = NoteTransferState(id, content.group.id)
+    }
+  }
+
+  internal fun dismissTransfer() {
+    mutableTransferState.update { it?.takeIf { state -> state.isMoving } }
+  }
+
+  internal fun confirmTransfer(targetGroupId: Long) {
+    val state = transferState.value ?: return
+    if (state.isMoving || state.sourceGroupId == targetGroupId) return
+    val moving = state.copy(isMoving = true, failed = false)
+    mutableTransferState.value = moving
+    viewModelScope.launch {
+      val result = try {
+        notesRepository.transferRootNote(state.noteId, state.sourceGroupId, targetGroupId)
+        null
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (_: Exception) {
+        state.copy(failed = true)
+      }
+      mutableTransferState.compareAndSet(moving, result)
+    }
+  }
 
   internal fun startReordering(parentId: Long? = null) {
     if (selectionState.value != null || reorderBlocksOtherModes || searchQuery.value != null) return
@@ -470,6 +508,13 @@ class MainScreenViewModel(
 }
 
 private const val DRAFT_KEY = "noteDraft"
+
+internal data class NoteTransferState(
+  val noteId: Long,
+  val sourceGroupId: Long,
+  val isMoving: Boolean = false,
+  val failed: Boolean = false,
+)
 
 internal data class NoteReorderState(
   val parentId: Long? = null,

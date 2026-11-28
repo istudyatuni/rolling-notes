@@ -70,6 +70,8 @@
     <string name="text_copied">Copied</string>
     <string name="markdown_copy_error">Couldn’t copy the Markdown.</string>
     <string name="reorder_notes">Change order</string>
+    <string name="move_to_group">Move to another group</string>
+    <string name="confirm_note_transfer">Move</string>
     <string name="note_options">Note options</string>
     <string name="reorder_note">Move note</string>
     <string name="reorder_subnote">Move subnote</string>
