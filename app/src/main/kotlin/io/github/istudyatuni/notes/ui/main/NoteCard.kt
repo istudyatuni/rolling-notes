@@ -157,6 +157,7 @@ internal fun NoteCard(
                   Icon(
                     if (showChildren) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     stringResource(if (showChildren) R.string.collapse_subnotes else R.string.expand_subnotes),
+                    modifier = Modifier.size(36.dp),
                   )
                 }
               }
