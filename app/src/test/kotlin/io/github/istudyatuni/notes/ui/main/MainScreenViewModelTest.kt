@@ -445,6 +445,8 @@ class MainScreenViewModelTest {
       assertNull(viewModel.selectionState.value)
       viewModel.onEditorAction(NoteEditorAction.Discard)
       assertEquals(NoteSelectionState(), viewModel.selectionState.value)
+      viewModel.onSelectionAction(NoteSelectionAction.Export)
+      assertNull(viewModel.exportState.value)
 
       viewModel.onSelectionAction(NoteSelectionAction.Toggle(child.id))
       assertEquals(setOf(child.id), viewModel.selectionState.value?.ids)
@@ -452,6 +454,13 @@ class MainScreenViewModelTest {
       assertEquals(setOf(other.id, root.id, child.id), viewModel.selectionState.value?.ids)
       viewModel.onSelectionAction(NoteSelectionAction.Toggle(root.id))
       val selected = setOf(other.id, child.id)
+      viewModel.onSelectionAction(NoteSelectionAction.Export)
+      val preview = viewModel.exportState.value as DayExportState.Ready
+      assertEquals(selected, preview.selectedIds)
+      assertEquals(personal, preview.group)
+      assertEquals(today, preview.day)
+      viewModel.closeExport()
+      assertEquals(NoteSelectionState(selected), viewModel.selectionState.value)
       viewModel.onSelectionAction(NoteSelectionAction.RequestDelete)
       assertEquals(NoteSelectionState(selected, NoteSelectionStatus.ConfirmingDelete), viewModel.selectionState.value)
       viewModel.onSelectionAction(NoteSelectionAction.DismissDelete)

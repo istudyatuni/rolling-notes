@@ -89,7 +89,7 @@
     <string name="select_notes">Select</string>
     <string name="cancel_note_selection">Cancel selection</string>
     <string name="select_all_notes">Select all</string>
-    <string name="delete_selected_notes">Delete selected</string>
+    <string name="export_selected_notes">Export</string>
     <string name="delete_selected_notes_title">Delete selected cards?</string>
     <string name="delete_selected_notes_with_children">Subnotes of the selected notes will also be deleted.</string>
     <string name="settings">Settings</string>

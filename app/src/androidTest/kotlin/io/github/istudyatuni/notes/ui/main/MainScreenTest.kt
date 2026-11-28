@@ -337,8 +337,8 @@ class MainScreenTest {
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_note)).assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_subnote)).assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.select_all_notes)).assertIsDisplayed()
-    val delete = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.delete_selected_notes))
-    delete.assertIsNotEnabled()
+    val menu = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.more_options))
+    menu.assertIsNotEnabled()
 
     val rootCard = composeTestRule.onNodeWithText(root.text)
     val rootBounds = rootCard.fetchSemanticsNode().boundsInRoot
@@ -365,7 +365,11 @@ class MainScreenTest {
     }
     childCard.assertIsOn()
     rootCard.assertIsOff()
-    delete.performClick()
+    menu.performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.export_selected_notes)).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSelectionAction.Export, actions.last()) }
+    menu.performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.delete_note)).performClick()
     composeTestRule.runOnIdle { assertEquals(NoteSelectionAction.RequestDelete, actions.last()) }
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.cancel_note_selection)).performClick()
     composeTestRule.runOnIdle { assertEquals(NoteSelectionAction.Cancel, actions.last()) }

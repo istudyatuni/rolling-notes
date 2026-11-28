@@ -91,7 +91,7 @@
     <string name="select_notes">Выбрать</string>
     <string name="cancel_note_selection">Отменить выбор</string>
     <string name="select_all_notes">Выбрать все</string>
-    <string name="delete_selected_notes">Удалить выбранные</string>
+    <string name="export_selected_notes">Экспортировать</string>
     <string name="delete_selected_notes_title">Удалить выбранные карточки?</string>
     <string name="delete_selected_notes_with_children">Подкарточки выбранных заметок тоже будут удалены.</string>
     <string name="settings">Настройки</string>

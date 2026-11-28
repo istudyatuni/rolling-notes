@@ -318,6 +318,13 @@ class MainScreenViewModel(
         }
       }
       NoteSelectionAction.SelectAll -> mutableSelectionState.value = NoteSelectionState(notes.noteIds())
+      NoteSelectionAction.Export -> {
+        val content = uiState.value as? MainScreenUiState.Content ?: return
+        val ids = state.ids intersect notes.noteIds()
+        if (ids.isNotEmpty() && exportState.value == null) {
+          mutableExportState.value = DayExportState.Ready(content.day, content.group, notes, ids)
+        }
+      }
       NoteSelectionAction.RequestDelete -> {
         val ids = state.ids intersect notes.noteIds()
         if (ids.isNotEmpty()) {
@@ -572,7 +579,12 @@ internal enum class NoteReorderStatus { Ready, Moving, Failed }
 internal sealed interface DayExportState {
   data object Loading : DayExportState
   data object Failed : DayExportState
-  data class Ready(val day: LocalDate, val group: Group, val notes: List<NoteWithChildren>) : DayExportState
+  data class Ready(
+    val day: LocalDate?,
+    val group: Group,
+    val notes: List<NoteWithChildren>,
+    val selectedIds: Set<Long>? = null,
+  ) : DayExportState
 }
 
 private data class DaySelection(val today: LocalDate, val day: LocalDate? = today)

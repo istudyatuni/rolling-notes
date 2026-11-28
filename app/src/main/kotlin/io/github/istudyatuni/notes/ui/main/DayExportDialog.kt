@@ -42,7 +42,7 @@ internal fun DayExportDialog(
   val markdown = if (state is DayExportState.Ready) {
     val groupName = state.group.displayName()
     remember(state, groupName, options) {
-      formatDayMarkdown(state.day, groupName, state.notes, options)
+      formatDayMarkdown(state.day, groupName, state.notes, options, state.selectedIds)
     }
   } else {
     null

@@ -6,28 +6,38 @@ import io.github.istudyatuni.notes.data.NoteWithChildren
 import java.time.LocalDate
 
 internal fun formatDayMarkdown(
-  day: LocalDate,
+  day: LocalDate?,
   groupName: String,
   notes: List<NoteWithChildren>,
   options: MarkdownExportOptions = MarkdownExportOptions(),
+  selectedIds: Set<Long>? = null,
 ): String = buildString {
+  val cards = if (selectedIds == null) notes else notes.filter { entry ->
+    entry.note.id in selectedIds || entry.children.any { it.id in selectedIds }
+  }
   if (options.includeHeader) {
     appendLine("---")
-    appendLine("date: $day")
+    val days = day?.let { listOf(it) } ?: cards.mapNotNull { it.note.day }.distinct()
+    when (days.size) {
+      0 -> Unit
+      1 -> appendLine("date: ${days.single()}")
+      else -> appendLine("dates: ${days.joinToString(prefix = "[", postfix = "]")}")
+    }
     appendLine("group: ${groupName.yamlString()}")
     appendLine("---")
   }
 
-  val orderedNotes = if (options.reverseNotes) notes.asReversed() else notes
+  val orderedNotes = if (options.reverseNotes) cards.asReversed() else cards
   orderedNotes.forEachIndexed { index, entry ->
     if (index > 0 && options.includeSeparators) append("\n---\n")
     if (options.includeHeader || index > 0) appendLine()
-    appendLine(entry.note.text)
-    if (entry.children.isNotEmpty()) {
-      appendLine()
-      for (child in entry.children.sortedBy(Note::sortOrder)) {
-        child.text.lineSequence().joinTo(this, separator = "\n  ", prefix = "- ", postfix = "\n")
-      }
+    val children = if (selectedIds == null) entry.children else entry.children.filter { it.id in selectedIds }
+    if (selectedIds == null || entry.note.id in selectedIds) {
+      appendLine(entry.note.text)
+      if (children.isNotEmpty()) appendLine()
+    }
+    for (child in children.sortedBy(Note::sortOrder)) {
+      child.text.lineSequence().joinTo(this, separator = "\n  ", prefix = "- ", postfix = "\n")
     }
   }
 }

@@ -42,6 +42,24 @@ class DayMarkdownTest {
   }
 
   @Test
+  fun exportsOnlyCheckedCardsAndSubnotesAcrossDays() {
+    val child = first.copy(id = 3, text = "Child\nContinuation", groupId = null, day = null, parentId = first.id)
+    val older = first.copy(id = 4, text = "Older", day = day.minusDays(1))
+    val notes = listOf(
+      NoteWithChildren(first, listOf(child, child.copy(id = 5, text = "Sibling"))),
+      NoteWithChildren(older, listOf(child.copy(id = 6, parentId = older.id, text = "Other child"))),
+    )
+    assertEquals(
+      "---\ndates: [2026-11-26, 2026-11-25]\ngroup: \"Personal\"\n---\n\n- Child\n  Continuation\n\n---\n\nOlder\n",
+      formatDayMarkdown(null, "Personal", notes, selectedIds = setOf(child.id, older.id)),
+    )
+    assertEquals(
+      "---\ndate: 2026-11-26\ngroup: \"Personal\"\n---\n\n${first.text}\n\n- Child\n  Continuation\n",
+      formatDayMarkdown(null, "Personal", notes, selectedIds = setOf(first.id, child.id)),
+    )
+  }
+
+  @Test
   fun omitsHeaderAndNoteSeparatorsIndependently() {
     val notes = listOf(
       NoteWithChildren(first.copy(id = 3, text = "First card", sortOrder = 3), emptyList()),
