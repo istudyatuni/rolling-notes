@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,14 +57,17 @@ internal fun DayExportDialog(
           if (markdown.isNotEmpty() && privateMode) {
             Text(stringResource(R.string.note_text_hidden), style = MaterialTheme.typography.bodyMedium)
           } else if (markdown.isNotEmpty()) {
-            Text(
-              text = markdown,
+            SelectionContainer(
               modifier = Modifier.fillMaxWidth()
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
-              fontFamily = FontFamily.Monospace,
-              style = MaterialTheme.typography.bodyMedium,
-            )
+            ) {
+              Text(
+                text = markdown,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            }
           }
           ExportSwitch(
             label = stringResource(R.string.export_include_header),
