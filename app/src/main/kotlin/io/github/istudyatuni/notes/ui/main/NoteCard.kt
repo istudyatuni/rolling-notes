@@ -95,7 +95,8 @@ internal fun NoteCard(
   revealedNoteIds: Set<Long>,
   onToggleVisibility: ((Long) -> Unit)?,
   onReorderChildren: (() -> Unit)?,
-  onTransfer: (() -> Unit)?,
+  canTransferGroup: Boolean,
+  onTransfer: ((NoteTransferKind) -> Unit)?,
   childReorder: ReorderableListState?,
   childReorderStatus: NoteReorderStatus?,
   onFinishReordering: () -> Unit,
@@ -165,7 +166,7 @@ internal fun NoteCard(
                 }
               }
               if (onReorderChildren != null || onTransfer != null) {
-                RootNoteMenu(actionColors, entry.children.size > 1, onReorderChildren, onTransfer)
+                RootNoteMenu(actionColors, entry.children.size > 1, onReorderChildren, canTransferGroup, onTransfer)
               }
             }
           }
@@ -392,7 +393,8 @@ private fun RootNoteMenu(
   colors: IconButtonColors,
   canReorder: Boolean,
   onReorderChildren: (() -> Unit)?,
-  onTransfer: (() -> Unit)?,
+  canTransferGroup: Boolean,
+  onTransfer: ((NoteTransferKind) -> Unit)?,
 ) {
   NoteMenu(colors, stringResource(R.string.note_options)) { dismiss ->
     if (onReorderChildren != null) {
@@ -407,10 +409,18 @@ private fun RootNoteMenu(
     }
     DropdownMenuItem(
       text = { Text(stringResource(R.string.move_to_group)) },
+      enabled = canTransferGroup && onTransfer != null,
+      onClick = {
+        dismiss()
+        onTransfer?.invoke(NoteTransferKind.Group)
+      },
+    )
+    DropdownMenuItem(
+      text = { Text(stringResource(R.string.move_to_date)) },
       enabled = onTransfer != null,
       onClick = {
         dismiss()
-        onTransfer?.invoke()
+        onTransfer?.invoke(NoteTransferKind.Date)
       },
     )
   }

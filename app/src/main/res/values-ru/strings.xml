@@ -77,6 +77,7 @@
     <string name="markdown_copy_error">Не удалось скопировать Markdown.</string>
     <string name="reorder_notes">Изменить порядок</string>
     <string name="move_to_group">Перенести в другую группу</string>
+    <string name="move_to_date">Перенести на другую дату</string>
     <string name="confirm_note_transfer">Перенести</string>
     <string name="note_options">Действия с заметкой</string>
     <string name="subnote_options">Действия с подзаметкой</string>

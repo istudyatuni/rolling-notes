@@ -72,6 +72,10 @@ internal fun NotesCalendarDialog(
   noteDays: Set<LocalDate>,
   onDismiss: () -> Unit,
   onSelectDay: (LocalDate) -> Unit,
+  confirmLabel: String = stringResource(R.string.confirm_day),
+  canConfirmDay: (LocalDate) -> Boolean = { true },
+  busy: Boolean = false,
+  errorMessage: String? = null,
 ) {
   val locale = LocalConfiguration.current.locales[0]
   val dateFormatter = remember { DatePickerDefaults.dateFormatter() }
@@ -92,11 +96,14 @@ internal fun NotesCalendarDialog(
   DatePickerDialog(
     onDismissRequest = onDismiss,
     confirmButton = {
-      TextButton(onClick = { onSelectDay(selectedDay) }, enabled = selectedDay <= today) {
-        Text(stringResource(R.string.confirm_day))
+      TextButton(
+        onClick = { onSelectDay(selectedDay) },
+        enabled = !busy && selectedDay <= today && canConfirmDay(selectedDay),
+      ) {
+        Text(confirmLabel)
       }
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
   ) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
       DatePickerDefaults.DatePickerTitle(
@@ -109,6 +116,9 @@ internal fun NotesCalendarDialog(
         dateFormatter = dateFormatter,
         modifier = Modifier.padding(start = 24.dp, top = 12.dp, end = 24.dp, bottom = 16.dp),
       )
+      if (errorMessage != null) {
+        Text(errorMessage, modifier = Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.error)
+      }
       HorizontalDivider()
       Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {

@@ -306,13 +306,33 @@ class RoomNotesRepositoryTest {
     repository.addChildNote(root, "Second child", created)
     val original = notes().single()
 
-    repository.transferRootNote(root, group.id, destination)
+    repository.transferRootNote(root, group.id, day, destination, day)
 
     val moved = original.copy(note = original.note.copy(groupId = destination, sortOrder = 2L))
     assertTrue(notes().isEmpty())
     assertEquals(listOf(moved, existing), notes(groupId = destination))
     assertTrue(repository.searchNotes(group.id, day, "child").first().isEmpty())
     assertEquals(listOf(moved), repository.searchNotes(destination, day, "child").first())
+  }
+
+  @Test
+  fun transfersRootToTopOfAnotherDayWithAllChildren() = runBlocking {
+    val targetDay = day.minusDays(1)
+    repository.addNote(group.id, targetDay, "Existing", created)
+    val existing = notes(selectedDay = targetDay).single()
+    val root = repository.addNote(group.id, day, "Parent", created)
+    repository.addChildNote(root, "First child", created)
+    repository.addChildNote(root, "Second child", created)
+    val original = notes().single()
+
+    repository.transferRootNote(root, group.id, day, group.id, targetDay)
+
+    val moved = original.copy(note = original.note.copy(day = targetDay, sortOrder = 2L))
+    assertTrue(notes().isEmpty())
+    assertEquals(listOf(moved, existing), notes(selectedDay = targetDay))
+    assertEquals(setOf(targetDay), repository.observeNoteDays(group.id).first())
+    assertTrue(repository.searchNotes(group.id, day, "child").first().isEmpty())
+    assertEquals(listOf(moved), repository.searchNotes(group.id, targetDay, "child").first())
   }
 
   @Test

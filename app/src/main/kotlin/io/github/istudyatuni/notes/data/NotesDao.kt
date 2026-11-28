@@ -120,14 +120,20 @@ internal interface NotesDao {
 
   @Query(
     """
-    UPDATE notes SET groupId = :targetGroupId, sortOrder = (
+    UPDATE notes SET groupId = :targetGroupId, day = :targetDay, sortOrder = (
       SELECT COALESCE(MAX(target.sortOrder), 0) + 1 FROM notes AS target
-      WHERE target.groupId = :targetGroupId AND target.day = notes.day
+      WHERE target.groupId = :targetGroupId AND target.day = :targetDay
     )
-    WHERE id = :id AND parentId IS NULL AND groupId = :sourceGroupId
+    WHERE id = :id AND parentId IS NULL AND groupId = :sourceGroupId AND day = :sourceDay
     """,
   )
-  suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long): Int
+  suspend fun transferRootNote(
+    id: Long,
+    sourceGroupId: Long,
+    sourceDay: LocalDate,
+    targetGroupId: Long,
+    targetDay: LocalDate,
+  ): Int
 
   @Query("UPDATE notes SET parentId = NULL, groupId = :groupId, day = :day, sortOrder = :sortOrder WHERE id = :id")
   suspend fun promoteChildNote(id: Long, groupId: Long, day: LocalDate, sortOrder: Long)

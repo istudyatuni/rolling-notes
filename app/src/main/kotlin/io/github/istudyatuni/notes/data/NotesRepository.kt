@@ -32,7 +32,13 @@ interface NotesRepository {
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
   suspend fun moveRootNote(id: Long, offset: Int)
-  suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long)
+  suspend fun transferRootNote(
+    id: Long,
+    sourceGroupId: Long,
+    sourceDay: LocalDate,
+    targetGroupId: Long,
+    targetDay: LocalDate,
+  )
   suspend fun moveChildNote(parentId: Long, id: Long, offset: Int)
   suspend fun promoteChildNote(id: Long): NotePromotion?
   suspend fun undoPromotion(promotion: NotePromotion)
@@ -284,9 +290,17 @@ internal class RoomNotesRepository(
     }
   }
 
-  override suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long) {
-    require(sourceGroupId != targetGroupId)
-    check(dao.transferRootNote(id, sourceGroupId, targetGroupId) == 1) { "Note $id is no longer in its source group" }
+  override suspend fun transferRootNote(
+    id: Long,
+    sourceGroupId: Long,
+    sourceDay: LocalDate,
+    targetGroupId: Long,
+    targetDay: LocalDate,
+  ) {
+    if (sourceGroupId == targetGroupId && sourceDay == targetDay) return
+    check(dao.transferRootNote(id, sourceGroupId, sourceDay, targetGroupId, targetDay) == 1) {
+      "Note $id is no longer in its source group and day"
+    }
   }
 
   override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) {

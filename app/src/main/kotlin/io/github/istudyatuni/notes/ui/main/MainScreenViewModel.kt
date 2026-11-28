@@ -196,14 +196,15 @@ class MainScreenViewModel(
   internal fun updateMarkdownExportOptions(update: (MarkdownExportOptions) -> MarkdownExportOptions) =
     notesRepository.updateMarkdownExportOptions(update)
 
-  internal fun requestTransfer(id: Long) {
+  internal fun requestTransfer(id: Long, kind: NoteTransferKind) {
     val content = uiState.value as? MainScreenUiState.Content ?: return
     if (transferState.value != null || selectionState.value != null || reorderBlocksOtherModes ||
-      content.groups.size < 2 || currentNotes().none { it.note.id == id }
+      (kind == NoteTransferKind.Group && content.groups.size < 2)
     ) return
+    val sourceDay = currentNotes().firstOrNull { it.note.id == id }?.note?.day ?: return
     requestEditorExit {
       finishSubnoteReordering()
-      mutableTransferState.value = NoteTransferState(id, content.group.id)
+      mutableTransferState.value = NoteTransferState(id, content.group.id, sourceDay, kind)
     }
   }
 
@@ -211,14 +212,16 @@ class MainScreenViewModel(
     mutableTransferState.update { it?.takeIf { state -> state.isMoving } }
   }
 
-  internal fun confirmTransfer(targetGroupId: Long) {
+  internal fun confirmTransfer(targetGroupId: Long, targetDay: LocalDate) {
     val state = transferState.value ?: return
-    if (state.isMoving || state.sourceGroupId == targetGroupId) return
+    if (state.isMoving || (state.sourceGroupId == targetGroupId && state.sourceDay == targetDay)) return
+    if (state.kind == NoteTransferKind.Date && (targetDay > dates.value.today || targetGroupId != state.sourceGroupId)) return
+    if (state.kind == NoteTransferKind.Group && targetDay != state.sourceDay) return
     val moving = state.copy(isMoving = true, failed = false)
     mutableTransferState.value = moving
     viewModelScope.launch {
       val result = try {
-        notesRepository.transferRootNote(state.noteId, state.sourceGroupId, targetGroupId)
+        notesRepository.transferRootNote(state.noteId, state.sourceGroupId, state.sourceDay, targetGroupId, targetDay)
         null
       } catch (exception: CancellationException) {
         throw exception
@@ -562,9 +565,13 @@ class MainScreenViewModel(
 private const val ALL_DAYS_KEY = "showAllDays"
 private const val DRAFT_KEY = "noteDraft"
 
+internal enum class NoteTransferKind { Group, Date }
+
 internal data class NoteTransferState(
   val noteId: Long,
   val sourceGroupId: Long,
+  val sourceDay: LocalDate,
+  val kind: NoteTransferKind,
   val isMoving: Boolean = false,
   val failed: Boolean = false,
 )
