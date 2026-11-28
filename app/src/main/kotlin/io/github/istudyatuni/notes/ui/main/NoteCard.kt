@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -215,20 +218,23 @@ internal fun ReorderNoteCard(
 ) {
   NoteCardSurface(dragging) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(end = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      NoteTextVisibility(
-        hidden = textHidden,
-        modifier = Modifier.weight(1f).tapToToggleNoteText(textHidden, onToggleVisibility),
+      Box(
+        modifier = Modifier.weight(1f).fillMaxHeight()
+          .tapToToggleNoteText(textHidden, onToggleVisibility)
+          .padding(start = 16.dp, end = 8.dp),
+        contentAlignment = Alignment.CenterStart,
       ) {
-        Text(
-          text,
-          style = MaterialTheme.typography.bodyLarge,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+        NoteTextVisibility(hidden = textHidden) {
+          Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
       handle()
     }

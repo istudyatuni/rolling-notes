@@ -357,6 +357,36 @@ class MainScreenTest {
   }
 
   @Test
+  fun togglesReorderingPreviewAcrossTheCardBodyInPrivateMode() {
+    val activity = composeTestRule.activity
+    val entries = listOf(NoteWithChildren(root, emptyList()))
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        reorderState = NoteReorderState.Ready,
+        privateMode = true,
+      )
+    }
+
+    val text = composeTestRule.onNodeWithText(root.text)
+    val list = composeTestRule.onNode(hasScrollAction())
+    val handle = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.reorder_note))
+    val handleInList = handle.fetchSemanticsNode().boundsInRoot.topLeft - list.fetchSemanticsNode().boundsInRoot.topLeft
+
+    text.assertDoesNotExist()
+    list.performTouchInput { click(handleInList + Offset(-4.dp.toPx(), 6.dp.toPx())) }
+    text.assertIsDisplayed()
+    handle.performTouchInput { click(center) }
+    text.assertIsDisplayed()
+    list.performTouchInput { click(handleInList + Offset(-4.dp.toPx(), 6.dp.toPx())) }
+    text.assertDoesNotExist()
+  }
+
+  @Test
   fun dropsCardAcrossTwoNeighborsAndIgnoresCancelledDrag() {
     val activity = composeTestRule.activity
     val moveNote = activity.getString(R.string.reorder_note)
