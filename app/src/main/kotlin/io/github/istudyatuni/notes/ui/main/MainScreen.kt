@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -42,12 +45,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,7 +123,33 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   val exportState by viewModel.exportState.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val privateMode by viewModel.privateMode.collectAsStateWithLifecycle()
+  val snackbarHost = remember { SnackbarHostState() }
+  val undoablePromotion by viewModel.undoablePromotion.collectAsStateWithLifecycle()
+  LaunchedEffect(undoablePromotion) {
+    val promotion = undoablePromotion ?: return@LaunchedEffect
+    val result = snackbarHost.showSnackbar(
+      message = context.getString(R.string.subnote_promoted),
+      actionLabel = context.getString(R.string.restore_subnote),
+      withDismissAction = true,
+      duration = SnackbarDuration.Indefinite,
+    )
+    viewModel.finishPromotionSnackbar(promotion, undo = result == SnackbarResult.ActionPerformed)
+  }
   MainScreen(
+    snackbarHost = {
+      SnackbarHost(
+        hostState = snackbarHost,
+        modifier = Modifier.windowInsetsPadding(ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal)),
+      ) { data ->
+        SwipeToDismissBox(
+          state = rememberSwipeToDismissBoxState(),
+          backgroundContent = {},
+          onDismiss = { data.dismiss() },
+        ) {
+          Snackbar(snackbarData = data)
+        }
+      }
+    },
     uiState = uiState,
     onSelectGroup = viewModel::selectGroup,
     onSelectDay = viewModel::selectDay,
@@ -177,6 +214,7 @@ internal fun MainScreen(
   privateMode: Boolean = false,
   onPrivateModeChange: (Boolean) -> Unit = {},
   observeNoteDays: (Long) -> Flow<Set<LocalDate>> = { emptyFlow() },
+  snackbarHost: @Composable () -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
   val rootReorder = reorderState?.takeIf { it.parentId == null }
@@ -275,6 +313,8 @@ internal fun MainScreen(
           ),
         )
         val error = when {
+          editorState.error == NoteEditorError.Promote -> R.string.promote_subnote_error
+          editorState.error == NoteEditorError.UndoPromotion -> R.string.undo_promotion_error
           selectionState?.status == NoteSelectionStatus.DeleteFailed -> R.string.note_delete_error
           rootReorder?.status == NoteReorderStatus.Failed -> R.string.note_reorder_error
           else -> null
@@ -290,7 +330,10 @@ internal fun MainScreen(
     },
     bottomBar = {
       if (uiState is MainScreenUiState.Content) {
-        GroupBar(uiState.groups, uiState.group.id, onSelectGroup)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          snackbarHost()
+          GroupBar(uiState.groups, uiState.group.id, onSelectGroup)
+        }
       }
     },
     floatingActionButton = {

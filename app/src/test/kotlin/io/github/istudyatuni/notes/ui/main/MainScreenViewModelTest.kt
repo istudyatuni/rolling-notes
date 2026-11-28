@@ -7,6 +7,7 @@ import io.github.istudyatuni.notes.data.GroupDeletionResult
 import io.github.istudyatuni.notes.data.GroupWithNoteStatus
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NotePromotion
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
@@ -522,6 +523,8 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   }
 
   override suspend fun moveRootNote(id: Long, offset: Int) = error("Move not configured")
+  override suspend fun promoteChildNote(id: Long) = error("Promotion not configured")
+  override suspend fun undoPromotion(promotion: NotePromotion) = error("Undo not configured")
   override suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long) = error("Transfer not configured")
   override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) = error("Move not configured")
 

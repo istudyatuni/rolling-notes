@@ -73,6 +73,12 @@
     <string name="move_to_group">Move to another group</string>
     <string name="confirm_note_transfer">Move</string>
     <string name="note_options">Note options</string>
+    <string name="subnote_options">Subnote options</string>
+    <string name="promote_subnote">Make a standalone note</string>
+    <string name="subnote_promoted">Subnote converted to a standalone note</string>
+    <string name="restore_subnote">Restore</string>
+    <string name="undo_promotion_error">Couldn’t restore the subnote to its original position.</string>
+    <string name="promote_subnote_error">Couldn’t convert the subnote. Try again.</string>
     <string name="reorder_note">Move note</string>
     <string name="reorder_subnote">Move subnote</string>
     <string name="finish_reordering">Done</string>

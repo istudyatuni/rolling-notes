@@ -125,6 +125,19 @@ internal interface NotesDao {
   )
   suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long): Int
 
+  @Query("UPDATE notes SET parentId = NULL, groupId = :groupId, day = :day, sortOrder = :sortOrder WHERE id = :id")
+  suspend fun promoteChildNote(id: Long, groupId: Long, day: LocalDate, sortOrder: Long)
+
+  @Query(
+    """
+    UPDATE notes SET parentId = :parentId, sortOrder = :sortOrder, groupId = NULL, day = NULL
+    WHERE id = :id AND parentId IS NULL AND groupId = :groupId AND day = :day
+      AND EXISTS (SELECT 1 FROM notes WHERE id = :parentId AND groupId = :groupId AND day = :day)
+      AND NOT EXISTS (SELECT 1 FROM notes WHERE parentId = :id)
+    """,
+  )
+  suspend fun restoreChildNote(id: Long, parentId: Long, sortOrder: Long, groupId: Long, day: LocalDate): Int
+
   @Query("DELETE FROM notes WHERE id IN (:ids)")
   suspend fun deleteNotes(ids: List<Long>)
 }

@@ -29,11 +29,12 @@ internal data class NoteEditorState(
 
 internal enum class NoteEditorDialog { UnsavedChanges, Delete }
 
-internal enum class NoteEditorError { Save, Delete }
+internal enum class NoteEditorError { Save, Delete, Promote, UndoPromotion }
 
 internal sealed interface NoteEditorAction {
   data object Add : NoteEditorAction
   data class AddChild(val parentId: Long) : NoteEditorAction
+  data class PromoteChild(val id: Long) : NoteEditorAction
   data class Edit(val note: Note) : NoteEditorAction
   data class ChangeText(val text: String) : NoteEditorAction
   data object Save : NoteEditorAction

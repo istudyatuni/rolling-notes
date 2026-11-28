@@ -240,6 +240,45 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun promotesChildImmediatelyAboveItsParentInTheSameGroupAndDay() = runBlocking {
+    val below = repository.addNote(group.id, day, "Below", created)
+    val parent = repository.addNote(group.id, day, "Parent", created)
+    val above = repository.addNote(group.id, day, "Above", created)
+    val sibling = repository.addChildNote(parent, "Sibling", created)
+    val child = repository.addChildNote(parent, "Draft", created)
+    repository.updateNote(child, "Promoted", created)
+    val original = checkNotNull(database.notesDao().findNote(child))
+
+    repository.promoteChildNote(child)
+    repository.promoteChildNote(child)
+    database.close()
+    openRepository()
+
+    val entries = notes()
+    assertEquals(listOf(above, child, parent, below), entries.map { it.note.id })
+    assertEquals(original.copy(groupId = group.id, day = day, parentId = null, sortOrder = 3L), entries[1].note)
+    assertEquals(listOf(sibling), entries[2].children.map(Note::id))
+    assertEquals(listOf(entries[1]), repository.searchNotes(group.id, day, "Promoted").first())
+  }
+
+  @Test
+  fun undoPromotionRestoresTheChildWhenItsOldPositionHasBeenReused() = runBlocking {
+    val parent = repository.addNote(group.id, day, "Parent", created)
+    val first = repository.addChildNote(parent, "First", created)
+    val child = repository.addChildNote(parent, "Child", created)
+    val original = checkNotNull(database.notesDao().findNote(child))
+    val promotion = checkNotNull(repository.promoteChildNote(child))
+    val latest = repository.addChildNote(parent, "Latest", created)
+
+    repository.undoPromotion(promotion)
+
+    val entry = notes().single()
+    assertEquals(parent, entry.note.id)
+    assertEquals(listOf(latest, child, first), entry.children.map(Note::id))
+    assertEquals(original, entry.children[1])
+  }
+
+  @Test
   fun transfersRootToTopOfSameDayWithAllChildren() = runBlocking {
     val destination = repository.addGroup("Work", "star")
     repository.addNote(destination, day, "Already here", created)

@@ -34,9 +34,19 @@ interface NotesRepository {
   suspend fun moveRootNote(id: Long, offset: Int)
   suspend fun transferRootNote(id: Long, sourceGroupId: Long, targetGroupId: Long)
   suspend fun moveChildNote(parentId: Long, id: Long, offset: Int)
+  suspend fun promoteChildNote(id: Long): NotePromotion?
+  suspend fun undoPromotion(promotion: NotePromotion)
   suspend fun deleteNote(id: Long)
   suspend fun deleteNotes(ids: Set<Long>)
 }
+
+data class NotePromotion(
+  val noteId: Long,
+  val parentId: Long,
+  val childOrder: Long,
+  val groupId: Long,
+  val day: LocalDate,
+)
 
 data class MarkdownExportOptions(
   val includeHeader: Boolean = true,
@@ -293,6 +303,54 @@ internal class RoomNotesRepository(
       val usedOrders = positions.mapTo(mutableSetOf(), NotePosition::sortOrder)
       val temporaryOrder = (0L..positions.size.toLong()).first { it !in usedOrders }
       shiftNotePositions(positions[index], neighbors, temporaryOrder)
+    }
+  }
+
+  override suspend fun promoteChildNote(id: Long): NotePromotion? =
+    database.withTransaction {
+      val child = checkNotNull(dao.findNote(id)) { "Note $id no longer exists" }
+      val parentId = child.parentId ?: return@withTransaction null
+      val parent = checkNotNull(dao.findNote(parentId))
+      val groupId = checkNotNull(parent.groupId)
+      val day = checkNotNull(parent.day)
+      val above = dao.rootPositionsAbove(groupId, day, parent.sortOrder, count = -1)
+      val slot = if (parent.sortOrder < Long.MAX_VALUE - above.size) {
+        val first = parent.sortOrder + 1
+        shiftConsecutivePositions(above, first, 1)
+        first
+      } else {
+        // Imported positions can reach Long.MAX_VALUE. Free the parent's slot from below.
+        val below = dao.rootPositionsBelow(groupId, day, parent.sortOrder, count = -1)
+        shiftConsecutivePositions(below, parent.sortOrder - 1, -1)
+        dao.updateNoteOrder(parent.id, parent.sortOrder - 1)
+        parent.sortOrder
+      }
+      dao.promoteChildNote(id, groupId, day, slot)
+      NotePromotion(id, parentId, child.sortOrder, groupId, day)
+    }
+
+  override suspend fun undoPromotion(promotion: NotePromotion) {
+    database.withTransaction {
+      val (id, parentId, order, groupId, day) = promotion
+      val siblings = dao.childPositions(parentId)
+      if (siblings.any { it.sortOrder == order }) {
+        if (order <= Long.MAX_VALUE - siblings.size) {
+          shiftConsecutivePositions(siblings.asReversed().dropWhile { it.sortOrder < order }, order, 1)
+        } else {
+          shiftConsecutivePositions(siblings.dropWhile { it.sortOrder > order }, order, -1)
+        }
+      }
+      check(dao.restoreChildNote(id, parentId, order, groupId, day) == 1) { "Note can no longer be restored" }
+    }
+  }
+
+  private suspend fun shiftConsecutivePositions(positions: List<NotePosition>, first: Long, step: Long) {
+    var count = 0
+    while (count < positions.size && positions[count].sortOrder == first + count * step) count++
+    // Start at the free end so the unique position index holds after each update.
+    for (index in count - 1 downTo 0) {
+      val position = positions[index]
+      dao.updateNoteOrder(position.id, position.sortOrder + step)
     }
   }
 

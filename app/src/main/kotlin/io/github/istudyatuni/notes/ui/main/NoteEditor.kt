@@ -96,7 +96,7 @@ internal fun NoteEditor(
     val error = when (state.error) {
       NoteEditorError.Save -> R.string.note_save_error
       NoteEditorError.Delete -> R.string.note_delete_error
-      null -> null
+      NoteEditorError.Promote, NoteEditorError.UndoPromotion, null -> null
     }
     if (error != null) {
       Text(

@@ -75,6 +75,12 @@
     <string name="move_to_group">Перенести в другую группу</string>
     <string name="confirm_note_transfer">Перенести</string>
     <string name="note_options">Действия с заметкой</string>
+    <string name="subnote_options">Действия с подзаметкой</string>
+    <string name="promote_subnote">Сделать обычной заметкой</string>
+    <string name="subnote_promoted">Подзаметка стала обычной заметкой</string>
+    <string name="restore_subnote">Вернуть</string>
+    <string name="undo_promotion_error">Не удалось вернуть подзаметку на прежнее место.</string>
+    <string name="promote_subnote_error">Не удалось преобразовать подзаметку. Попробуйте ещё раз.</string>
     <string name="reorder_note">Переместить заметку</string>
     <string name="reorder_subnote">Переместить подзаметку</string>
     <string name="finish_reordering">Готово</string>

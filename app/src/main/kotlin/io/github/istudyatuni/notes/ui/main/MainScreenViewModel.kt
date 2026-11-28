@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NotePromotion
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
@@ -40,6 +41,8 @@ class MainScreenViewModel(
 
   private val mutableEditorState = MutableStateFlow(NoteEditorState(draft = savedStateHandle[DRAFT_KEY]))
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
+  private val mutableUndoablePromotion = MutableStateFlow<NotePromotion?>(null)
+  internal val undoablePromotion = mutableUndoablePromotion.asStateFlow()
   private val mutableReorderState = MutableStateFlow<NoteReorderState?>(null)
   internal val reorderState: StateFlow<NoteReorderState?> = mutableReorderState.asStateFlow()
   private val reorderBlocksOtherModes: Boolean
@@ -383,6 +386,14 @@ class MainScreenViewModel(
     when (action) {
       NoteEditorAction.Add -> openEditor()
       is NoteEditorAction.AddChild -> openEditor(parentId = action.parentId)
+      is NoteEditorAction.PromoteChild -> requestEditorExit {
+        finishSubnoteReordering()
+        writeNote(NoteEditorError.Promote) {
+          val promotion = notesRepository.promoteChildNote(action.id)
+          mutableUndoablePromotion.value = promotion
+          promotion?.noteId
+        }
+      }
       is NoteEditorAction.Edit -> openEditor(note = action.note)
       is NoteEditorAction.ChangeText -> state.draft?.let { draft ->
         if (state.dialog == null) {
@@ -410,7 +421,7 @@ class MainScreenViewModel(
       NoteEditorAction.ConfirmDelete -> {
         if (state.dialog == NoteEditorDialog.Delete) {
           state.draft?.noteId?.let { noteId ->
-            writeDraft(NoteEditorError.Delete) {
+            writeNote(NoteEditorError.Delete) {
               notesRepository.deleteNote(noteId)
               null
             }
@@ -438,9 +449,18 @@ class MainScreenViewModel(
     }
   }
 
+  internal fun finishPromotionSnackbar(promotion: NotePromotion, undo: Boolean) {
+    if (!mutableUndoablePromotion.compareAndSet(promotion, null) || !undo) return
+    writeNote(NoteEditorError.UndoPromotion) {
+      notesRepository.undoPromotion(promotion)
+      promotion.parentId
+    }
+  }
+
   private fun requestEditorExit(action: (() -> Unit)? = null) {
     val state = editorState.value
     if (state.isWriting || state.dialog != null) return
+    mutableUndoablePromotion.value = null
     if (state.draft?.isDirty == true) {
       pendingAction = action
       mutableEditorState.update { it.copy(dialog = NoteEditorDialog.UnsavedChanges) }
@@ -456,7 +476,7 @@ class MainScreenViewModel(
       finishEditing(pendingAction)
       return
     }
-    writeDraft(NoteEditorError.Save) {
+    writeNote(NoteEditorError.Save) {
       when {
         draft.noteId != null -> {
           notesRepository.updateNote(draft.noteId, draft.text, currentTimestamp())
@@ -471,7 +491,7 @@ class MainScreenViewModel(
     }
   }
 
-  private fun writeDraft(error: NoteEditorError, write: suspend () -> Long?) {
+  private fun writeNote(error: NoteEditorError, write: suspend () -> Long?) {
     mutableEditorState.update { it.copy(isWriting = true, dialog = null, error = null) }
     viewModelScope.launch {
       val savedRootNoteId = try {
