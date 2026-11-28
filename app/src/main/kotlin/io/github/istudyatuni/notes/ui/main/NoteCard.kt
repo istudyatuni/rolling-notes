@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -320,14 +322,15 @@ private fun NoteTime(note: Note, interactive: Boolean = true) {
 
   Box(
     modifier = Modifier
-      .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+      .minimumInteractiveComponentSize()
+      .clip(MaterialTheme.shapes.small)
       .clickable(
         role = Role.Button,
         onClickLabel = stringResource(R.string.show_time_details),
         onClick = { showDetails = true },
       )
-      .clearAndSetSemantics { contentDescription = spoken },
-    contentAlignment = Alignment.CenterStart,
+      .clearAndSetSemantics { contentDescription = spoken }
+      .padding(horizontal = 8.dp, vertical = 4.dp),
   ) {
     NoteTimeLabel(createdTime, updatedTime)
   }
