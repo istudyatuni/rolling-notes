@@ -150,15 +150,14 @@ internal class RoomNotesRepository(
   }
 
   override suspend fun addGroup(name: String, iconKey: String): Long {
-    require(name.isNotBlank())
+    val trimmedName = name.trimmedNonBlank()
     return database.withTransaction {
-      dao.insertGroup(Group(name = name, iconKey = iconKey, sortOrder = (dao.maxGroupOrder() ?: 0) + 1))
+      dao.insertGroup(Group(name = trimmedName, iconKey = iconKey, sortOrder = (dao.maxGroupOrder() ?: 0) + 1))
     }
   }
 
   override suspend fun updateGroup(id: Long, name: String?, iconKey: String) {
-    require(name == null || name.isNotBlank())
-    check(dao.updateGroup(id, name, iconKey) == 1) { "Group $id no longer exists" }
+    check(dao.updateGroup(id, name?.trimmedNonBlank(), iconKey) == 1) { "Group $id no longer exists" }
   }
 
   override suspend fun moveGroup(id: Long, offset: Int) {
@@ -222,11 +221,11 @@ internal class RoomNotesRepository(
     text: String,
     created: NoteTimestamp,
   ): Long {
-    require(text.isNotBlank())
+    val trimmedText = text.trimmedNonBlank()
     return database.withTransaction {
       dao.insertNote(
         Note(
-          text = text,
+          text = trimmedText,
           createdAt = created.dateTime,
           createdZoneId = created.zoneId,
           groupId = groupId,
@@ -238,12 +237,12 @@ internal class RoomNotesRepository(
   }
 
   override suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long {
-    require(text.isNotBlank())
+    val trimmedText = text.trimmedNonBlank()
     return database.withTransaction {
       require(dao.findNote(parentId)?.groupId != null) { "Expected a root note for parent $parentId" }
       dao.insertNote(
         Note(
-          text = text,
+          text = trimmedText,
           createdAt = created.dateTime,
           createdZoneId = created.zoneId,
           parentId = parentId,
@@ -254,11 +253,11 @@ internal class RoomNotesRepository(
   }
 
   override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp) {
-    require(text.isNotBlank())
+    val trimmedText = text.trimmedNonBlank()
     database.withTransaction {
       val note = checkNotNull(dao.findNote(id)) { "Note $id no longer exists" }
-      if (note.text != text) {
-        dao.updateNote(id, text, updated.dateTime, updated.zoneId)
+      if (note.text != trimmedText) {
+        dao.updateNote(id, trimmedText, updated.dateTime, updated.zoneId)
       }
     }
   }
@@ -380,6 +379,8 @@ internal class RoomNotesRepository(
     }
   }
 }
+
+private fun String.trimmedNonBlank(): String = trim().also { require(it.isNotEmpty()) }
 
 private const val SELECTED_GROUP_KEY = "selected_group_id"
 private const val PRIVATE_MODE_KEY = "private_mode"

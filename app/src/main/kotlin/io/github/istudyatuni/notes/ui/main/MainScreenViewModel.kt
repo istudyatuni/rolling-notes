@@ -497,7 +497,7 @@ class MainScreenViewModel(
   private fun saveDraft() {
     val draft = editorState.value.draft ?: return
     if (!draft.canSave) return
-    if (!draft.isDirty && draft.noteId != null) {
+    if (draft.noteId != null && draft.text.trim() == draft.originalText) {
       finishEditing(pendingAction)
       return
     }

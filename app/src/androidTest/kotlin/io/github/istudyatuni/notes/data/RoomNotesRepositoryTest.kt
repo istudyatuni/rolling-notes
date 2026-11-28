@@ -96,12 +96,12 @@ class RoomNotesRepositoryTest {
   @Test
   fun persistsGroupNameIconOrderAndSelection() = runBlocking {
     val selectedId = repository.addGroup("Work", "star")
-    val otherId = repository.addGroup("Home", "home")
+    val otherId = repository.addGroup("  Home ", "home")
     repository.updateGroup(group.id, null, "favorite")
     repository.updateGroup(selectedId, " Work & projects  ", "list")
     repository.moveGroup(otherId, -2)
     repository.selectGroup(selectedId)
-    repository.addNote(otherId, day, "Keeps its group", created)
+    repository.addNote(otherId, day, "  Keeps  its\n group\n", created)
 
     database.close()
     openRepository()
@@ -110,7 +110,7 @@ class RoomNotesRepositoryTest {
     assertEquals(listOf(otherId, group.id, selectedId), groups.map { it.group.id })
     assertEquals(listOf(1L, 2L, 3L), groups.map { it.group.sortOrder })
     assertEquals(listOf(true, false, false), groups.map { it.hasNotes })
-    assertEquals(listOf("Home", null, " Work & projects  "), groups.map { it.group.name })
+    assertEquals(listOf("Home", null, "Work & projects"), groups.map { it.group.name })
     assertEquals(listOf("home", "favorite", "list"), groups.map { it.group.iconKey })
     assertEquals(selectedId, repository.selectedGroupId.value)
 
@@ -122,7 +122,7 @@ class RoomNotesRepositoryTest {
     openRepository()
 
     assertEquals(otherId, repository.selectedGroupId.value)
-    assertEquals("Keeps its group", notes(groupId = otherId).single().note.text)
+    assertEquals("Keeps  its\n group", notes(groupId = otherId).single().note.text)
   }
 
   @Test
@@ -398,13 +398,13 @@ class RoomNotesRepositoryTest {
     val originalZone = TimeZone.getDefault()
     try {
       val rootId = repository.addNote(group.id, day, "Archive note", created)
-      val childId = repository.addChildNote(rootId, "Archive child", created)
+      val childId = repository.addChildNote(rootId, "\nArchive child  ", created)
       assertNull(notes().single().note.updatedAt)
 
       TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
       val updated = NoteTimestamp.now(Clock.fixed(instant.plusSeconds(3600), ZoneId.systemDefault()))
-      repository.updateNote(rootId, "Edited archive note", updated)
-      repository.updateNote(rootId, "Edited archive note", created)
+      repository.updateNote(rootId, "  Edited archive note\n", updated)
+      repository.updateNote(rootId, "\tEdited archive note ", created)
       database.close()
       openRepository()
 
@@ -418,6 +418,7 @@ class RoomNotesRepositoryTest {
       assertEquals(1L, saved.note.sortOrder)
       val child = saved.children.single()
       assertEquals(childId, child.id)
+      assertEquals("Archive child", child.text)
       assertNull(child.day)
       assertEquals(created.dateTime, child.createdAt)
       assertEquals(created.zoneId, child.createdZoneId)

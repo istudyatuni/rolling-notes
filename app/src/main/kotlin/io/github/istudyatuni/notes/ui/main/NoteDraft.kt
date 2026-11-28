@@ -15,7 +15,7 @@ internal data class NoteDraft(
   val text: String = originalText,
 ) : Serializable {
   val rootId: Long? get() = parentId ?: noteId
-  val isDirty: Boolean get() = text != originalText
+  val isDirty: Boolean get() = text.trim() != originalText.trim()
   val canSave: Boolean get() = text.isNotBlank()
 }
 
