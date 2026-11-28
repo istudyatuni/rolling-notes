@@ -2,5 +2,6 @@
 <resources>
 
     <color name="startup_background_dark">#101416</color>
+    <color name="launcher_foreground">#FFF7E8</color>
     <style name="Theme.RollingNotes" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

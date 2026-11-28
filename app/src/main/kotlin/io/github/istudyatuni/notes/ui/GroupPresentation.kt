@@ -21,10 +21,12 @@ internal val groupIconDrawables by lazy {
     }
 }
 
+internal fun groupIconDrawable(key: String): Int =
+  groupIconDrawables[key] ?: LucideResources.drawable.lucide_ic_list
+
 @Composable
 internal fun GroupIcon(key: String, contentDescription: String? = null) {
-  val drawable = groupIconDrawables[key] ?: LucideResources.drawable.lucide_ic_list
-  Icon(painterResource(drawable), contentDescription)
+  Icon(painterResource(groupIconDrawable(key)), contentDescription)
 }
 
 @Composable

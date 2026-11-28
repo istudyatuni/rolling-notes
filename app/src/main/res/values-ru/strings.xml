@@ -84,6 +84,10 @@
     <string name="delete_selected_notes_title">Удалить выбранные карточки?</string>
     <string name="delete_selected_notes_with_children">Подкарточки выбранных заметок тоже будут удалены.</string>
     <string name="settings">Настройки</string>
+    <string name="create_group_widget">Создать виджет</string>
+    <string name="group_shortcut_label">Создать в %1$s</string>
+    <string name="group_shortcut_unavailable">Не удалось добавить ярлык на главный экран.</string>
+    <string name="group_shortcut_deleted">Этой группы больше нет.</string>
     <string name="appearance_settings">Оформление</string>
     <string name="appearance_settings_description">Язык приложения</string>
     <string name="app_language">Язык</string>

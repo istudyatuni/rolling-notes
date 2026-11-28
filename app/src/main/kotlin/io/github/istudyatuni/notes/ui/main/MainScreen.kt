@@ -71,6 +71,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.displayName
@@ -80,7 +81,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 @Composable
-fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
+fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCreateWidget: (Group) -> Unit) {
   val openSettings by rememberUpdatedState(onOpenSettings)
   LaunchedEffect(viewModel) {
     viewModel.openSettingsEvents.collect { openSettings() }
@@ -119,6 +120,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     editorState = editorState,
     onEditorAction = viewModel::onEditorAction,
     onOpenSettings = viewModel::openSettings,
+    onCreateWidget = onCreateWidget,
     onOpenExport = viewModel::openExport,
     reorderState = reorderState,
     onStartReordering = { viewModel.startReordering() },
@@ -152,6 +154,7 @@ internal fun MainScreen(
   editorState: NoteEditorState = NoteEditorState(),
   onEditorAction: (NoteEditorAction) -> Unit = {},
   onOpenSettings: () -> Unit = {},
+  onCreateWidget: (Group) -> Unit = {},
   onOpenExport: () -> Unit = {},
   reorderState: NoteReorderState? = null,
   onStartReordering: () -> Unit = {},
@@ -247,6 +250,9 @@ internal fun MainScreen(
                 }
                 NotesMenu(
                   onOpenSettings = onOpenSettings,
+                  onCreateWidget = if (uiState is MainScreenUiState.Content) {
+                    { onCreateWidget(uiState.group) }
+                  } else null,
                   onOpenExport = onOpenExport,
                   onOpenReordering = onStartReordering,
                   onStartSelection = { onSelectionAction(NoteSelectionAction.Start) },
@@ -348,6 +354,7 @@ private fun NotesSearchField(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun NotesMenu(
   onOpenSettings: () -> Unit,
+  onCreateWidget: (() -> Unit)?,
   onOpenExport: () -> Unit,
   onOpenReordering: () -> Unit,
   onStartSelection: () -> Unit,
@@ -383,6 +390,14 @@ private fun NotesMenu(
         onClick = {
           expanded = false
           onOpenReordering()
+        },
+      )
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.create_group_widget)) },
+        enabled = onCreateWidget != null,
+        onClick = {
+          expanded = false
+          onCreateWidget?.invoke()
         },
       )
       DropdownMenuItem(

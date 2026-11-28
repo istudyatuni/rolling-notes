@@ -96,6 +96,48 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun groupShortcutOpensTodaysEditorOnColdStart() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    try {
+      viewModel.createFromShortcut(work.id)
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      assertLoaded(viewModel, work, today, today)
+      assertEquals(NoteDraft(work.id, today, created = created), viewModel.editorState.value.draft)
+      assertEquals(work.id, repository.selectedGroupId.value)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun groupShortcutProtectsAnOpenArchiveDraft() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      val yesterday = today.minusDays(1)
+      viewModel.selectDay(yesterday)
+      runCurrent()
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Archive draft"))
+      viewModel.createFromShortcut(work.id)
+      runCurrent()
+      assertEquals(NoteEditorDialog.UnsavedChanges, viewModel.editorState.value.dialog)
+      assertEquals("Archive draft", viewModel.editorState.value.draft?.text)
+
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals(personal.id, repository.added?.groupId)
+      assertEquals(yesterday, repository.added?.day)
+      assertLoaded(viewModel, work, today, today)
+      assertEquals(NoteDraft(work.id, today, created = created), viewModel.editorState.value.draft)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun refreshesTodayAtMidnightAndKeepsTheArchiveDay() = runTest(mainDispatcher) {
     var currentDate = today
     val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { currentDate }

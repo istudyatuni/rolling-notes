@@ -118,6 +118,24 @@ class MainScreenViewModel(
     }
   }
 
+  internal fun createFromShortcut(groupId: Long) {
+    viewModelScope.launch {
+      val content = uiState.first { it !is MainScreenUiState.Loading } as? MainScreenUiState.Content ?: return@launch
+      if (content.groups.none { it.id == groupId }) return@launch
+      if (selectionState.value?.isDeleting == true || reorderState.value?.status == NoteReorderStatus.Moving) return@launch
+      requestEditorExit {
+        mutableSelectionState.value = null
+        mutableReorderState.value = null
+        closeSearch()
+        closeExport()
+        val today = currentDate()
+        notesRepository.selectGroup(groupId)
+        dates.value = DaySelection(today, archiveDay = today)
+        putDraft(NoteDraft(groupId = groupId, day = today, created = currentTimestamp()))
+      }
+    }
+  }
+
   internal fun openSearch() {
     if (uiState.value !is MainScreenUiState.Content || searchQuery.value != null ||
       selectionState.value != null || reorderBlocksOtherModes
