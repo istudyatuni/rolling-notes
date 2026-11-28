@@ -3,6 +3,7 @@ package io.github.istudyatuni.notes.ui.main
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteWithChildren
+import io.github.istudyatuni.notes.data.durationLabel
 import java.time.LocalDate
 
 internal data class MarkdownPreview(val text: String, val hasMultipleDays: Boolean)
@@ -49,15 +50,23 @@ internal fun formatDayMarkdown(
       previousDay = noteDay
       val children = if (selectedIds == null) entry.children else entry.children.filter { it.id in selectedIds }
       if (selectedIds == null || entry.note.id in selectedIds) {
-        appendLine(entry.note.text)
+        appendLine(entry.markdown(entry.note))
         if (children.isNotEmpty()) appendLine()
       }
       for (child in children.sortedBy(Note::sortOrder)) {
-        child.text.lineSequence().joinTo(this, separator = "\n  ", prefix = "- ", postfix = "\n")
+        entry.markdown(child).lineSequence().joinTo(this, separator = "\n  ", prefix = "- ", postfix = "\n")
       }
     }
   }
   return MarkdownPreview(text, hasMultipleDays)
+}
+
+internal fun NoteWithChildren.summary(note: Note): String =
+  note.text.ifEmpty { audio[note.id]?.let { "🎙 " + durationLabel(it.durationMs) }.orEmpty() }
+
+private fun NoteWithChildren.markdown(note: Note): String {
+  val attachment = audio[note.id] ?: return note.text
+  return listOf(note.text, "🎙 " + durationLabel(attachment.durationMs)).filter { it.isNotEmpty() }.joinToString("\n")
 }
 
 private fun String.yamlString(): String = buildString {

@@ -64,6 +64,7 @@ data class MarkdownExportOptions(
 internal class RoomNotesRepository(
   private val database: NotesDatabase,
   private val preferences: SharedPreferences,
+  val voice: VoiceStorage,
 ) : NotesRepository {
   private val dao = database.notesDao()
   private val selection = MutableStateFlow(preferences.getLong(SELECTED_GROUP_KEY, 0).takeIf { it != 0L })
@@ -115,11 +116,14 @@ internal class RoomNotesRepository(
   override fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>> =
     dao.observeGroupsWithNoteStatus().distinctUntilChanged()
 
+  val hasAudio = dao.observeHasAudio()
+
   suspend fun createBackup(): NotesBackup = database.withTransaction {
     NotesBackup(
       version = NotesBackup.CURRENT_VERSION,
       groups = dao.listGroups().map(::BackupGroup),
       notes = dao.listNotes().map(::BackupNote),
+      audio = dao.listAudio(),
     )
   }
 
@@ -151,10 +155,12 @@ internal class RoomNotesRepository(
     require(ordered.size == notes.size) { "Backup contains missing or cyclic parent references" }
 
     database.withTransaction {
+      check(dao.drafts().isEmpty()) { "Finish the recording before restoring a backup" }
       dao.deleteAllNotes()
       dao.deleteAllGroups()
       dao.insertGroups(groups)
       dao.insertNotes(ordered)
+      backup.audio.forEach { dao.insertAudio(it) }
     }
   }
 
@@ -205,7 +211,7 @@ internal class RoomNotesRepository(
   override fun observeNotes(groupId: Long, day: LocalDate?): Flow<List<NoteWithChildren>> =
     (if (day == null) dao.observeAllNotes(groupId) else dao.observeNotes(groupId, day))
       .map { notes ->
-        notes.map { it.copy(children = it.children.sortedByDescending(Note::sortOrder)) }
+        notes.map { tree -> tree.note.withChildren(tree.children.sortedByDescending { it.note.sortOrder }) }
       }
       .distinctUntilChanged()
 
@@ -217,8 +223,8 @@ internal class RoomNotesRepository(
     if (match.isEmpty()) return flowOf(emptyList())
     return dao.observeNoteMatches(groupId, day, match)
       .map { matches ->
-        matches.groupBy { it.parent ?: it.note }.map { (root, entries) ->
-          NoteWithChildren(root, entries.filter { it.parent != null }.map { it.note })
+        matches.groupBy { it.parent ?: it.matched }.map { (root, entries) ->
+          root.withChildren(entries.filter { it.parent != null }.map { it.matched })
         }
       }
       .distinctUntilChanged()
@@ -262,8 +268,9 @@ internal class RoomNotesRepository(
   }
 
   override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp) {
-    val trimmedText = text.trimmedNonBlank()
+    val trimmedText = text.trim()
     database.withTransaction {
+      require(trimmedText.isNotEmpty() || dao.hasAudio(id))
       val note = checkNotNull(dao.findNote(id)) { "Note $id no longer exists" }
       if (note.text != trimmedText) {
         dao.updateNote(id, trimmedText, updated.dateTime, updated.zoneId)
@@ -384,18 +391,25 @@ internal class RoomNotesRepository(
     dao.updateNoteOrder(note.id, vacantOrder)
   }
 
-  override suspend fun deleteNote(id: Long) = dao.deleteNotes(listOf(id))
+  override suspend fun deleteNote(id: Long) = deleteNotes(setOf(id))
 
   override suspend fun deleteNotes(ids: Set<Long>) {
     if (ids.isEmpty()) return
-    database.withTransaction {
-      // Older Android SQLite versions support up to 999 bind parameters per statement.
-      for (batch in ids.chunked(999)) {
-        dao.deleteNotes(batch)
+    voice.exclusive {
+      database.withTransaction {
+        // Older Android SQLite versions support up to 999 bind parameters per statement.
+        for (batch in ids.chunked(999)) dao.deleteNotes(batch)
       }
+      voice.collectOrphans()
     }
   }
 }
+
+private fun NoteWithAudio.withChildren(children: List<NoteWithAudio>): NoteWithChildren =
+  NoteWithChildren(note, children.map { it.note }, buildMap {
+    audio?.let { put(it.noteId, it) }
+    for (child in children) child.audio?.let { put(it.noteId, it) }
+  })
 
 private fun String.trimmedNonBlank(): String = trim().also { require(it.isNotEmpty()) }
 

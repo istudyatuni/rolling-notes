@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -82,6 +84,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.istudyatuni.notes.NotesApplication
+import io.github.istudyatuni.notes.voice.RecordingState
+import io.github.istudyatuni.notes.voice.RecordingController
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
@@ -137,6 +142,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     viewModel.finishPromotionSnackbar(promotion, undo = result == SnackbarResult.ActionPerformed)
   }
   MainScreen(
+    recording = (context.applicationContext as NotesApplication).recording,
     snackbarHost = {
       SnackbarHost(
         hostState = snackbarHost,
@@ -239,6 +245,7 @@ internal fun MainScreen(
   privateMode: Boolean = false,
   onPrivateModeChange: (Boolean) -> Unit = {},
   observeNoteDays: (Long) -> Flow<Set<LocalDate>> = { emptyFlow() },
+  recording: RecordingController? = null,
   snackbarHost: @Composable () -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
@@ -258,6 +265,15 @@ internal fun MainScreen(
   LaunchedEffect(hasDraft, searching) {
     if (!hasDraft && !searching) keyboard?.hide()
   }
+
+  val recordingState = recording?.state?.collectAsStateWithLifecycle()?.value
+  val requestRecording = if (recording != null && uiState is MainScreenUiState.Content) {
+    recordAction(recording, uiState)
+  } else null
+  val record = requestRecording.takeIf {
+    recordingState == RecordingState.Idle && !hasDraft && !selecting && !searching && reorderState == null
+  }
+  if (recording != null && recordingState != null) RecordingDialogs(recordingState, recording)
 
   NoteEditorDialogs(editorState, onEditorAction)
   if (selectionState?.status == NoteSelectionStatus.ConfirmingDelete) {
@@ -364,9 +380,17 @@ internal fun MainScreen(
       }
     },
     floatingActionButton = {
-      if (uiState is MainScreenUiState.Content && rootReorder == null && !selecting && !searching) {
-        FloatingActionButton(onClick = { onEditorAction(NoteEditorAction.Add) }) {
-          Icon(Icons.Filled.Add, stringResource(R.string.add_note))
+      if (recordingState is RecordingState.Live) {
+        LiveControls(recordingState, recording)
+      } else if (uiState is MainScreenUiState.Content && rootReorder == null && !selecting && !searching &&
+        (recordingState == null || recordingState == RecordingState.Idle)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (record != null) FloatingActionButton(onClick = { record(null) }) {
+            Icon(Icons.Filled.Mic, stringResource(R.string.voice_add))
+          }
+          FloatingActionButton(onClick = { onEditorAction(NoteEditorAction.Add) }) {
+            Icon(Icons.Filled.Add, stringResource(R.string.add_note))
+          }
         }
       }
     },
@@ -385,6 +409,7 @@ internal fun MainScreen(
         }
         NotesList(
           uiState = contentState,
+          record = record,
           editorState = editorState,
           onEditorAction = onEditorAction,
           modifier = content,
@@ -502,6 +527,7 @@ private fun NotesMenu(
 
 @Composable
 private fun NotesList(
+  record: ((Note?) -> Unit)?,
   uiState: MainScreenUiState.Content,
   editorState: NoteEditorState,
   onEditorAction: (NoteEditorAction) -> Unit,
@@ -636,7 +662,7 @@ private fun NotesList(
         val id = note.id
         ReorderableItem(reorder, id) { dragging, handle ->
           ReorderNoteCard(
-            text = note.text,
+            text = entries.first { it.note.id == id }.summary(note),
             dragging = dragging,
             textHidden = privateMode && id !in revealedNoteIds,
             onToggleVisibility = toggleNoteVisibility?.let { toggle -> { toggle(id) } },
@@ -658,6 +684,7 @@ private fun NotesList(
         val id = entry.note.id
         NoteCard(
           entry = entry,
+          onRecordChild = record?.let { start -> { start(entry.note) } },
           draft = draft?.takeIf { it.rootId == id },
           onEditorAction = onEditorAction,
           editor = editor,

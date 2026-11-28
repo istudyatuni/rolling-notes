@@ -11,6 +11,30 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 internal interface NotesDao {
+  @Insert
+  suspend fun insertDraft(draft: VoiceDraft)
+
+  @Query("SELECT * FROM voice_drafts ORDER BY createdAt")
+  suspend fun drafts(): List<VoiceDraft>
+
+  @Query("UPDATE voice_drafts SET intent = :intent WHERE uuid = :uuid")
+  suspend fun setDraftIntent(uuid: String, intent: DraftIntent): Int
+
+  @Query("DELETE FROM voice_drafts WHERE uuid = :uuid")
+  suspend fun deleteDraft(uuid: String)
+
+  @Insert
+  suspend fun insertAudio(audio: VoiceAttachment)
+
+  @Query("SELECT * FROM audio ORDER BY noteId")
+  suspend fun listAudio(): List<VoiceAttachment>
+
+  @Query("SELECT EXISTS(SELECT 1 FROM audio WHERE noteId = :id)")
+  suspend fun hasAudio(id: Long): Boolean
+
+  @Query("SELECT EXISTS(SELECT 1 FROM audio)")
+  fun observeHasAudio(): Flow<Boolean>
+
   @Query("SELECT * FROM note_groups ORDER BY sortOrder, id")
   fun observeGroups(): Flow<List<Group>>
 
@@ -51,11 +75,11 @@ internal interface NotesDao {
 
   @Transaction
   @Query("SELECT * FROM notes WHERE groupId = :groupId AND day = :day ORDER BY sortOrder DESC")
-  fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteWithChildren>>
+  fun observeNotes(groupId: Long, day: LocalDate): Flow<List<NoteTree>>
 
   @Transaction
   @Query("SELECT * FROM notes WHERE groupId = :groupId ORDER BY day DESC, sortOrder DESC")
-  fun observeAllNotes(groupId: Long): Flow<List<NoteWithChildren>>
+  fun observeAllNotes(groupId: Long): Flow<List<NoteTree>>
 
   @Query("SELECT DISTINCT day FROM notes WHERE groupId = :groupId AND day IS NOT NULL")
   fun observeNoteDays(groupId: Long): Flow<List<LocalDate>>

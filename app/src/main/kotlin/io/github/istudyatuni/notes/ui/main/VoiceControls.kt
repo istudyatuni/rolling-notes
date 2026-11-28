@@ -1,0 +1,159 @@
+package io.github.istudyatuni.notes.ui.main
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.istudyatuni.notes.NotesApplication
+import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.VoiceAttachment
+import io.github.istudyatuni.notes.data.durationLabel
+import io.github.istudyatuni.notes.voice.RecordingController
+import io.github.istudyatuni.notes.voice.RecordingState
+import java.io.Serializable
+import java.time.LocalDate
+import kotlinx.coroutines.delay
+
+private data class Destination(val group: Long, val day: LocalDate, val parent: Long?) : Serializable
+
+@Composable
+internal fun recordAction(controller: RecordingController, content: MainScreenUiState.Content): (Note?) -> Unit {
+  val context = LocalContext.current
+  var pending by rememberSaveable { mutableStateOf<Destination?>(null) }
+  val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) pending?.let { controller.start(it.group, it.day, it.parent) }
+    else Toast.makeText(context, R.string.voice_permission, Toast.LENGTH_LONG).show()
+    pending = null
+  }
+  return { parent ->
+    val day = content.day ?: parent?.day ?: content.today
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+      controller.start(content.group.id, day, parent?.id)
+    } else {
+      pending = Destination(content.group.id, day, parent?.id)
+      permission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+  }
+}
+
+@Composable
+internal fun RecordingDialogs(state: RecordingState, controller: RecordingController) {
+  var confirm by rememberSaveable { mutableStateOf(false) }
+  BackHandler(state is RecordingState.Live || state == RecordingState.Busy) { confirm = true }
+  when (state) {
+    is RecordingState.Live -> if (confirm) {
+      AlertDialog(onDismissRequest = { confirm = false }, title = { Text(stringResource(R.string.voice_recording)) },
+        confirmButton = { TextButton(onClick = { confirm = false; controller.finish(true) }) { Text(stringResource(R.string.save_note)) } },
+        dismissButton = {
+          Column {
+            TextButton(onClick = { confirm = false; controller.finish(false) }) { Text(stringResource(R.string.voice_delete)) }
+            TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.voice_return)) }
+          }
+        })
+    }
+    is RecordingState.Interrupted -> AlertDialog(
+      onDismissRequest = {}, title = { Text(stringResource(R.string.voice_interrupted)) },
+      text = {
+        Column {
+          state.reason?.let { Text(it) }
+          if (state.duration == 0L) Text(stringResource(R.string.voice_empty))
+        }
+      },
+      confirmButton = {
+        if (state.duration > 0) TextButton(onClick = { controller.finish(true) }) {
+          Text(stringResource(R.string.voice_save_part, durationLabel(state.duration)))
+        }
+      },
+      dismissButton = { TextButton(onClick = { controller.finish(false) }) { Text(stringResource(R.string.voice_delete)) } },
+    )
+    is RecordingState.Failed -> AlertDialog(onDismissRequest = {}, text = { Text(state.reason) },
+      confirmButton = { TextButton(onClick = controller::recover) { Text(stringResource(R.string.voice_retry)) } })
+    RecordingState.Idle -> LaunchedEffect(Unit) { confirm = false }
+    RecordingState.Busy -> Unit
+  }
+}
+
+@Composable
+internal fun LiveControls(live: RecordingState.Live, controller: RecordingController) {
+  val duration by produceState(live.duration(), live) {
+    do {
+      value = live.duration()
+      if (live.runningSince == null) break
+      delay(1000L - value % 1000)
+    } while (true)
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(shape = MaterialTheme.shapes.small, tonalElevation = 4.dp) {
+      Text(durationLabel(duration), modifier = Modifier.padding(8.dp))
+    }
+    FloatingActionButton(onClick = controller::togglePause) {
+      if (live.runningSince == null) Icon(Icons.Filled.Mic, stringResource(R.string.voice_resume))
+      else Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
+    }
+    FloatingActionButton(onClick = { controller.finish(true) }) {
+      Icon(Icons.Filled.Check, stringResource(R.string.save_note))
+    }
+  }
+}
+
+@Composable
+internal fun NoteBody(note: Note, audio: VoiceAttachment?, hidden: Boolean, style: TextStyle, color: Color = Color.Unspecified) {
+  if (note.text.isNotEmpty() || audio == null || hidden) {
+    val preview = note.text.ifEmpty { audio?.let { "🎙 " + durationLabel(it.durationMs) }.orEmpty() }
+    NotePreviewText(preview, hidden, style, color)
+  }
+  if (audio == null || hidden) return
+  val context = LocalContext.current
+  val controller = (context.applicationContext as NotesApplication).recording
+  val player = controller.playback
+  val playing by player.playing.collectAsStateWithLifecycle()
+  val state by controller.state.collectAsStateWithLifecycle()
+  DisposableEffect(player, audio.uuid) { onDispose { player.pause(audio.uuid) } }
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text(durationLabel(audio.durationMs), style = MaterialTheme.typography.labelLarge)
+    val tint = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.weight(1f).height(24.dp)) {
+      val spacing = 5.dp.toPx()
+      val pattern = listOf(0.2f, 0.5f, 0.8f, 0.4f, 0.65f, 0.3f, 0.9f)
+      repeat((size.width / spacing).toInt()) { index ->
+        val x = (index + 0.5f) * spacing
+        val half = size.height * pattern[index % pattern.size] / 2
+        drawLine(tint, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx(), StrokeCap.Round)
+      }
+    }
+    IconButton(enabled = state == RecordingState.Idle, onClick = {
+      player.toggle(audio.uuid) { Toast.makeText(context, R.string.voice_play_error, Toast.LENGTH_SHORT).show() }
+    }) {
+      if (playing == audio.uuid) Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
+      else Icon(Icons.Filled.PlayArrow, stringResource(R.string.voice_play))
+    }
+  }
+}

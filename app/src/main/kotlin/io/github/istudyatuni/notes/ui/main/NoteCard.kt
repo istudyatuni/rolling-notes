@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -86,6 +87,7 @@ internal val subnoteSpacing = 8.dp
 @Composable
 internal fun NoteCard(
   entry: NoteWithChildren,
+  onRecordChild: (() -> Unit)? = null,
   draft: NoteDraft?,
   onEditorAction: (NoteEditorAction) -> Unit,
   editor: @Composable () -> Unit,
@@ -132,12 +134,12 @@ internal fun NoteCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         if (selection != null) {
-          NoteSelectionContent(note, selection, textHidden, toggleNoteText, hasVisibleChildren = visibleChildren.isNotEmpty())
+          NoteSelectionContent(note, entry.summary(note), selection, textHidden, toggleNoteText, hasVisibleChildren = visibleChildren.isNotEmpty())
         } else {
           if (editing) {
             editor()
           } else {
-            NotePreviewText(note.text, hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
+            NoteBody(note, entry.audio[note.id], hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
           }
           if (reorderingChildren) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -151,7 +153,7 @@ internal fun NoteCard(
               }
             }
           } else {
-            NoteActions(note, editing, onEditorAction) { actionColors ->
+            NoteActions(note, editing, onEditorAction, onRecordChild) { actionColors ->
               if (entry.children.isNotEmpty() && !showMatchingChildren) {
                 IconButton(
                   onClick = { childrenExpanded = !childrenExpanded },
@@ -185,7 +187,7 @@ internal fun NoteCard(
             ReorderableItem(childReorder, child.id) { dragging, handle ->
               ChildSurface(modifier = childPadding, dragging = dragging) {
                 ReorderNoteRow(
-                  text = child.text,
+                  text = entry.summary(child),
                   textHidden = childTextHidden,
                   onToggleVisibility = toggleChildText,
                   style = MaterialTheme.typography.bodyMedium,
@@ -205,13 +207,13 @@ internal fun NoteCard(
             ChildSurface(modifier = childPadding) {
               Column(childModifier.then(childContentPadding)) {
                 if (selection != null) {
-                  NoteSelectionContent(child, selection, childTextHidden, toggleChildText)
+                  NoteSelectionContent(child, entry.summary(child), selection, childTextHidden, toggleChildText)
                 } else {
                   if (editingChild) {
                     editor()
                   } else {
-                    NotePreviewText(
-                      child.text,
+                    NoteBody(
+                      child, entry.audio[child.id],
                       hidden = childTextHidden,
                       style = MaterialTheme.typography.bodyMedium,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -259,6 +261,7 @@ private fun Modifier.toggleNoteSelection(
 @Composable
 private fun NoteSelectionContent(
   note: Note,
+  summary: String,
   selection: NoteSelectionState,
   textHidden: Boolean,
   onToggleVisibility: (() -> Unit)?,
@@ -278,7 +281,7 @@ private fun NoteSelectionContent(
         Checkbox(checked = note.id in selection.ids, onCheckedChange = null, enabled = !selection.isDeleting)
         NoteTextVisibility(textHidden) {
           Text(
-            note.text,
+            summary,
             style = if (subnote) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
             color = if (subnote) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
           )
@@ -432,6 +435,7 @@ private fun NoteActions(
   note: Note,
   editing: Boolean,
   onEditorAction: (NoteEditorAction) -> Unit,
+  onRecordChild: (() -> Unit)? = null,
   leadingAction: @Composable (IconButtonColors) -> Unit = {},
 ) {
   val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -446,7 +450,7 @@ private fun NoteActions(
         leadingAction(actionColors)
         val context = LocalContext.current
         val clipLabel = stringResource(R.string.note_text)
-        IconButton(
+        if (note.text.isNotEmpty()) IconButton(
           onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error) },
           colors = actionColors,
         ) {
@@ -459,6 +463,9 @@ private fun NoteActions(
         }
       }
       if (note.parentId == null) {
+        if (onRecordChild != null) IconButton(onClick = onRecordChild, colors = actionColors) {
+          Icon(Icons.Filled.Mic, stringResource(R.string.voice_add_child))
+        }
         IconButton(onClick = { onEditorAction(NoteEditorAction.AddChild(note.id)) }, colors = actionColors) {
           Icon(Icons.Filled.Add, stringResource(R.string.add_subnote))
         }

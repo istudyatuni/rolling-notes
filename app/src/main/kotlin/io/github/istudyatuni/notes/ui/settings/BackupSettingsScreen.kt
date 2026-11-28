@@ -40,8 +40,12 @@ import kotlinx.coroutines.flow.collectLatest
 internal fun BackupSettingsScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit) {
   val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
   val restoreFile by viewModel.restoreFile.collectAsStateWithLifecycle()
-  val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
-    it?.let(viewModel::createBackup)
+  val hasAudio by viewModel.hasAudio.collectAsStateWithLifecycle(initialValue = null)
+  val createJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+    it?.let { uri -> viewModel.createBackup(uri, zipped = false) }
+  }
+  val createZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
+    it?.let { uri -> viewModel.createBackup(uri, zipped = true) }
   }
   val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
     it?.let(viewModel::chooseRestoreFile)
@@ -66,9 +70,10 @@ internal fun BackupSettingsScreen(viewModel: BackupSettingsViewModel, onBack: ()
       Button(
         onClick = {
           val dateTime = LocalDateTime.now().format(backupFileDateFormat)
-          createDocument.launch("rolling-notes-backup-$dateTime.json")
+          val name = "rolling-notes-backup-$dateTime"
+          if (hasAudio == true) createZip.launch("$name.zip") else createJson.launch("$name.json")
         },
-        enabled = !isBusy,
+        enabled = !isBusy && hasAudio != null,
         modifier = Modifier.fillMaxWidth(),
       ) {
         Text(stringResource(R.string.backup_create))

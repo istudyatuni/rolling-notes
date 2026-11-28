@@ -11,6 +11,6 @@ import androidx.room.Relation
 internal data class NoteFts(val text: String)
 
 internal data class NoteSearchMatch(
-  @Embedded val note: Note,
-  @Relation(parentColumn = "parentId", entityColumn = "id") val parent: Note?,
+  @Embedded val matched: NoteWithAudio,
+  @Relation(entity = Note::class, parentColumn = "parentId", entityColumn = "id") val parent: NoteWithAudio?,
 )

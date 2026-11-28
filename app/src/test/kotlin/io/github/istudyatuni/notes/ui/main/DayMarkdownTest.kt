@@ -3,6 +3,7 @@ package io.github.istudyatuni.notes.ui.main
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteWithChildren
+import io.github.istudyatuni.notes.data.VoiceAttachment
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -39,6 +40,19 @@ class DayMarkdownTest {
       header + cardWithChildren + "\n---\n\nTop card\n",
       formatDayMarkdown(day, "Личное", notes, MarkdownExportOptions(reverseNotes = true)).text,
     )
+  }
+
+  @Test
+  fun exportsCaptionAndDurationUsingTheSelectedNotesIndentation() {
+    val root = first.copy(text = "Caption")
+    val child = first.copy(id = 7, parentId = root.id, text = "")
+    val entry = NoteWithChildren(root, listOf(child), mapOf(
+      root.id to VoiceAttachment("root", root.id, 154_999),
+      child.id to VoiceAttachment("child", child.id, 3_661_000),
+    ))
+    val options = MarkdownExportOptions(includeHeader = false)
+    assertEquals("Caption\n🎙 02:34\n\n- 🎙 61:01\n", formatDayMarkdown(day, "", listOf(entry), options).text)
+    assertEquals("- 🎙 61:01\n", formatDayMarkdown(day, "", listOf(entry), options, setOf(child.id)).text)
   }
 
   @Test

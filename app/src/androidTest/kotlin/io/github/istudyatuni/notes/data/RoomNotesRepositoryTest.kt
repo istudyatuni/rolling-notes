@@ -5,6 +5,12 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.istudyatuni.notes.voice.RecordingController
+import io.github.istudyatuni.notes.voice.RecordingState
+import io.github.istudyatuni.notes.voice.audioDuration
+import io.github.istudyatuni.notes.voice.writeSilentAdts
+import io.github.istudyatuni.notes.voice.VoiceFiles
+import java.io.File
 import java.io.ByteArrayOutputStream
 import java.time.Clock
 import java.time.Instant
@@ -12,12 +18,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TimeZone
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,6 +57,7 @@ class RoomNotesRepositoryTest {
     database.close()
     context.deleteDatabase(databaseName)
     context.deleteSharedPreferences(databaseName)
+    repository.voice.files.directory.deleteRecursively()
   }
 
   @Test
@@ -498,9 +508,174 @@ class RoomNotesRepositoryTest {
     assertNull(dao.findNote(grandchildId))
   }
 
+  @Test
+  fun recoversPublishedAudioOnceAndKeepsItThroughPromotionAndTransfer() = runBlocking {
+    val root = repository.addNote(group.id, day, "Parent", created)
+    val uuid = beginVoiceDraft(root)
+    val files = repository.voice.files
+    repository.voice.mark(uuid, DraftIntent.Save)
+    val duration = files.publish(uuid)
+    assertEquals(232L, duration)
+
+    database.close()
+    openRepository()
+    assertEquals(RecordingState.Idle, recoveredController().state.value)
+    repository.voice.save(uuid)
+    assertTrue(repository.voice.drafts().isEmpty())
+    assertFalse(files.file(uuid, "adts").exists())
+    val entry = notes().single()
+    val child = entry.children.single()
+    assertEquals(VoiceAttachment(uuid, child.id, duration), entry.audio[child.id])
+    repository.updateNote(child.id, " caption ", created)
+    assertEquals(uuid, repository.searchNotes(group.id, day, "capt").first().single().audio[child.id]?.uuid)
+    repository.updateNote(child.id, " ", created)
+    repository.promoteChildNote(child.id)
+    repository.transferRootNote(child.id, group.id, day, group.id, day.plusDays(1))
+    assertEquals(uuid, notes(selectedDay = day.plusDays(1)).single().audio[child.id]?.uuid)
+
+    val sibling = beginVoiceDraft(root)
+    repository.voice.mark(sibling, DraftIntent.Save)
+    repository.voice.save(sibling)
+    repository.deleteNote(root)
+    assertFalse(files.file(sibling, "m4a").exists())
+    assertTrue(files.file(uuid, "m4a").exists())
+  }
+
+  @Test
+  fun zipRestoreStagesNewFilesAndRollsBackOnDamage() = runBlocking {
+    val uuid = beginVoiceDraft(null)
+    repository.voice.mark(uuid, DraftIntent.Save)
+    repository.voice.save(uuid)
+    val archive = ByteArrayOutputStream().also { repository.writeBackup(it, zipped = true) }.toByteArray()
+    val original = notes().single()
+    val originalBytes = repository.voice.files.file(uuid, "m4a").readBytes()
+    database.close()
+    assertTrue(context.deleteDatabase(databaseName))
+    assertTrue(repository.voice.files.directory.deleteRecursively())
+    openRepository()
+    assertTrue(notes().isEmpty())
+    repository.importBackup(archive.inputStream())
+    val restored = notes().single()
+    val attachment = restored.audio.values.single()
+    assertEquals(original.note, restored.note)
+    assertEquals(original.audio.values.single().copy(uuid = attachment.uuid), attachment)
+    assertTrue(attachment.uuid != uuid)
+    val files = repository.voice.files
+    assertFalse(files.file(uuid, "m4a").exists())
+    assertArrayEquals(originalBytes, files.file(attachment.uuid, "m4a").readBytes())
+
+    // A complete manifest with unreadable AAC must leave the current database and its audio intact.
+    val broken = ByteArrayOutputStream()
+    java.util.zip.ZipOutputStream(broken).use { zip ->
+      zip.putNextEntry(java.util.zip.ZipEntry("notes.json"))
+      repository.createBackup().writeTo(zip)
+      zip.closeEntry()
+      zip.putNextEntry(java.util.zip.ZipEntry("audio/${attachment.uuid}.m4a"))
+      zip.write(byteArrayOf(1, 2, 3))
+      zip.closeEntry()
+    }
+    assertTrue(runCatching { repository.importBackup(broken.toByteArray().inputStream()) }.isFailure)
+    assertEquals(restored, notes().single())
+    assertEquals(listOf("${attachment.uuid}.m4a"), files.directory.list()?.toList())
+  }
+
+  @Test
+  fun failedMuxKeepsTheOriginalUntilRetryOrDiscard() = runBlocking {
+    val uuid = beginVoiceDraft(null)
+    val files = repository.voice.files
+    val blockedOutput = files.file(uuid, "part")
+    assertTrue(blockedOutput.mkdir())
+    repository.voice.mark(uuid, DraftIntent.Save)
+    assertTrue(runCatching { repository.voice.save(uuid) }.isFailure)
+    assertTrue(files.file(uuid, "adts").exists())
+    assertEquals(DraftIntent.Save, repository.voice.drafts().single().intent)
+    assertTrue(notes().isEmpty())
+    assertTrue(blockedOutput.delete())
+    repository.voice.mark(uuid, DraftIntent.Discard)
+    database.close()
+    openRepository()
+    assertEquals(RecordingState.Idle, recoveredController().state.value)
+    assertTrue(repository.voice.drafts().isEmpty())
+    assertFalse(files.file(uuid, "adts").exists())
+  }
+
+  @Test
+  fun importsLegacyJsonWithoutAnAudioFieldThroughTheBackupReader() = runBlocking {
+    val json = """{
+      "version":1,"groups":[{"id":7,"name":"Archive","iconKey":"star","sortOrder":1}],
+      "notes":[{"id":42,"text":"Legacy","createdAt":"2026-11-23T12:00:00Z","createdZoneId":"UTC",
+      "updatedAt":null,"updatedZoneId":null,"groupId":7,"parentId":null,"day":"2026-11-23","sortOrder":1}]
+    }"""
+    repository.importBackup(json.byteInputStream())
+    val entry = notes(groupId = 7).single()
+    assertEquals(42L, entry.note.id)
+    assertEquals("Legacy", entry.note.text)
+    assertTrue(entry.audio.isEmpty())
+    assertEquals(entry, repository.searchNotes(7, day, "Legacy").first().single())
+  }
+
+  @Test
+  fun restartAfterCommitRemovesLeftoverSourceAndKeepsOnePlayableAttachment() = runBlocking {
+    val uuid = beginVoiceDraft(null)
+    val raw = repository.voice.files.file(uuid, "adts")
+    val bytes = raw.readBytes()
+    repository.voice.mark(uuid, DraftIntent.Save)
+    repository.voice.save(uuid)
+    // Recreate the on-disk state between the Room commit and unlinking the ADTS.
+    raw.writeBytes(bytes)
+    val committed = notes().single()
+    database.close()
+    openRepository()
+    assertEquals(RecordingState.Idle, recoveredController().state.value)
+    assertEquals(committed, notes().single())
+    assertFalse(raw.exists())
+    assertEquals(committed.audio.values.single().durationMs,
+      audioDuration(repository.voice.files.file(uuid, "m4a")))
+  }
+
+  @Test
+  fun recoveryOffersWholeFramesAndWaitsForExplicitSave() = runBlocking {
+    val uuid = beginVoiceDraft(null)
+    database.close()
+    openRepository()
+    val controller = recoveredController()
+    assertEquals(RecordingState.Interrupted(232, null), controller.state.value)
+    assertTrue(notes().isEmpty())
+    withContext(Dispatchers.Main) { controller.finish(true) }
+    withTimeout(5_000) { controller.state.first { it == RecordingState.Idle } }
+    assertEquals(uuid, notes().single().audio.values.single().uuid)
+  }
+
+  @Test
+  fun recoveryAllowsDiscardOfRecordingWithNoCompleteFrame() = runBlocking {
+    val uuid = beginVoiceDraft(null)
+    val raw = repository.voice.files.file(uuid, "adts")
+    raw.writeBytes(byteArrayOf(-1, -15))
+    val controller = recoveredController()
+    assertEquals(RecordingState.Interrupted(0, null), controller.state.value)
+    withContext(Dispatchers.Main) { controller.finish(false) }
+    withTimeout(5_000) { controller.state.first { it == RecordingState.Idle } }
+    assertTrue(notes().isEmpty())
+    assertFalse(raw.exists())
+  }
+
+  private suspend fun recoveredController(): RecordingController {
+    val controller = withContext(Dispatchers.Main) { RecordingController(context, repository.voice) }
+    withTimeout(5_000) { controller.state.first { it != RecordingState.Busy } }
+    return controller
+  }
+
+  private suspend fun beginVoiceDraft(parent: Long?): String {
+    val uuid = UUID.randomUUID().toString()
+    repository.voice.begin(VoiceDraft(uuid, group.id, day, parent, created.dateTime, created.zoneId))
+    repository.voice.files.file(uuid, "adts").writeSilentAdts(frames = 10, truncatedTail = true)
+    return uuid
+  }
+
   private fun openRepository() {
     database = NotesDatabase.open(context, databaseName)
-    repository = RoomNotesRepository(database, context.getSharedPreferences(databaseName, Context.MODE_PRIVATE))
+    val storage = VoiceStorage(database, VoiceFiles(File(context.filesDir, databaseName + "-audio")))
+    repository = RoomNotesRepository(database, context.getSharedPreferences(databaseName, Context.MODE_PRIVATE), storage)
   }
 
   private suspend fun notes(groupId: Long = group.id, selectedDay: LocalDate = day): List<NoteWithChildren> =

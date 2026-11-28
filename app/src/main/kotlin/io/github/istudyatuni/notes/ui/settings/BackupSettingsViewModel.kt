@@ -8,7 +8,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.R
-import io.github.istudyatuni.notes.data.NotesBackup
+import io.github.istudyatuni.notes.data.importBackup
+import io.github.istudyatuni.notes.data.writeBackup
 import io.github.istudyatuni.notes.data.RoomNotesRepository
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -32,12 +33,13 @@ internal class BackupSettingsViewModel(
   private val messages = Channel<Int>(Channel.CONFLATED)
   val feedback = messages.receiveAsFlow()
 
-  fun createBackup(uri: Uri) {
+  val hasAudio = repository.hasAudio
+
+  fun createBackup(uri: Uri, zipped: Boolean) {
     runBackupOperation(R.string.backup_create_error) {
       withContext(Dispatchers.IO) {
-        val backup = repository.createBackup()
         val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Backup file unavailable")
-        output.use(backup::writeTo)
+        output.use { repository.writeBackup(it, zipped) }
       }
       messages.trySend(R.string.backup_created)
     }
@@ -51,7 +53,7 @@ internal class BackupSettingsViewModel(
           if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
         }
       }
-      if (name?.endsWith(".json", ignoreCase = true) == true) {
+      if (name == null || name.substringAfterLast('.').lowercase() in setOf("json", "zip")) {
         savedStateHandle[RESTORE_FILE] = uri
       } else {
         messages.trySend(R.string.backup_json_required)
@@ -69,8 +71,7 @@ internal class BackupSettingsViewModel(
     runBackupOperation(R.string.backup_restore_error) {
       withContext(Dispatchers.IO) {
         val input = contentResolver.openInputStream(uri) ?: throw IOException("Backup file unavailable")
-        val backup = input.use { NotesBackup.readFrom(it) }
-        repository.restoreBackup(backup)
+        input.use { repository.importBackup(it) }
       }
       messages.trySend(R.string.backup_restored)
     }

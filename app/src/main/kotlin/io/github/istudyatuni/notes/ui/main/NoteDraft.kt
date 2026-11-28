@@ -13,10 +13,11 @@ internal data class NoteDraft(
   val created: NoteTimestamp? = null,
   val originalText: String = "",
   val text: String = originalText,
+  val hasAudio: Boolean = false,
 ) : Serializable {
   val rootId: Long? get() = parentId ?: noteId
   val isDirty: Boolean get() = text.trim() != originalText.trim()
-  val canSave: Boolean get() = text.isNotBlank()
+  val canSave: Boolean get() = hasAudio || text.isNotBlank()
 }
 
 internal data class NoteEditorState(

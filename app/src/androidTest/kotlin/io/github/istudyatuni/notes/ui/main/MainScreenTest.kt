@@ -36,11 +36,16 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
+import io.github.istudyatuni.notes.data.VoiceAttachment
+import io.github.istudyatuni.notes.voice.RecordingState
+import io.github.istudyatuni.notes.voice.writeSilentAdts
+import java.util.UUID
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -303,6 +308,80 @@ class MainScreenTest {
     childText.assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_note)).performClick()
     composeTestRule.onNode(hasSetTextAction()).assertIsDisplayed().assert(hasText(root.text))
+  }
+
+  @Test
+  fun enablingPrivacyPausesAudioAndOnlyRevealedCardsCanPlay() {
+    val activity = composeTestRule.activity
+    val app = activity.application as NotesApplication
+    val controller = composeTestRule.runOnIdle { app.recording }
+    composeTestRule.waitUntil(5_000) { controller.state.value == RecordingState.Idle }
+    val uuid = UUID.randomUUID().toString()
+    val files = app.voice.files
+    try {
+      files.file(uuid, "adts").writeSilentAdts(frames = 2500)
+      val audio = VoiceAttachment(uuid, root.id, files.publish(uuid))
+      val entry = NoteWithChildren(root, emptyList(), mapOf(root.id to audio))
+      var privateMode by mutableStateOf(false)
+      composeTestRule.setContent {
+        MainScreen(
+          uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, listOf(entry)),
+          onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+          privateMode = privateMode, onPrivateModeChange = { privateMode = it },
+        )
+      }
+      val play = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_play))
+      play.performClick()
+      composeTestRule.runOnIdle { assertEquals(uuid, controller.playback.playing.value) }
+      composeTestRule.onNodeWithContentDescription(activity.getString(R.string.private_mode)).performClick()
+      play.assertDoesNotExist()
+      composeTestRule.runOnIdle { assertEquals(null, controller.playback.playing.value) }
+
+      val hidden = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_text_hidden), useUnmergedTree = true)
+      hidden.performTouchInput { click() }
+      play.performClick()
+      composeTestRule.runOnIdle { assertEquals(uuid, controller.playback.playing.value) }
+      composeTestRule.onNodeWithText(root.text).performClick()
+      play.assertDoesNotExist()
+      composeTestRule.runOnIdle { assertEquals(null, controller.playback.playing.value) }
+    } finally {
+      composeTestRule.runOnUiThread { controller.playback.stop() }
+      listOf("adts", "part", "m4a").forEach { files.file(uuid, it).delete() }
+    }
+  }
+
+  @Test
+  fun captionlessNotesRetainDurationAndIdentityInSelectionAndReorderModes() {
+    val parent = root.copy(text = "")
+    val child = parent.copy(id = 2, parentId = parent.id, day = null, groupId = null)
+    val entries = listOf(NoteWithChildren(parent, listOf(child), mapOf(
+      parent.id to VoiceAttachment(UUID.randomUUID().toString(), parent.id, 154_000),
+      child.id to VoiceAttachment(UUID.randomUUID().toString(), child.id, 3_661_000),
+    )))
+    var selection by mutableStateOf<NoteSelectionState?>(NoteSelectionState())
+    var reorder by mutableStateOf<NoteReorderState?>(null)
+    val toggled = mutableListOf<Long>()
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+        selectionState = selection, reorderState = reorder,
+        onSelectionAction = { if (it is NoteSelectionAction.Toggle) toggled.add(it.id) },
+      )
+    }
+    val rootSummary = composeTestRule.onNodeWithText("🎙 02:34")
+    val childSummary = composeTestRule.onNodeWithText("🎙 61:01")
+    rootSummary.performClick()
+    childSummary.performClick()
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(parent.id, child.id), toggled)
+      selection = null
+      reorder = NoteReorderState()
+    }
+    rootSummary.assertIsDisplayed()
+    childSummary.assertDoesNotExist()
+    composeTestRule.runOnIdle { reorder = NoteReorderState(parentId = parent.id) }
+    childSummary.assertIsDisplayed()
   }
 
   @Test

@@ -16,6 +16,7 @@ internal data class NotesBackup(
   val version: Int,
   val groups: List<BackupGroup>,
   val notes: List<BackupNote>,
+  val audio: List<VoiceAttachment> = emptyList(),
 ) {
   @OptIn(ExperimentalSerializationApi::class)
   fun writeTo(output: OutputStream) = Json.encodeToStream(this, output)

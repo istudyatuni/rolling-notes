@@ -1,11 +1,9 @@
 package io.github.istudyatuni.notes.data
 
-import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import androidx.room.Relation
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -45,7 +43,7 @@ data class Note(
 )
 
 data class NoteWithChildren(
-  @Embedded val note: Note,
-  @Relation(parentColumn = "id", entityColumn = "parentId")
+  val note: Note,
   val children: List<Note>,
+  val audio: Map<Long, VoiceAttachment> = emptyMap(),
 )

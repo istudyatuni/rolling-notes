@@ -8,7 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Group::class, Note::class, NoteFts::class], version = 2, exportSchema = true)
+@Database(entities = [Group::class, Note::class, NoteFts::class, VoiceAttachment::class, VoiceDraft::class], version = 3, exportSchema = true)
 @TypeConverters(NotesConverters::class)
 internal abstract class NotesDatabase : RoomDatabase() {
   abstract fun notesDao(): NotesDao
@@ -21,9 +21,23 @@ internal abstract class NotesDatabase : RoomDatabase() {
       }
     }
 
+    private val migration2To3 = object : Migration(2, 3) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE audio (uuid TEXT NOT NULL PRIMARY KEY, noteId INTEGER NOT NULL,
+          durationMs INTEGER NOT NULL, FOREIGN KEY(noteId) REFERENCES notes(id) ON DELETE CASCADE)""")
+        db.execSQL("CREATE UNIQUE INDEX index_audio_noteId ON audio(noteId)")
+        db.execSQL("""CREATE TABLE voice_drafts (uuid TEXT NOT NULL PRIMARY KEY, groupId INTEGER NOT NULL,
+          day TEXT NOT NULL, parentId INTEGER, createdAt TEXT NOT NULL, createdZoneId TEXT NOT NULL, intent TEXT NOT NULL,
+          FOREIGN KEY(groupId) REFERENCES note_groups(id) ON DELETE RESTRICT,
+          FOREIGN KEY(parentId) REFERENCES notes(id) ON DELETE RESTRICT)""")
+        db.execSQL("CREATE INDEX index_voice_drafts_groupId ON voice_drafts(groupId)")
+        db.execSQL("CREATE INDEX index_voice_drafts_parentId ON voice_drafts(parentId)")
+      }
+    }
+
     fun open(context: Context, name: String = "notes.db"): NotesDatabase =
       Room.databaseBuilder<NotesDatabase>(context.applicationContext, name)
-        .addMigrations(migration1To2)
+        .addMigrations(migration1To2, migration2To3)
         .addCallback(object : RoomDatabase.Callback() {
           override fun onCreate(db: SupportSQLiteDatabase) {
             db.execSQL("INSERT INTO note_groups (name, iconKey, sortOrder) VALUES (NULL, 'user', 1)")

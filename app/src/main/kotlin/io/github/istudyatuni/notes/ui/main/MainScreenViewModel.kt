@@ -476,6 +476,7 @@ class MainScreenViewModel(
       noteId = note?.id,
       created = if (note == null) currentTimestamp() else null,
       originalText = note?.text.orEmpty(),
+      hasAudio = note != null && content.notes.orEmpty().any { note.id in it.audio },
     )
     requestEditorExit {
       finishSubnoteReordering()
