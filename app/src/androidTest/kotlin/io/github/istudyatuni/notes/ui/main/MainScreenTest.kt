@@ -313,6 +313,56 @@ class MainScreenTest {
   }
 
   @Test
+  fun seekingByTouchPreviewsSilentlyAndPreservesPlaybackState() {
+    val activity = composeTestRule.activity
+    val app = activity.application as NotesApplication
+    val controller = composeTestRule.runOnIdle { app.recording }
+    composeTestRule.waitUntil(5_000) { controller.state.value == RecordingState.Idle }
+    val player = controller.playback
+    val uuid = UUID.randomUUID().toString()
+    val files = app.voice.files
+    try {
+      files.file(uuid, "adts").writeSilentAdts(frames = 2500)
+      val audio = VoiceAttachment(uuid, root.id, files.publish(uuid))
+      showNotes(listOf(NoteWithChildren(root, emptyList(), mapOf(root.id to audio))))
+      val waveform = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_seek), useUnmergedTree = true)
+      val play = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_play))
+
+      waveform.performTouchInput { click(center) }
+      val halfway = composeTestRule.runOnIdle { checkNotNull(player.state.value) }
+      assertEquals(false, halfway.isPlaying)
+      assertEquals(audio.durationMs * 0.5, halfway.positionMs.toDouble(), 100.0)
+      play.performClick()
+      composeTestRule.waitUntil(5_000) { (player.state.value?.positionMs ?: 0L) > halfway.positionMs + 100 }
+
+      waveform.performTouchInput { down(center) }
+      val held = composeTestRule.runOnIdle { checkNotNull(player.state.value) }
+      assertEquals(false, held.isPlaying)
+      waveform.performTouchInput { moveTo(Offset(width * 0.25f, center.y)) }
+      composeTestRule.onNodeWithText(durationLabel(audio.durationMs / 4), useUnmergedTree = true).assertIsDisplayed()
+      composeTestRule.runOnIdle { assertEquals(held, player.state.value) }
+      waveform.performTouchInput { up() }
+      composeTestRule.waitUntil(5_000) {
+        val current = player.state.value
+        current != null && current.isPlaying && current.positionMs in (audio.durationMs / 4 + 100)..<halfway.positionMs
+      }
+
+      composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_pause)).performClick()
+      waveform.performTouchInput {
+        down(center)
+        moveTo(Offset(width * 0.75f, center.y))
+        up()
+      }
+      val paused = composeTestRule.runOnIdle { checkNotNull(player.state.value) }
+      assertEquals(false, paused.isPlaying)
+      assertEquals(audio.durationMs * 0.75, paused.positionMs.toDouble(), 100.0)
+    } finally {
+      composeTestRule.runOnUiThread { player.stop() }
+      listOf("adts", "part", "m4a").forEach { files.file(uuid, it).delete() }
+    }
+  }
+
+  @Test
   fun enablingPrivacyPausesAudioAndOnlyRevealedCardsCanPlay() {
     val activity = composeTestRule.activity
     val app = activity.application as NotesApplication

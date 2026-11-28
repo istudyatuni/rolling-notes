@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,8 +28,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -39,8 +45,12 @@ import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.data.durationLabel
 import io.github.istudyatuni.notes.voice.RecordingController
 import io.github.istudyatuni.notes.voice.RecordingState
+import io.github.istudyatuni.notes.voice.VoicePlayback
 import java.io.Serializable
 import java.time.LocalDate
+import kotlin.math.abs
+import kotlin.math.roundToLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 
@@ -140,29 +150,80 @@ internal fun NoteBody(note: Note, audio: VoiceAttachment?, hidden: Boolean, styl
     player.state.map { it?.takeIf { session -> session.uuid == audio.uuid } }
   }.collectAsStateWithLifecycle(initialValue = null)
   val state by controller.state.collectAsStateWithLifecycle()
+  val enabled = state == RecordingState.Idle
+  val onError = { Toast.makeText(context, R.string.voice_play_error, Toast.LENGTH_SHORT).show() }
+  var preview by remember(player, audio.uuid) { mutableStateOf<Long?>(null) }
   DisposableEffect(player, audio.uuid) { onDispose { player.pause(audio.uuid) } }
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    val position = playback?.positionMs?.coerceIn(0L, audio.durationMs)
+    val position = preview ?: playback?.positionMs?.coerceIn(0L, audio.durationMs)
     Text(durationLabel(position ?: audio.durationMs), style = MaterialTheme.typography.labelLarge)
     val progress = position?.let { it.toFloat() / audio.durationMs.coerceAtLeast(1L) }
     val tint = MaterialTheme.colorScheme.primary
     val muted = tint.copy(alpha = 0.3f)
-    val progressModifier = progress?.let { Modifier.progressSemantics(it) } ?: Modifier
-    Canvas(Modifier.weight(1f).height(24.dp).then(progressModifier)) {
+    val seekLabel = stringResource(R.string.voice_seek)
+    val seekModifier = if (enabled && audio.durationMs > 0) {
+      Modifier.scrubWaveform(audio, player, onError) { preview = it }.semantics {
+        contentDescription = seekLabel
+        setProgress { fraction ->
+          if (!player.beginScrub(audio.uuid, onError)) false else {
+            player.finishScrub(audio.uuid, (fraction.coerceIn(0f, 1f) * audio.durationMs).roundToLong())
+            true
+          }
+        }
+      }
+    } else Modifier
+    Canvas(Modifier.weight(1f).height(48.dp).then(seekModifier).progressSemantics(progress ?: 0f)) {
       val spacing = 5.dp.toPx()
       val pattern = listOf(0.2f, 0.5f, 0.8f, 0.4f, 0.65f, 0.3f, 0.9f)
       repeat((size.width / spacing).toInt()) { index ->
         val x = (index + 0.5f) * spacing
-        val half = size.height * pattern[index % pattern.size] / 2
+        val half = 12.dp.toPx() * pattern[index % pattern.size]
         val barColor = if (progress == null || x <= size.width * progress) tint else muted
         drawLine(barColor, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx(), StrokeCap.Round)
       }
     }
-    IconButton(enabled = state == RecordingState.Idle, onClick = {
-      player.toggle(audio.uuid) { Toast.makeText(context, R.string.voice_play_error, Toast.LENGTH_SHORT).show() }
-    }) {
+    IconButton(enabled = enabled, onClick = { player.toggle(audio.uuid, onError) }) {
       if (playback?.isPlaying == true) Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
       else Icon(Icons.Filled.PlayArrow, stringResource(R.string.voice_play))
+    }
+  }
+}
+
+private fun Modifier.scrubWaveform(
+  audio: VoiceAttachment,
+  player: VoicePlayback,
+  onError: () -> Unit,
+  onPreview: (Long?) -> Unit,
+): Modifier = pointerInput(player, audio.uuid, audio.durationMs) {
+  awaitEachGesture {
+    val down = awaitFirstDown()
+    if (!player.beginScrub(audio.uuid, onError)) return@awaitEachGesture
+    down.consume()
+    fun position(x: Float) = ((x / size.width).coerceIn(0f, 1f) * audio.durationMs).roundToLong()
+    try {
+      onPreview(position(down.position.x))
+      var dragging = false
+      while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+        if (change.isConsumed) break
+        val offset = change.position - down.position
+        if (!dragging && abs(offset.y) > viewConfiguration.touchSlop && abs(offset.y) > abs(offset.x)) break
+        if (abs(offset.x) >= viewConfiguration.touchSlop) dragging = true
+        val target = position(change.position.x)
+        if (!change.pressed) {
+          change.consume()
+          player.finishScrub(audio.uuid, target)
+          break
+        }
+        if (dragging) change.consume()
+        onPreview(target)
+      }
+      player.cancelScrub(audio.uuid)
+    } catch (e: CancellationException) {
+      player.pause(audio.uuid)
+      throw e
+    } finally {
+      onPreview(null)
     }
   }
 }

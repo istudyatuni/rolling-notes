@@ -140,6 +140,7 @@
     <string name="voice_add_child">Записать голосовую подзаметку</string>
     <string name="voice_permission">Для записи нужен доступ к микрофону.</string>
     <string name="voice_play">Воспроизвести запись</string>
+    <string name="voice_seek">Перемотать запись</string>
     <string name="voice_pause">Пауза</string>
     <string name="voice_resume">Возобновить</string>
     <string name="voice_return">Вернуться к записи</string>
