@@ -1,7 +1,7 @@
 <resources>
     <string name="notes_title">Заметки</string>
     <string name="default_group_name">Личное</string>
-    <string name="empty_notes">В группе «%1$s» пока нет заметок за этот день.</string>
+    <string name="empty_notes">В группе «%1$s» нет заметок за этот день.</string>
     <string name="notes_load_error">Не удалось загрузить заметки.</string>
     <string name="search_notes">Поиск по заметкам</string>
     <string name="private_mode">Приватный режим</string>
@@ -14,7 +14,7 @@
     <string name="note_search_error">Не удалось выполнить поиск.</string>
     <string name="notes_all_days">Заметки за все дни</string>
     <string name="choose_date">Выбрать дату</string>
-    <string name="empty_group">В группе «%1$s» пока нет заметок.</string>
+    <string name="empty_group">В группе «%1$s» нет заметок.</string>
     <string name="previous_day">Предыдущий день</string>
     <string name="next_day">Следующий день</string>
     <string name="today">Сегодня</string>
