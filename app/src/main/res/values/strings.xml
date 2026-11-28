@@ -70,6 +70,7 @@
     <string name="export_include_dates">Dates</string>
     <string name="export_include_separators">Separators between notes</string>
     <string name="export_reverse_notes">Reverse note order</string>
+    <string name="export_hide_voice_markers">Hide audio recordings</string>
     <string name="copy_markdown">Copy</string>
     <string name="text_copied">Copied</string>
     <string name="markdown_copy_error">Couldn’t copy the Markdown.</string>

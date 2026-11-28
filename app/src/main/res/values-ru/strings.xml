@@ -72,6 +72,7 @@
     <string name="export_include_dates">Даты</string>
     <string name="export_include_separators">Разделители между заметками</string>
     <string name="export_reverse_notes">Развернуть заметки</string>
+    <string name="export_hide_voice_markers">Скрыть аудио записи</string>
     <string name="copy_markdown">Скопировать</string>
     <string name="text_copied">Скопировано</string>
     <string name="markdown_copy_error">Не удалось скопировать Markdown.</string>

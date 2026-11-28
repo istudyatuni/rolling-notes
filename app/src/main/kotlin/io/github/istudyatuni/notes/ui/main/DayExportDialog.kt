@@ -91,6 +91,13 @@ internal fun DayExportDialog(
             checked = options.reverseNotes,
             onCheckedChange = { checked -> onOptionsChange { it.copy(reverseNotes = checked) } },
           )
+          if (preview.hasAudio) {
+            ExportSwitch(
+              label = stringResource(R.string.export_hide_voice_markers),
+              checked = options.hideVoiceMarkers,
+              onCheckedChange = { checked -> onOptionsChange { it.copy(hideVoiceMarkers = checked) } },
+            )
+          }
         }
         state == DayExportState.Loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
           CircularProgressIndicator()

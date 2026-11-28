@@ -56,6 +56,33 @@ class DayMarkdownTest {
   }
 
   @Test
+  fun hidesRecordingMarkersAndKeepsCaptionsBeforeFormattingCardsAndDates() {
+    val spoken = first.copy(text = "Spoken caption")
+    val textChild = first.copy(id = 3, parentId = spoken.id, day = null, text = "Written reply")
+    val voiceChild = textChild.copy(id = 4, text = "")
+    val mixed = NoteWithChildren(spoken, listOf(textChild, voiceChild), mapOf(
+      spoken.id to VoiceAttachment("root", spoken.id, 1000),
+      voiceChild.id to VoiceAttachment("child", voiceChild.id, 2000),
+    ))
+    val older = spoken.copy(id = 5, day = day.minusDays(1), text = "")
+    val onlyVoice = NoteWithChildren(older, emptyList(), mapOf(older.id to VoiceAttachment("older", older.id, 3000)))
+    val notes = listOf(onlyVoice, mixed)
+    val options = MarkdownExportOptions(hideVoiceMarkers = true)
+    assertEquals(
+      MarkdownPreview("---\ndate: 2026-11-26\ngroup: \"Personal\"\n---\n\nSpoken caption\n\n- Written reply\n", hasMultipleDays = false, hasAudio = true),
+      formatDayMarkdown(null, "Personal", notes, options),
+    )
+    val captionedChild = voiceChild.copy(text = "Child caption")
+    val silentRoot = mixed.copy(note = spoken.copy(text = ""), children = listOf(captionedChild))
+    assertEquals("- Child caption\n", formatDayMarkdown(day, "", listOf(silentRoot), options.copy(includeHeader = false)).text)
+    val withoutHeader = options.copy(includeHeader = false)
+    assertEquals(MarkdownPreview("", hasMultipleDays = false, hasAudio = true),
+      formatDayMarkdown(null, "Personal", notes, withoutHeader, selectedIds = setOf(voiceChild.id)))
+    assertEquals(MarkdownPreview("- Written reply\n", hasMultipleDays = false, hasAudio = false),
+      formatDayMarkdown(null, "Personal", notes, withoutHeader, selectedIds = setOf(textChild.id)))
+  }
+
+  @Test
   fun exportsOnlyCheckedCardsAndSubnotesAcrossDays() {
     val child = first.copy(id = 3, text = "Child\nContinuation", groupId = null, day = null, parentId = first.id)
     val older = first.copy(id = 4, text = "Older", day = day.minusDays(1))
@@ -68,6 +95,7 @@ class DayMarkdownTest {
       MarkdownPreview(
         "---\ndates:\n  - 2026-11-26\n  - 2026-11-25\ngroup: \"Personal\"\n---\n\n- Child\n  Continuation\n\n---\n\nOlder\n",
         hasMultipleDays = true,
+        hasAudio = false,
       ),
       formatDayMarkdown(null, "Personal", notes, options, selectedIds = setOf(child.id, older.id)),
     )
@@ -75,6 +103,7 @@ class DayMarkdownTest {
       MarkdownPreview(
         "---\ndate: 2026-11-26\ngroup: \"Personal\"\n---\n\n${first.text}\n\n- Child\n  Continuation\n",
         hasMultipleDays = false,
+        hasAudio = false,
       ),
       formatDayMarkdown(null, "Personal", notes, selectedIds = setOf(first.id, child.id)),
     )

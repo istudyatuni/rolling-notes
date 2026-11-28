@@ -97,7 +97,8 @@ class RoomNotesRepositoryTest {
     repository.updateMarkdownExportOptions { it.copy(includeSeparators = false) }
     repository.updateMarkdownExportOptions { it.copy(reverseNotes = true) }
     repository.updateMarkdownExportOptions { it.copy(includeDates = false) }
-    val saved = MarkdownExportOptions(includeHeader = false, includeSeparators = false, reverseNotes = true, includeDates = false)
+    repository.updateMarkdownExportOptions { it.copy(hideVoiceMarkers = true) }
+    val saved = MarkdownExportOptions(includeHeader = false, includeSeparators = false, reverseNotes = true, includeDates = false, hideVoiceMarkers = true)
     assertEquals(saved, repository.markdownExportOptions.value)
 
     database.close()

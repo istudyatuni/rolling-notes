@@ -6,7 +6,8 @@ import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.durationLabel
 import java.time.LocalDate
 
-internal data class MarkdownPreview(val text: String, val hasMultipleDays: Boolean)
+internal data class MarkdownPreview(val text: String, val hasMultipleDays: Boolean, val hasAudio: Boolean)
+private data class MarkdownCard(val day: LocalDate?, val text: String?, val children: List<String>)
 
 internal fun formatDayMarkdown(
   day: LocalDate?,
@@ -15,11 +16,22 @@ internal fun formatDayMarkdown(
   options: MarkdownExportOptions = MarkdownExportOptions(),
   selectedIds: Set<Long>? = null,
 ): MarkdownPreview {
-  val cards = if (selectedIds == null) notes else notes.filter { entry ->
-    entry.note.id in selectedIds || entry.children.any { it.id in selectedIds }
+  var hasAudio = false
+  val cards = notes.mapNotNull { entry ->
+    fun rendered(note: Note): String? {
+      if (selectedIds != null && note.id !in selectedIds) return null
+      val attachment = entry.audio[note.id] ?: return note.text
+      hasAudio = true
+      if (options.hideVoiceMarkers) return note.text.ifEmpty { null }
+      val marker = "🎙 " + durationLabel(attachment.durationMs)
+      return if (note.text.isEmpty()) marker else "${note.text}\n$marker"
+    }
+    val text = rendered(entry.note)
+    val children = entry.children.sortedBy(Note::sortOrder).mapNotNull(::rendered)
+    if (text == null && children.isEmpty()) null else MarkdownCard(entry.note.day, text, children)
   }
   val orderedNotes = if (options.reverseNotes) cards.asReversed() else cards
-  val days = day?.let { listOf(it) } ?: orderedNotes.mapNotNull { it.note.day }.distinct()
+  val days = day?.let { listOf(it) } ?: orderedNotes.mapNotNull { it.day }.distinct()
   val hasMultipleDays = days.size > 1
   val text = buildString {
     if (options.includeHeader) {
@@ -37,9 +49,9 @@ internal fun formatDayMarkdown(
     }
 
     var previousDay: LocalDate? = null
-    orderedNotes.forEachIndexed { index, entry ->
+    orderedNotes.forEachIndexed { index, card ->
       if (options.includeHeader || index > 0) appendLine()
-      val noteDay = entry.note.day ?: day
+      val noteDay = card.day ?: day
       if (hasMultipleDays && options.includeDates && noteDay != null && noteDay != previousDay) {
         appendLine("## $noteDay")
         appendLine()
@@ -48,26 +60,20 @@ internal fun formatDayMarkdown(
         appendLine()
       }
       previousDay = noteDay
-      val children = if (selectedIds == null) entry.children else entry.children.filter { it.id in selectedIds }
-      if (selectedIds == null || entry.note.id in selectedIds) {
-        appendLine(entry.markdown(entry.note))
-        if (children.isNotEmpty()) appendLine()
+      if (card.text != null) {
+        appendLine(card.text)
+        if (card.children.isNotEmpty()) appendLine()
       }
-      for (child in children.sortedBy(Note::sortOrder)) {
-        entry.markdown(child).lineSequence().joinTo(this, separator = "\n  ", prefix = "- ", postfix = "\n")
+      for (child in card.children) {
+        child.lineSequence().joinTo(this, separator = "\n  ", prefix = "- ", postfix = "\n")
       }
     }
   }
-  return MarkdownPreview(text, hasMultipleDays)
+  return MarkdownPreview(text, hasMultipleDays, hasAudio)
 }
 
 internal fun NoteWithChildren.summary(note: Note): String =
   note.text.ifEmpty { audio[note.id]?.let { "🎙 " + durationLabel(it.durationMs) }.orEmpty() }
-
-private fun NoteWithChildren.markdown(note: Note): String {
-  val attachment = audio[note.id] ?: return note.text
-  return listOf(note.text, "🎙 " + durationLabel(attachment.durationMs)).filter { it.isNotEmpty() }.joinToString("\n")
-}
 
 private fun String.yamlString(): String = buildString {
   append('"')
