@@ -518,7 +518,7 @@ class RoomNotesRepositoryTest {
     repository.updateNote(child.noteId, "Child caption", created)
 
     for (audio in listOf(parent, child)) {
-      repository.deleteAudio(audio, "[аудио удалено]", created)
+      checkNotNull(repository.deleteAudio(audio, "[аудио удалено]", created)).close()
       assertFalse(repository.voice.files.file(audio.uuid, "m4a").exists())
     }
     val entry = notes().single()
@@ -534,7 +534,7 @@ class RoomNotesRepositoryTest {
     val child = saveVoice(parent)
 
     for (audio in listOf(root, child)) {
-      repository.deleteAudio(audio, "[аудио удалено]", created)
+      checkNotNull(repository.deleteAudio(audio, "[аудио удалено]", created)).close()
       assertNull(database.notesDao().findNote(audio.noteId))
       assertFalse(repository.voice.files.file(audio.uuid, "m4a").exists())
     }
@@ -546,7 +546,7 @@ class RoomNotesRepositoryTest {
     val parent = saveVoice()
     val child = saveVoice(parent.noteId)
 
-    repository.deleteAudio(parent, "[аудио удалено]", created)
+    checkNotNull(repository.deleteAudio(parent, "[аудио удалено]", created)).close()
     val entry = notes().single()
     assertEquals(parent.noteId, entry.note.id)
     assertEquals("[аудио удалено]", entry.note.text)
@@ -554,6 +554,51 @@ class RoomNotesRepositoryTest {
     assertEquals(mapOf(child.noteId to child), entry.audio)
     assertFalse(repository.voice.files.file(parent.uuid, "m4a").exists())
     assertTrue(repository.voice.files.file(child.uuid, "m4a").exists())
+  }
+
+  @Test
+  fun undoAudioDeletionRestoresTheRecordingAndTheOriginalNoteTree() = runBlocking {
+    val parent = saveVoice()
+    val child = saveVoice(parent.noteId)
+    val leaf = saveVoice()
+    val updated = created.copy(dateTime = created.dateTime.plusMinutes(1))
+
+    suspend fun deleteAndUndo(audio: VoiceAttachment) {
+      val before = notes()
+      val file = repository.voice.files.file(audio.uuid, "m4a")
+      val bytes = file.readBytes()
+      checkNotNull(repository.deleteAudio(audio, "[аудио удалено]", updated)).use { deletion ->
+        assertFalse(file.exists())
+        assertFalse(repository.createBackup().audio.contains(audio))
+        repository.voice.exclusive { repository.voice.collectOrphans() }
+        deletion.undo()
+      }
+      assertEquals(before, notes())
+      assertArrayEquals(bytes, file.readBytes())
+    }
+
+    deleteAndUndo(parent)
+    deleteAndUndo(child)
+    deleteAndUndo(leaf)
+    repository.updateNote(child.noteId, "Caption", created)
+    deleteAndUndo(child)
+  }
+
+  @Test
+  fun undoAudioDeletionKeepsNewerCaptionsAndNotesInReusedPositions() = runBlocking {
+    val parent = saveVoice()
+    val child = saveVoice(parent.noteId)
+    checkNotNull(repository.deleteAudio(child, "[аудио удалено]", created)).use { deletion ->
+      val sibling = repository.addChildNote(parent.noteId, "New child", created)
+      deletion.undo()
+      assertEquals(listOf(sibling, child.noteId), notes().single().children.map { it.id })
+    }
+    checkNotNull(repository.deleteAudio(parent, "[аудио удалено]", created)).use { deletion ->
+      repository.updateNote(parent.noteId, "New caption", created)
+      deletion.undo()
+      assertEquals("New caption", notes().single().note.text)
+      assertEquals(parent, notes().single().audio[parent.noteId])
+    }
   }
 
   @Test

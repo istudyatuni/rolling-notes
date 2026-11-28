@@ -2,6 +2,8 @@ package io.github.istudyatuni.notes.data
 
 import android.content.SharedPreferences
 import androidx.room.withTransaction
+import java.io.Closeable
+import java.io.FileInputStream
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
@@ -43,8 +45,12 @@ interface NotesRepository {
   suspend fun promoteChildNote(id: Long): NotePromotion?
   suspend fun undoPromotion(promotion: NotePromotion)
   suspend fun deleteNote(id: Long)
-  suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp)
+  suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp): AudioDeletion?
   suspend fun deleteNotes(ids: Set<Long>)
+}
+
+interface AudioDeletion : Closeable {
+  suspend fun undo()
 }
 
 data class NotePromotion(
@@ -69,6 +75,7 @@ internal class RoomNotesRepository(
   val voice: VoiceStorage,
 ) : NotesRepository {
   private val dao = database.notesDao()
+  private var backupGeneration = 0L
   private val selection = MutableStateFlow(preferences.getLong(SELECTED_GROUP_KEY, 0).takeIf { it != 0L })
   override val selectedGroupId: StateFlow<Long?> = selection.asStateFlow()
   private val mutablePrivateMode = MutableStateFlow(preferences.getBoolean(PRIVATE_MODE_KEY, false))
@@ -165,6 +172,7 @@ internal class RoomNotesRepository(
       dao.insertGroups(groups)
       dao.insertNotes(ordered)
       backup.audio.forEach { dao.insertAudio(it) }
+      backupGeneration++
     }
   }
 
@@ -359,14 +367,7 @@ internal class RoomNotesRepository(
   override suspend fun undoPromotion(promotion: NotePromotion) {
     database.withTransaction {
       val (id, parentId, order, groupId, day) = promotion
-      val siblings = dao.childPositions(parentId)
-      if (siblings.any { it.sortOrder == order }) {
-        if (order <= Long.MAX_VALUE - siblings.size) {
-          shiftConsecutivePositions(siblings.asReversed().dropWhile { it.sortOrder < order }, order, 1)
-        } else {
-          shiftConsecutivePositions(siblings.dropWhile { it.sortOrder > order }, order, -1)
-        }
-      }
+      freeNotePosition(dao.childPositions(parentId), order)
       check(dao.restoreChildNote(id, parentId, order, groupId, day) == 1) { "Note can no longer be restored" }
     }
   }
@@ -378,6 +379,15 @@ internal class RoomNotesRepository(
     for (index in count - 1 downTo 0) {
       val position = positions[index]
       dao.updateNoteOrder(position.id, position.sortOrder + step)
+    }
+  }
+
+  private suspend fun freeNotePosition(siblings: List<NotePosition>, order: Long) {
+    if (siblings.none { it.sortOrder == order }) return
+    if (order <= Long.MAX_VALUE - siblings.size) {
+      shiftConsecutivePositions(siblings.asReversed().dropWhile { it.sortOrder < order }, order, 1)
+    } else {
+      shiftConsecutivePositions(siblings.dropWhile { it.sortOrder > order }, order, -1)
     }
   }
 
@@ -397,19 +407,72 @@ internal class RoomNotesRepository(
 
   override suspend fun deleteNote(id: Long) = deleteNotes(setOf(id))
 
-  override suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp) {
-    voice.exclusive {
-      database.withTransaction {
-        val id = audio.noteId
-        if (dao.deleteAudio(id, audio.uuid) == 0) return@withTransaction
-        val note = checkNotNull(dao.findNote(id))
-        if (note.text.isBlank() && dao.maxChildOrder(id) == null) {
-          dao.deleteNotes(listOf(id))
-        } else {
-          dao.updateNote(id, note.text.ifBlank { placeholder }, updated.dateTime, updated.zoneId)
+  override suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp): AudioDeletion? {
+    // An open descriptor keeps the unlinked recording alive until dismissal, even during orphan collection.
+    var retainedFile: FileInputStream? = null
+    try {
+      return voice.exclusive {
+        val deletion = database.withTransaction {
+          val id = audio.noteId
+          if (dao.deleteAudio(id, audio.uuid) == 0) return@withTransaction null
+          val note = checkNotNull(dao.findNote(id))
+          val file = voice.files.file(audio.uuid, "m4a")
+          val stream = if (file.exists()) file.inputStream() else null
+          retainedFile = stream
+          val remaining = if (note.text.isBlank() && dao.maxChildOrder(id) == null) {
+            dao.deleteNotes(listOf(id))
+            null
+          } else {
+            val text = note.text.ifBlank { placeholder }
+            dao.updateNote(id, text, updated.dateTime, updated.zoneId)
+            note.copy(text = text, updatedAt = updated.dateTime, updatedZoneId = updated.zoneId)
+          }
+          stream?.let { DeletedAudio(audio, note, remaining, it, backupGeneration) }
         }
+        voice.collectOrphans()
+        deletion
       }
-      voice.collectOrphans()
+    } catch (failure: Throwable) {
+      retainedFile?.close()
+      throw failure
+    }
+  }
+
+  private inner class DeletedAudio(
+    private val audio: VoiceAttachment,
+    private val original: Note,
+    private val remaining: Note?,
+    private val stream: FileInputStream,
+    private val generation: Long,
+  ) : AudioDeletion {
+    override fun close() = stream.close()
+
+    override suspend fun undo() = voice.exclusive {
+      check(stream.channel.isOpen && generation == backupGeneration)
+      val file = voice.files.file(audio.uuid, "m4a")
+      try {
+        if (!file.exists()) {
+          stream.channel.position(0)
+          file.outputStream().use { stream.copyTo(it) }
+        }
+        database.withTransaction {
+          if (remaining == null) {
+            val siblings = original.parentId?.let { dao.childPositions(it) }
+              ?: dao.rootPositions(checkNotNull(original.groupId), checkNotNull(original.day))
+            freeNotePosition(siblings, original.sortOrder)
+            dao.insertNote(original)
+          } else {
+            val current = checkNotNull(dao.findNote(original.id))
+            if (current.text == remaining.text && current.updatedAt == remaining.updatedAt &&
+              current.updatedZoneId == remaining.updatedZoneId) {
+              dao.updateNote(original.id, original.text, original.updatedAt, original.updatedZoneId)
+            }
+          }
+          dao.insertAudio(audio)
+        }
+      } finally {
+        voice.collectOrphans()
+      }
     }
   }
 

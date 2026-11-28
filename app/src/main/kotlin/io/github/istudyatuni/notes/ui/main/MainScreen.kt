@@ -130,16 +130,16 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val privateMode by viewModel.privateMode.collectAsStateWithLifecycle()
   val snackbarHost = remember { SnackbarHostState() }
-  val undoablePromotion by viewModel.undoablePromotion.collectAsStateWithLifecycle()
-  LaunchedEffect(undoablePromotion) {
-    val promotion = undoablePromotion ?: return@LaunchedEffect
+  val undoSnackbar by viewModel.undoSnackbar.collectAsStateWithLifecycle()
+  LaunchedEffect(undoSnackbar) {
+    val snackbar = undoSnackbar ?: return@LaunchedEffect
     val result = snackbarHost.showSnackbar(
-      message = context.getString(R.string.subnote_promoted),
-      actionLabel = context.getString(R.string.restore_subnote),
+      message = context.getString(snackbar.message),
+      actionLabel = context.getString(snackbar.actionLabel),
       withDismissAction = true,
       duration = SnackbarDuration.Indefinite,
     )
-    viewModel.finishPromotionSnackbar(promotion, undo = result == SnackbarResult.ActionPerformed)
+    viewModel.finishUndoSnackbar(snackbar, undo = result == SnackbarResult.ActionPerformed)
   }
   MainScreen(
     recording = (context.applicationContext as NotesApplication).recording,
@@ -358,6 +358,7 @@ internal fun MainScreen(
         val error = when {
           editorState.error == NoteEditorError.Promote -> R.string.promote_subnote_error
           editorState.error == NoteEditorError.UndoPromotion -> R.string.undo_promotion_error
+          editorState.error == NoteEditorError.UndoAudio -> R.string.undo_audio_error
           editorState.error == NoteEditorError.Delete && editorState.draft == null -> R.string.note_delete_error
           selectionState?.status == NoteSelectionStatus.DeleteFailed -> R.string.note_delete_error
           rootReorder?.status == NoteReorderStatus.Failed -> R.string.note_reorder_error

@@ -2,6 +2,7 @@ package io.github.istudyatuni.notes.ui.main
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import io.github.istudyatuni.notes.data.AudioDeletion
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.GroupDeletionResult
 import io.github.istudyatuni.notes.data.GroupWithNoteStatus
@@ -492,6 +493,30 @@ class MainScreenViewModelTest {
     }
   }
 
+  @Test
+  fun onlyTheCurrentAudioSnackbarCanUndoItsDeletion() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    try {
+      fun delete(id: Long): UndoSnackbar {
+        val audio = VoiceAttachment("audio-$id", id, 1000)
+        viewModel.onEditorAction(NoteEditorAction.DeleteAudio(audio, "[audio deleted]"))
+        runCurrent()
+        return checkNotNull(viewModel.undoSnackbar.value)
+      }
+      val first = delete(1)
+      val second = delete(2)
+      viewModel.finishUndoSnackbar(first, undo = true)
+      viewModel.finishUndoSnackbar(second, undo = true)
+      runCurrent()
+      viewModel.finishUndoSnackbar(delete(3), undo = false)
+      assertEquals(listOf(2L), repository.restoredAudio)
+      assertEquals(listOf(1L, 2L, 3L), repository.releasedAudio)
+      assertNull(viewModel.undoSnackbar.value)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
   private fun assertLoaded(viewModel: MainScreenViewModel, group: Group, day: LocalDate?, today: LocalDate) {
     assertEquals(MainScreenUiState.Content(groups, group, day, today, emptyList()), viewModel.uiState.value)
     assertEquals(group.id to day, repository.requestedDay)
@@ -510,6 +535,8 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   var deletedIds: Set<Long>? = null
     private set
   var failNextWrite = false
+  val restoredAudio = mutableListOf<Long>()
+  val releasedAudio = mutableListOf<Long>()
   var notesForDay: (Long, LocalDate?) -> List<NoteWithChildren> = { _, _ -> emptyList() }
   override val selectedGroupId = MutableStateFlow<Long?>(null)
   override val privateMode = MutableStateFlow(false)
@@ -584,8 +611,11 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
     deletedId = id
   }
 
-  override suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp) =
-    error("Audio deletion not configured")
+  override suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp): AudioDeletion =
+    object : AudioDeletion {
+      override suspend fun undo() { restoredAudio.add(audio.noteId) }
+      override fun close() { releasedAudio.add(audio.noteId) }
+    }
 
   override suspend fun deleteNotes(ids: Set<Long>) {
     if (failNextWrite) {

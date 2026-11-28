@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
-import io.github.istudyatuni.notes.data.NotePromotion
+import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
@@ -41,8 +41,8 @@ class MainScreenViewModel(
 
   private val mutableEditorState = MutableStateFlow(NoteEditorState(draft = savedStateHandle[DRAFT_KEY]))
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
-  private val mutableUndoablePromotion = MutableStateFlow<NotePromotion?>(null)
-  internal val undoablePromotion = mutableUndoablePromotion.asStateFlow()
+  private val mutableUndoSnackbar = MutableStateFlow<UndoSnackbar?>(null)
+  internal val undoSnackbar = mutableUndoSnackbar.asStateFlow()
   private val mutableReorderState = MutableStateFlow<NoteReorderState?>(null)
   internal val reorderState: StateFlow<NoteReorderState?> = mutableReorderState.asStateFlow()
   private val reorderBlocksOtherModes: Boolean
@@ -422,7 +422,14 @@ class MainScreenViewModel(
         finishSubnoteReordering()
         writeNote(NoteEditorError.Promote) {
           val promotion = notesRepository.promoteChildNote(action.id)
-          mutableUndoablePromotion.value = promotion
+          if (promotion != null) {
+            mutableUndoSnackbar.value = UndoSnackbar(
+              R.string.subnote_promoted, R.string.restore_subnote, NoteEditorError.UndoPromotion,
+            ) {
+              notesRepository.undoPromotion(promotion)
+              promotion.parentId
+            }
+          }
           promotion?.noteId
         }
       }
@@ -430,7 +437,15 @@ class MainScreenViewModel(
       is NoteEditorAction.DeleteAudio -> requestEditorExit {
         finishSubnoteReordering()
         writeNote(NoteEditorError.Delete) {
-          notesRepository.deleteAudio(action.audio, action.placeholder, currentTimestamp())
+          val deletion = notesRepository.deleteAudio(action.audio, action.placeholder, currentTimestamp())
+          if (deletion != null) {
+            mutableUndoSnackbar.value = UndoSnackbar(
+              R.string.audio_deleted, R.string.undo_audio_deletion, NoteEditorError.UndoAudio, deletion::close,
+            ) {
+              deletion.undo()
+              null
+            }
+          }
           null
         }
       }
@@ -492,18 +507,29 @@ class MainScreenViewModel(
     }
   }
 
-  internal fun finishPromotionSnackbar(promotion: NotePromotion, undo: Boolean) {
-    if (!mutableUndoablePromotion.compareAndSet(promotion, null) || !undo) return
-    writeNote(NoteEditorError.UndoPromotion) {
-      notesRepository.undoPromotion(promotion)
-      promotion.parentId
+  internal fun finishUndoSnackbar(snackbar: UndoSnackbar, undo: Boolean) {
+    if (!mutableUndoSnackbar.compareAndSet(snackbar, null)) return
+    if (undo) {
+      writeNote(snackbar.error) {
+        try {
+          snackbar.undo()
+        } finally {
+          snackbar.dismiss()
+        }
+      }
+    } else {
+      snackbar.dismiss()
     }
+  }
+
+  override fun onCleared() {
+    mutableUndoSnackbar.value?.dismiss()
   }
 
   private fun requestEditorExit(action: (() -> Unit)? = null) {
     val state = editorState.value
     if (state.isWriting || state.dialog != null) return
-    mutableUndoablePromotion.value = null
+    mutableUndoSnackbar.value?.let { finishUndoSnackbar(it, undo = false) }
     if (state.draft?.isDirty == true) {
       pendingAction = action
       mutableEditorState.update { it.copy(dialog = NoteEditorDialog.UnsavedChanges) }
@@ -572,6 +598,14 @@ class MainScreenViewModel(
 
 private const val ALL_DAYS_KEY = "showAllDays"
 private const val DRAFT_KEY = "noteDraft"
+
+internal class UndoSnackbar(
+  val message: Int,
+  val actionLabel: Int,
+  val error: NoteEditorError,
+  val dismiss: () -> Unit = {},
+  val undo: suspend () -> Long?,
+)
 
 internal enum class NoteTransferKind { Group, Date }
 

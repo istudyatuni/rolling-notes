@@ -31,7 +31,7 @@ internal data class NoteEditorState(
 
 internal enum class NoteEditorDialog { UnsavedChanges, Delete }
 
-internal enum class NoteEditorError { Save, Delete, Promote, UndoPromotion }
+internal enum class NoteEditorError { Save, Delete, Promote, UndoPromotion, UndoAudio }
 
 internal sealed interface NoteEditorAction {
   data object Add : NoteEditorAction
