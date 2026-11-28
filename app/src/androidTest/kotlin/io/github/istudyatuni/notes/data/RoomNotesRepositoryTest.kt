@@ -79,13 +79,14 @@ class RoomNotesRepositoryTest {
 
   @Test
   fun persistsMarkdownExportOptionsWhenReopeningRepository() {
-    val defaults = MarkdownExportOptions(includeHeader = true, includeSeparators = true, reverseNotes = false)
+    val defaults = MarkdownExportOptions(includeHeader = true, includeSeparators = true, reverseNotes = false, includeDates = true)
     assertEquals(defaults, repository.markdownExportOptions.value)
 
     repository.updateMarkdownExportOptions { it.copy(includeHeader = false) }
     repository.updateMarkdownExportOptions { it.copy(includeSeparators = false) }
     repository.updateMarkdownExportOptions { it.copy(reverseNotes = true) }
-    val saved = MarkdownExportOptions(includeHeader = false, includeSeparators = false, reverseNotes = true)
+    repository.updateMarkdownExportOptions { it.copy(includeDates = false) }
+    val saved = MarkdownExportOptions(includeHeader = false, includeSeparators = false, reverseNotes = true, includeDates = false)
     assertEquals(saved, repository.markdownExportOptions.value)
 
     database.close()

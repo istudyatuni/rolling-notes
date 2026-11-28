@@ -52,6 +52,7 @@ data class MarkdownExportOptions(
   val includeHeader: Boolean = true,
   val includeSeparators: Boolean = true,
   val reverseNotes: Boolean = false,
+  val includeDates: Boolean = true,
 )
 
 internal class RoomNotesRepository(
@@ -69,6 +70,7 @@ internal class RoomNotesRepository(
         includeHeader = preferences.getBoolean(EXPORT_INCLUDE_HEADER_KEY, defaults.includeHeader),
         includeSeparators = preferences.getBoolean(EXPORT_INCLUDE_SEPARATORS_KEY, defaults.includeSeparators),
         reverseNotes = preferences.getBoolean(EXPORT_REVERSE_NOTES_KEY, defaults.reverseNotes),
+        includeDates = preferences.getBoolean(EXPORT_INCLUDE_DATES_KEY, defaults.includeDates),
       )
     },
   )
@@ -97,6 +99,7 @@ internal class RoomNotesRepository(
       .putBoolean(EXPORT_INCLUDE_HEADER_KEY, options.includeHeader)
       .putBoolean(EXPORT_INCLUDE_SEPARATORS_KEY, options.includeSeparators)
       .putBoolean(EXPORT_REVERSE_NOTES_KEY, options.reverseNotes)
+      .putBoolean(EXPORT_INCLUDE_DATES_KEY, options.includeDates)
       .apply()
     mutableMarkdownExportOptions.value = options
   }
@@ -387,4 +390,5 @@ private const val PRIVATE_MODE_KEY = "private_mode"
 private const val EXPORT_INCLUDE_HEADER_KEY = "markdown_export_include_header"
 private const val EXPORT_INCLUDE_SEPARATORS_KEY = "markdown_export_include_separators"
 private const val EXPORT_REVERSE_NOTES_KEY = "markdown_export_reverse_notes"
+private const val EXPORT_INCLUDE_DATES_KEY = "markdown_export_include_dates"
 private val searchWord = Regex("[\\p{L}\\p{N}\\p{Co}][\\p{L}\\p{N}\\p{M}\\p{Co}]*")

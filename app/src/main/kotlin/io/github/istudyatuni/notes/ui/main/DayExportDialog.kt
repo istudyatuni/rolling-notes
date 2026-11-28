@@ -39,7 +39,7 @@ internal fun DayExportDialog(
 ) {
   val context = LocalContext.current
   val title = stringResource(R.string.markdown_preview)
-  val markdown = if (state is DayExportState.Ready) {
+  val preview = if (state is DayExportState.Ready) {
     val groupName = state.group.displayName()
     remember(state, groupName, options) {
       formatDayMarkdown(state.day, groupName, state.notes, options, state.selectedIds)
@@ -53,17 +53,17 @@ internal fun DayExportDialog(
     title = { Text(title) },
     text = {
       when {
-        markdown != null -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          if (markdown.isNotEmpty() && privateMode) {
+        preview != null -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          if (preview.text.isNotEmpty() && privateMode) {
             Text(stringResource(R.string.note_text_hidden), style = MaterialTheme.typography.bodyMedium)
-          } else if (markdown.isNotEmpty()) {
+          } else if (preview.text.isNotEmpty()) {
             SelectionContainer(
               modifier = Modifier.fillMaxWidth()
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
             ) {
               Text(
-                text = markdown,
+                text = preview.text,
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodyMedium,
               )
@@ -74,6 +74,13 @@ internal fun DayExportDialog(
             checked = options.includeHeader,
             onCheckedChange = { checked -> onOptionsChange { it.copy(includeHeader = checked) } },
           )
+          if (preview.hasMultipleDays) {
+            ExportSwitch(
+              label = stringResource(R.string.export_include_dates),
+              checked = options.includeDates,
+              onCheckedChange = { checked -> onOptionsChange { it.copy(includeDates = checked) } },
+            )
+          }
           ExportSwitch(
             label = stringResource(R.string.export_include_separators),
             checked = options.includeSeparators,
@@ -95,10 +102,10 @@ internal fun DayExportDialog(
       TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
     },
     confirmButton = {
-      if (markdown != null) {
+      if (preview != null) {
         TextButton(
-          enabled = markdown.isNotEmpty(),
-          onClick = { copyTextToClipboard(context, title, markdown, R.string.markdown_copy_error) },
+          enabled = preview.text.isNotEmpty(),
+          onClick = { copyTextToClipboard(context, title, preview.text, R.string.markdown_copy_error) },
         ) {
           Text(stringResource(R.string.copy_markdown))
         }

@@ -34,10 +34,10 @@ class DayMarkdownTest {
     val cardWithChildren = "Moved to the first position\nSecond line\n\n" +
       "- First subnote\n  Continuation\n  \n  After a blank line\n- Second subnote\n"
 
-    assertEquals(header + "Top card\n\n---\n\n" + cardWithChildren, formatDayMarkdown(day, "Личное", notes))
+    assertEquals(header + "Top card\n\n---\n\n" + cardWithChildren, formatDayMarkdown(day, "Личное", notes).text)
     assertEquals(
       header + cardWithChildren + "\n---\n\nTop card\n",
-      formatDayMarkdown(day, "Личное", notes, MarkdownExportOptions(reverseNotes = true)),
+      formatDayMarkdown(day, "Личное", notes, MarkdownExportOptions(reverseNotes = true)).text,
     )
   }
 
@@ -49,13 +49,43 @@ class DayMarkdownTest {
       NoteWithChildren(first, listOf(child, child.copy(id = 5, text = "Sibling"))),
       NoteWithChildren(older, listOf(child.copy(id = 6, parentId = older.id, text = "Other child"))),
     )
+    val options = MarkdownExportOptions(includeDates = false)
     assertEquals(
-      "---\ndates: [2026-11-26, 2026-11-25]\ngroup: \"Personal\"\n---\n\n- Child\n  Continuation\n\n---\n\nOlder\n",
-      formatDayMarkdown(null, "Personal", notes, selectedIds = setOf(child.id, older.id)),
+      MarkdownPreview(
+        "---\ndates:\n  - 2026-11-26\n  - 2026-11-25\ngroup: \"Personal\"\n---\n\n- Child\n  Continuation\n\n---\n\nOlder\n",
+        hasMultipleDays = true,
+      ),
+      formatDayMarkdown(null, "Personal", notes, options, selectedIds = setOf(child.id, older.id)),
     )
     assertEquals(
-      "---\ndate: 2026-11-26\ngroup: \"Personal\"\n---\n\n${first.text}\n\n- Child\n  Continuation\n",
+      MarkdownPreview(
+        "---\ndate: 2026-11-26\ngroup: \"Personal\"\n---\n\n${first.text}\n\n- Child\n  Continuation\n",
+        hasMultipleDays = false,
+      ),
       formatDayMarkdown(null, "Personal", notes, selectedIds = setOf(first.id, child.id)),
+    )
+  }
+
+  @Test
+  fun placesDateHeadingsBeforeTheFirstSelectedCardOfEachDayInExportOrder() {
+    val older = first.copy(id = 3, day = day.minusDays(1))
+    val child = older.copy(id = 4, parentId = older.id, groupId = null, day = null, text = "Child only")
+    val notes = listOf(
+      NoteWithChildren(first.copy(text = "A"), emptyList()),
+      NoteWithChildren(first.copy(id = 5, text = "B"), emptyList()),
+      NoteWithChildren(older, listOf(child)),
+    )
+    val selected = setOf(first.id, 5L, child.id)
+    val options = MarkdownExportOptions(includeHeader = false)
+    assertEquals(
+      "## 2026-11-26\n\nA\n\n---\n\nB\n\n## 2026-11-25\n\n- Child only\n",
+      formatDayMarkdown(null, "Personal", notes, options, selected).text,
+    )
+    val reversed = options.copy(reverseNotes = true, includeHeader = true, includeSeparators = false)
+    assertEquals(
+      "---\ndates:\n  - 2026-11-25\n  - 2026-11-26\ngroup: \"Personal\"\n---\n\n" +
+        "## 2026-11-25\n\n- Child only\n\n## 2026-11-26\n\nB\n\nA\n",
+      formatDayMarkdown(null, "Personal", notes, reversed, selected).text,
     )
   }
 
@@ -68,17 +98,17 @@ class DayMarkdownTest {
 
     assertEquals(
       "First card\n\n---\n\nSecond card\n",
-      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeHeader = false)),
+      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeHeader = false)).text,
     )
     assertEquals(
       "---\ndate: 2026-11-26\ngroup: \"Personal\"\n---\n\nFirst card\n\nSecond card\n",
-      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeSeparators = false)),
+      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeSeparators = false)).text,
     )
     assertEquals(
       "First card\n\nSecond card\n",
-      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeHeader = false, includeSeparators = false)),
+      formatDayMarkdown(day, "Personal", notes, MarkdownExportOptions(includeHeader = false, includeSeparators = false)).text,
     )
-    assertEquals("", formatDayMarkdown(day, "Personal", emptyList(), MarkdownExportOptions(includeHeader = false)))
+    assertEquals("", formatDayMarkdown(day, "Personal", emptyList(), MarkdownExportOptions(includeHeader = false)).text)
   }
 
   @Test
@@ -92,7 +122,7 @@ class DayMarkdownTest {
       "A\u0085B\u2028C\u0001" to "\"A\\u0085B\\u2028C\\u0001\"",
     )
     for ((name, encoded) in names) {
-      assertEquals("---\ndate: 2026-11-26\ngroup: $encoded\n---\n", formatDayMarkdown(day, name, emptyList()))
+      assertEquals("---\ndate: 2026-11-26\ngroup: $encoded\n---\n", formatDayMarkdown(day, name, emptyList()).text)
     }
   }
 }
