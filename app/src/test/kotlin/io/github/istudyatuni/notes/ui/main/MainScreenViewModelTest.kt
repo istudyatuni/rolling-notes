@@ -11,6 +11,7 @@ import io.github.istudyatuni.notes.data.NotePromotion
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
+import io.github.istudyatuni.notes.data.VoiceAttachment
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.ObjectInputStream
@@ -582,6 +583,9 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   override suspend fun deleteNote(id: Long) {
     deletedId = id
   }
+
+  override suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp) =
+    error("Audio deletion not configured")
 
   override suspend fun deleteNotes(ids: Set<Long>) {
     if (failNextWrite) {

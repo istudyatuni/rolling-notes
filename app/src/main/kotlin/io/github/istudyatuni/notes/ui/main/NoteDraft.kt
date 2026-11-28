@@ -2,6 +2,7 @@ package io.github.istudyatuni.notes.ui.main
 
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
+import io.github.istudyatuni.notes.data.VoiceAttachment
 import java.io.Serializable
 import java.time.LocalDate
 
@@ -36,6 +37,7 @@ internal sealed interface NoteEditorAction {
   data object Add : NoteEditorAction
   data class AddChild(val parentId: Long) : NoteEditorAction
   data class PromoteChild(val id: Long) : NoteEditorAction
+  data class DeleteAudio(val audio: VoiceAttachment, val placeholder: String) : NoteEditorAction
   data class Edit(val note: Note) : NoteEditorAction
   data class ChangeText(val text: String) : NoteEditorAction
   data object Save : NoteEditorAction

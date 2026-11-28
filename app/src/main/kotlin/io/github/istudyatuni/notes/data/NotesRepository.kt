@@ -43,6 +43,7 @@ interface NotesRepository {
   suspend fun promoteChildNote(id: Long): NotePromotion?
   suspend fun undoPromotion(promotion: NotePromotion)
   suspend fun deleteNote(id: Long)
+  suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp)
   suspend fun deleteNotes(ids: Set<Long>)
 }
 
@@ -395,6 +396,22 @@ internal class RoomNotesRepository(
   }
 
   override suspend fun deleteNote(id: Long) = deleteNotes(setOf(id))
+
+  override suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp) {
+    voice.exclusive {
+      database.withTransaction {
+        val id = audio.noteId
+        if (dao.deleteAudio(id, audio.uuid) == 0) return@withTransaction
+        val note = checkNotNull(dao.findNote(id))
+        if (note.text.isBlank() && dao.maxChildOrder(id) == null) {
+          dao.deleteNotes(listOf(id))
+        } else {
+          dao.updateNote(id, note.text.ifBlank { placeholder }, updated.dateTime, updated.zoneId)
+        }
+      }
+      voice.collectOrphans()
+    }
+  }
 
   override suspend fun deleteNotes(ids: Set<Long>) {
     if (ids.isEmpty()) return

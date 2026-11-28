@@ -511,6 +511,52 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun deletingAudioKeepsCaptionsOnNotesAndSubnotes() = runBlocking {
+    val parent = saveVoice()
+    val child = saveVoice(parent.noteId)
+    repository.updateNote(parent.noteId, "Parent caption", created)
+    repository.updateNote(child.noteId, "Child caption", created)
+
+    for (audio in listOf(parent, child)) {
+      repository.deleteAudio(audio, "[аудио удалено]", created)
+      assertFalse(repository.voice.files.file(audio.uuid, "m4a").exists())
+    }
+    val entry = notes().single()
+    assertEquals("Parent caption", entry.note.text)
+    assertEquals("Child caption", entry.children.single().text)
+    assertTrue(entry.audio.isEmpty())
+  }
+
+  @Test
+  fun deletingAudioDeletesUncaptionedLeafNotesAndSubnotes() = runBlocking {
+    val root = saveVoice()
+    val parent = repository.addNote(group.id, day, "Parent", created)
+    val child = saveVoice(parent)
+
+    for (audio in listOf(root, child)) {
+      repository.deleteAudio(audio, "[аудио удалено]", created)
+      assertNull(database.notesDao().findNote(audio.noteId))
+      assertFalse(repository.voice.files.file(audio.uuid, "m4a").exists())
+    }
+    assertEquals(parent, notes().single().note.id)
+  }
+
+  @Test
+  fun deletingAudioFromUncaptionedParentPreservesChildRecording() = runBlocking {
+    val parent = saveVoice()
+    val child = saveVoice(parent.noteId)
+
+    repository.deleteAudio(parent, "[аудио удалено]", created)
+    val entry = notes().single()
+    assertEquals(parent.noteId, entry.note.id)
+    assertEquals("[аудио удалено]", entry.note.text)
+    assertEquals(child.noteId, entry.children.single().id)
+    assertEquals(mapOf(child.noteId to child), entry.audio)
+    assertFalse(repository.voice.files.file(parent.uuid, "m4a").exists())
+    assertTrue(repository.voice.files.file(child.uuid, "m4a").exists())
+  }
+
+  @Test
   fun recoversPublishedAudioOnceAndKeepsItThroughPromotionAndTransfer() = runBlocking {
     val root = repository.addNote(group.id, day, "Parent", created)
     val uuid = beginVoiceDraft(root)
@@ -670,6 +716,13 @@ class RoomNotesRepositoryTest {
     val controller = withContext(Dispatchers.Main) { RecordingController(context, repository.voice) }
     withTimeout(5_000) { controller.state.first { it != RecordingState.Busy } }
     return controller
+  }
+
+  private suspend fun saveVoice(parent: Long? = null): VoiceAttachment {
+    val uuid = beginVoiceDraft(parent)
+    repository.voice.mark(uuid, DraftIntent.Save)
+    repository.voice.save(uuid)
+    return database.notesDao().listAudio().single { it.uuid == uuid }
   }
 
   private suspend fun beginVoiceDraft(parent: Long?): String {

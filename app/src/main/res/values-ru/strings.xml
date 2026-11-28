@@ -153,5 +153,7 @@
     <string name="voice_recorder_error">Ошибка микрофона %1$d (%2$d).</string>
     <string name="voice_recording_limit">Система остановила запись.</string>
     <string name="voice_play_error">Не удалось воспроизвести запись.</string>
+    <string name="delete_audio">Удалить аудио</string>
+    <string name="audio_deleted_placeholder">[аудио удалено]</string>
     <string name="voice_retry">Повторить</string>
 </resources>

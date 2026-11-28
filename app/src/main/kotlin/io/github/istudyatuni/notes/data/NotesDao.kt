@@ -32,6 +32,9 @@ internal interface NotesDao {
   @Query("SELECT EXISTS(SELECT 1 FROM audio WHERE noteId = :id)")
   suspend fun hasAudio(id: Long): Boolean
 
+  @Query("DELETE FROM audio WHERE noteId = :id AND uuid = :uuid")
+  suspend fun deleteAudio(id: Long, uuid: String): Int
+
   @Query("SELECT EXISTS(SELECT 1 FROM audio)")
   fun observeHasAudio(): Flow<Boolean>
 

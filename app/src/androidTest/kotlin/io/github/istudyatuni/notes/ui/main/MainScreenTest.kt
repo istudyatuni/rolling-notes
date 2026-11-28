@@ -313,6 +313,53 @@ class MainScreenTest {
   }
 
   @Test
+  fun deleteAudioMenuOnlyTargetsTheNoteWithTheRecording() {
+    val activity = composeTestRule.activity
+    val child = root.copy(id = 2, text = "Child", groupId = null, day = null, parentId = root.id)
+    val rootAudio = VoiceAttachment(UUID.randomUUID().toString(), root.id, 1000)
+    val childAudio = VoiceAttachment(UUID.randomUUID().toString(), child.id, 1000)
+    var audio by mutableStateOf(mapOf(root.id to rootAudio, child.id to childAudio))
+    val actions = mutableListOf<NoteEditorAction.DeleteAudio>()
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(
+          listOf(personal), personal, today, today, listOf(NoteWithChildren(root, listOf(child), audio)),
+        ),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        onEditorAction = { action ->
+          if (action is NoteEditorAction.DeleteAudio) {
+            actions.add(action)
+            audio = audio - action.audio.noteId
+          }
+        },
+      )
+    }
+
+    val rootMenu = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_options))
+    val childMenu = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.subnote_options))
+    val delete = composeTestRule.onNodeWithText(activity.getString(R.string.delete_audio))
+    rootMenu.performClick()
+    delete.performClick()
+    rootMenu.performClick()
+    val move = composeTestRule.onNodeWithText(activity.getString(R.string.move_to_date))
+    move.assertIsDisplayed()
+    delete.assertDoesNotExist()
+    move.performClick()
+    childMenu.performClick()
+    delete.performClick()
+    childMenu.performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.promote_subnote)).assertIsDisplayed()
+    delete.assertDoesNotExist()
+    val placeholder = activity.getString(R.string.audio_deleted_placeholder)
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(rootAudio, childAudio).map { NoteEditorAction.DeleteAudio(it, placeholder) }, actions)
+    }
+  }
+
+  @Test
   fun seekingByTouchPreviewsSilentlyAndPreservesPlaybackState() {
     val activity = composeTestRule.activity
     val app = activity.application as NotesApplication

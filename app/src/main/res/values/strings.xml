@@ -151,5 +151,7 @@
     <string name="voice_recorder_error">Microphone error %1$d (%2$d).</string>
     <string name="voice_recording_limit">The system stopped the recorder.</string>
     <string name="voice_play_error">Could not play recording.</string>
+    <string name="delete_audio">Delete audio</string>
+    <string name="audio_deleted_placeholder">[audio deleted]</string>
     <string name="voice_retry">Retry</string>
 </resources>

@@ -358,6 +358,7 @@ internal fun MainScreen(
         val error = when {
           editorState.error == NoteEditorError.Promote -> R.string.promote_subnote_error
           editorState.error == NoteEditorError.UndoPromotion -> R.string.undo_promotion_error
+          editorState.error == NoteEditorError.Delete && editorState.draft == null -> R.string.note_delete_error
           selectionState?.status == NoteSelectionStatus.DeleteFailed -> R.string.note_delete_error
           rootReorder?.status == NoteReorderStatus.Failed -> R.string.note_reorder_error
           else -> null

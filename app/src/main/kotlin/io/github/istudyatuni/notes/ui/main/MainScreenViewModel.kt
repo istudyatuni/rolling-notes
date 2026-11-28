@@ -427,6 +427,13 @@ class MainScreenViewModel(
         }
       }
       is NoteEditorAction.Edit -> openEditor(note = action.note)
+      is NoteEditorAction.DeleteAudio -> requestEditorExit {
+        finishSubnoteReordering()
+        writeNote(NoteEditorError.Delete) {
+          notesRepository.deleteAudio(action.audio, action.placeholder, currentTimestamp())
+          null
+        }
+      }
       is NoteEditorAction.ChangeText -> state.draft?.let { draft ->
         if (state.dialog == null) {
           putDraft(draft.copy(text = action.text))

@@ -70,9 +70,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteWithChildren
+import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.ReorderableListState
 import java.time.OffsetDateTime
@@ -167,8 +169,12 @@ internal fun NoteCard(
                   )
                 }
               }
-              if (onReorderChildren != null || onTransfer != null) {
-                RootNoteMenu(actionColors, entry.children.size > 1, onReorderChildren, canTransferGroup, onTransfer)
+              val audio = entry.audio[note.id]
+              if (onReorderChildren != null || onTransfer != null || audio != null) {
+                RootNoteMenu(
+                  actionColors, entry.children.size > 1, onReorderChildren, canTransferGroup,
+                  onTransfer, audio, onEditorAction,
+                )
               }
             }
           }
@@ -220,7 +226,9 @@ internal fun NoteCard(
                     )
                   }
                   NoteActions(child, editingChild, onEditorAction) { colors ->
-                    NoteMenu(colors, stringResource(R.string.subnote_options)) { dismiss ->
+                    NoteMenu(
+                      colors, stringResource(R.string.subnote_options), entry.audio[child.id], onEditorAction,
+                    ) { dismiss ->
                       DropdownMenuItem(
                         text = { Text(stringResource(R.string.promote_subnote)) },
                         onClick = {
@@ -378,6 +386,8 @@ private fun ChildSurface(
 private fun NoteMenu(
   colors: IconButtonColors,
   description: String,
+  audio: VoiceAttachment?,
+  onEditorAction: (NoteEditorAction) -> Unit,
   items: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
@@ -387,6 +397,19 @@ private fun NoteMenu(
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
       items { expanded = false }
+      if (audio != null) {
+        val placeholder = stringResource(R.string.audio_deleted_placeholder)
+        val context = LocalContext.current
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.delete_audio)) },
+          onClick = {
+            expanded = false
+            val player = (context.applicationContext as NotesApplication).recording.playback
+            if (player.state.value?.uuid == audio.uuid) player.stop()
+            onEditorAction(NoteEditorAction.DeleteAudio(audio, placeholder))
+          },
+        )
+      }
     }
   }
 }
@@ -398,8 +421,10 @@ private fun RootNoteMenu(
   onReorderChildren: (() -> Unit)?,
   canTransferGroup: Boolean,
   onTransfer: ((NoteTransferKind) -> Unit)?,
+  audio: VoiceAttachment?,
+  onEditorAction: (NoteEditorAction) -> Unit,
 ) {
-  NoteMenu(colors, stringResource(R.string.note_options)) { dismiss ->
+  NoteMenu(colors, stringResource(R.string.note_options), audio, onEditorAction) { dismiss ->
     if (onReorderChildren != null) {
       DropdownMenuItem(
         text = { Text(stringResource(R.string.reorder_notes)) },
