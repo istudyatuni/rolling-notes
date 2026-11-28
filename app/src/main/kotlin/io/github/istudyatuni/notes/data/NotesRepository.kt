@@ -32,6 +32,7 @@ interface NotesRepository {
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
   suspend fun moveRootNote(id: Long, offset: Int)
+  suspend fun moveChildNote(parentId: Long, id: Long, offset: Int)
   suspend fun deleteNote(id: Long)
   suspend fun deleteNotes(ids: Set<Long>)
 }
@@ -265,15 +266,42 @@ internal class RoomNotesRepository(
       }
       if (neighbors.size.toLong() != count) return@withTransaction
 
-      // Saved positions start at 1. Use 0 while shifting the intervening notes into vacant positions.
-      dao.updateNoteOrder(id, 0)
-      var vacantOrder = note.sortOrder
-      for (neighbor in neighbors) {
-        dao.updateNoteOrder(neighbor.id, vacantOrder)
-        vacantOrder = neighbor.sortOrder
-      }
-      dao.updateNoteOrder(id, vacantOrder)
+      // Root positions start at 1, leaving 0 free while the intervening notes move.
+      shiftNotePositions(NotePosition(id, note.sortOrder), neighbors, temporaryOrder = 0)
     }
+  }
+
+  override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) {
+    if (offset == 0) return
+    database.withTransaction {
+      val positions = dao.childPositions(parentId)
+      val index = positions.indexOfFirst { it.id == id }
+      val destination = index.toLong() + offset
+      if (index < 0 || destination !in 0L..positions.lastIndex.toLong()) return@withTransaction
+      val target = destination.toInt()
+      val neighbors = if (target < index) {
+        positions.subList(target, index).asReversed()
+      } else {
+        positions.subList(index + 1, target + 1)
+      }
+      val usedOrders = positions.mapTo(mutableSetOf(), NotePosition::sortOrder)
+      val temporaryOrder = (0L..positions.size.toLong()).first { it !in usedOrders }
+      shiftNotePositions(positions[index], neighbors, temporaryOrder)
+    }
+  }
+
+  private suspend fun shiftNotePositions(
+    note: NotePosition,
+    neighbors: List<NotePosition>,
+    temporaryOrder: Long,
+  ) {
+    dao.updateNoteOrder(note.id, temporaryOrder)
+    var vacantOrder = note.sortOrder
+    for (neighbor in neighbors) {
+      dao.updateNoteOrder(neighbor.id, vacantOrder)
+      vacantOrder = neighbor.sortOrder
+    }
+    dao.updateNoteOrder(note.id, vacantOrder)
   }
 
   override suspend fun deleteNote(id: Long) = dao.deleteNotes(listOf(id))

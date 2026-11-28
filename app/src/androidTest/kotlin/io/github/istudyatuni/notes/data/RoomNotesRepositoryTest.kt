@@ -284,6 +284,41 @@ class RoomNotesRepositoryTest {
   }
 
   @Test
+  fun movesOnlyChildrenOfTheSelectedParentAndPreservesTheirPositionsAfterReopen() = runBlocking {
+    val parent = repository.addNote(group.id, day, "Parent", created)
+    val otherParent = repository.addNote(group.id, day, "Other parent", created)
+    val otherChild = repository.addChildNote(otherParent, "Other first", created)
+    repository.addChildNote(otherParent, "Other second", created)
+    val first = repository.addChildNote(parent, "First", created)
+    val gap = repository.addChildNote(parent, "Deleted", created)
+    val third = repository.addChildNote(parent, "Third", created)
+    val fourth = repository.addChildNote(parent, "Fourth", created)
+    repository.deleteNote(gap)
+    database.notesDao().updateNoteOrder(first, 0)
+    val original = notes()
+    val originalChildren = original.single { it.note.id == parent }.children.associateBy(Note::id)
+
+    repository.moveChildNote(parent, first, -2)
+    assertEquals(listOf(first, fourth, third), notes().single { it.note.id == parent }.children.map(Note::id))
+
+    repository.moveChildNote(parent, first, 1)
+    repository.moveChildNote(parent, third, 1)
+    repository.moveChildNote(parent, otherChild, -1)
+    repository.moveChildNote(parent, parent, 1)
+
+    database.close()
+    openRepository()
+
+    val expectedChildren = listOf(fourth to 4L, first to 3L, third to 0L).map { (id, order) ->
+      originalChildren.getValue(id).copy(sortOrder = order)
+    }
+    val expected = original.map { entry ->
+      if (entry.note.id == parent) entry.copy(children = expectedChildren) else entry
+    }
+    assertEquals(expected, notes())
+  }
+
+  @Test
   fun preservesArchiveDayAndRecordedTimesAcrossDeviceTimeZoneChange() = runBlocking {
     val originalZone = TimeZone.getDefault()
     try {

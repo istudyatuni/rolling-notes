@@ -71,6 +71,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.displayName
 import io.github.istudyatuni.notes.ui.rememberReorderableListState
@@ -120,8 +121,10 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit) {
     onOpenSettings = viewModel::openSettings,
     onOpenExport = viewModel::openExport,
     reorderState = reorderState,
-    onToggleReordering = viewModel::toggleReordering,
-    onMoveRootNote = viewModel::moveRootNote,
+    onStartReordering = { viewModel.startReordering() },
+    onStartSubnoteReordering = viewModel::startReordering,
+    onFinishReordering = viewModel::finishReordering,
+    onMoveNote = viewModel::moveNote,
     selectionState = selectionState,
     onSelectionAction = viewModel::onSelectionAction,
     searchQuery = searchQuery,
@@ -150,9 +153,11 @@ internal fun MainScreen(
   onEditorAction: (NoteEditorAction) -> Unit = {},
   onOpenSettings: () -> Unit = {},
   onOpenExport: () -> Unit = {},
-  reorderState: NoteReorderState = NoteReorderState.Inactive,
-  onToggleReordering: () -> Unit = {},
-  onMoveRootNote: (Long, Int) -> Unit = { _, _ -> },
+  reorderState: NoteReorderState? = null,
+  onStartReordering: () -> Unit = {},
+  onStartSubnoteReordering: (Long) -> Unit = {},
+  onFinishReordering: () -> Unit = {},
+  onMoveNote: (Long, Int) -> Unit = { _, _ -> },
   selectionState: NoteSelectionState? = null,
   onSelectionAction: (NoteSelectionAction) -> Unit = {},
   searchQuery: String? = null,
@@ -164,7 +169,7 @@ internal fun MainScreen(
   observeNoteDays: (Long) -> Flow<Set<LocalDate>> = { emptyFlow() },
 ) {
   val hasDraft = editorState.draft != null
-  val reordering = reorderState != NoteReorderState.Inactive
+  val rootReorder = reorderState?.takeIf { it.parentId == null }
   val selecting = selectionState != null
   val searching = searchQuery != null
   val notes = (uiState as? MainScreenUiState.Content)?.notes
@@ -174,7 +179,7 @@ internal fun MainScreen(
   BackHandler(enabled = hasDraft && editorState.dialog == null && !WindowInsets.isImeVisible) {
     onEditorAction(NoteEditorAction.Back)
   }
-  BackHandler(enabled = reordering, onBack = onToggleReordering)
+  BackHandler(enabled = reorderState != null, onBack = onFinishReordering)
   BackHandler(enabled = selecting) { onSelectionAction(NoteSelectionAction.Cancel) }
   LaunchedEffect(hasDraft, searching) {
     if (!hasDraft && !searching) keyboard?.hide()
@@ -195,7 +200,7 @@ internal fun MainScreen(
             if (searchQuery != null) {
               NotesSearchField(searchQuery, onSearchQueryChange)
             } else if (!selecting) {
-              val title = if (reordering) {
+              val title = if (rootReorder != null) {
                 stringResource(R.string.reorder_notes)
               } else {
                 stringResource(R.string.notes_title_format, stringResource(R.string.notes_title))
@@ -225,8 +230,8 @@ internal fun MainScreen(
                 }
               }
               selectionState != null -> NoteSelectionActions(selectionState, noteIds, onSelectionAction)
-              reordering -> {
-                TextButton(onClick = onToggleReordering, enabled = reorderState != NoteReorderState.Moving) {
+              rootReorder != null -> {
+                TextButton(onClick = onFinishReordering, enabled = rootReorder.status != NoteReorderStatus.Moving) {
                   Text(stringResource(R.string.finish_reordering))
                 }
               }
@@ -243,7 +248,7 @@ internal fun MainScreen(
                 NotesMenu(
                   onOpenSettings = onOpenSettings,
                   onOpenExport = onOpenExport,
-                  onOpenReordering = onToggleReordering,
+                  onOpenReordering = onStartReordering,
                   onStartSelection = { onSelectionAction(NoteSelectionAction.Start) },
                   canExport = uiState is MainScreenUiState.Content && !editorState.isWriting,
                   canReorder = notes != null,
@@ -258,7 +263,7 @@ internal fun MainScreen(
         )
         val error = when {
           selectionState?.status == NoteSelectionStatus.DeleteFailed -> R.string.note_delete_error
-          reorderState == NoteReorderState.Failed -> R.string.note_reorder_error
+          rootReorder?.status == NoteReorderStatus.Failed -> R.string.note_reorder_error
           else -> null
         }
         if (error != null) {
@@ -276,7 +281,7 @@ internal fun MainScreen(
       }
     },
     floatingActionButton = {
-      if (uiState is MainScreenUiState.Content && !reordering && !selecting && !searching) {
+      if (uiState is MainScreenUiState.Content && rootReorder == null && !selecting && !searching) {
         FloatingActionButton(onClick = { onEditorAction(NoteEditorAction.Add) }) {
           Icon(Icons.Filled.Add, stringResource(R.string.add_note))
         }
@@ -301,7 +306,9 @@ internal fun MainScreen(
           onEditorAction = onEditorAction,
           modifier = content,
           reorderState = reorderState,
-          onMoveRootNote = onMoveRootNote,
+          onStartSubnoteReordering = onStartSubnoteReordering.takeUnless { searching || editorState.isWriting },
+          onFinishReordering = onFinishReordering,
+          onMoveNote = onMoveNote,
           selectionState = selectionState,
           onToggleSelection = { onSelectionAction(NoteSelectionAction.Toggle(it)) },
           privateMode = privateMode,
@@ -395,8 +402,10 @@ private fun NotesList(
   editorState: NoteEditorState,
   onEditorAction: (NoteEditorAction) -> Unit,
   modifier: Modifier,
-  reorderState: NoteReorderState,
-  onMoveRootNote: (Long, Int) -> Unit,
+  reorderState: NoteReorderState?,
+  onStartSubnoteReordering: ((Long) -> Unit)?,
+  onFinishReordering: () -> Unit,
+  onMoveNote: (Long, Int) -> Unit,
   selectionState: NoteSelectionState?,
   onToggleSelection: (Long) -> Unit,
   privateMode: Boolean,
@@ -415,7 +424,14 @@ private fun NotesList(
   } else {
     null
   }
-  val reordering = reorderState != NoteReorderState.Inactive
+  val reordering = reorderState != null
+  val reorderParentId = reorderState?.parentId
+  val reorderingRoots = reordering && reorderParentId == null
+  val reorderNotes = when {
+    reorderParentId != null -> entries.firstOrNull { it.note.id == reorderParentId }?.children.orEmpty()
+    reorderingRoots -> entries.map { it.note }
+    else -> emptyList()
+  }
   val draft = editorState.draft?.takeIf {
     selectionState == null && it.groupId == uiState.group.id && it.day.isEqual(uiState.day)
   }
@@ -430,9 +446,10 @@ private fun NotesList(
   val listState = rememberLazyListState()
   val reorder = rememberReorderableListState(
     listState = listState,
-    order = if (reordering) entries.map { it.note.id } else emptyList(),
-    enabled = reordering && reorderState != NoteReorderState.Moving,
-    onMove = onMoveRootNote,
+    order = reorderNotes.map(Note::id),
+    enabled = reordering && reorderState.status != NoteReorderStatus.Moving,
+    onMove = onMoveNote,
+    nestedItemSpacing = subnoteSpacing.takeIf { reorderParentId != null },
   )
   LaunchedEffect(editorIndex, draft?.rootId, draft?.noteId, draft?.created) {
     if (editorIndex != null &&
@@ -465,7 +482,7 @@ private fun NotesList(
       start = 16.dp,
       top = 12.dp,
       end = 16.dp,
-      bottom = if (reordering || selectionState != null || uiState.searchQuery != null) 12.dp else 88.dp,
+      bottom = if (reorderingRoots || selectionState != null || uiState.searchQuery != null) 12.dp else 88.dp,
     ),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -507,12 +524,12 @@ private fun NotesList(
         }
       }
     }
-    items(entries, key = { it.note.id }) { entry ->
-      val id = entry.note.id
-      if (reordering) {
+    if (reorderingRoots) {
+      items(reorderNotes, key = Note::id) { note ->
+        val id = note.id
         ReorderableItem(reorder, id) { dragging, handle ->
           ReorderNoteCard(
-            text = entry.note.text,
+            text = note.text,
             dragging = dragging,
             textHidden = privateMode && id !in revealedNoteIds,
             onToggleVisibility = toggleNoteVisibility?.let { toggle -> { toggle(id) } },
@@ -520,7 +537,10 @@ private fun NotesList(
             handle(stringResource(R.string.reorder_note))
           }
         }
-      } else {
+      }
+    } else {
+      items(entries, key = { it.note.id }) { entry ->
+        val id = entry.note.id
         NoteCard(
           entry = entry,
           draft = draft?.takeIf { it.rootId == id },
@@ -531,6 +551,10 @@ private fun NotesList(
           showMatchingChildren = !uiState.searchQuery.isNullOrBlank(),
           revealedNoteIds = revealedNoteIds,
           onToggleVisibility = toggleNoteVisibility,
+          onReorderChildren = onStartSubnoteReordering?.let { start -> { start(id) } },
+          childReorder = reorder.takeIf { id == reorderParentId },
+          childReorderStatus = reorderState?.takeIf { it.parentId == id }?.status,
+          onFinishReordering = onFinishReordering,
         )
       }
     }

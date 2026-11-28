@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,14 +20,18 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
@@ -47,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -54,11 +61,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteWithChildren
+import io.github.istudyatuni.notes.ui.ReorderableItem
+import io.github.istudyatuni.notes.ui.ReorderableListState
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -66,6 +76,7 @@ import java.time.format.FormatStyle
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val offsetFormat = DateTimeFormatter.ofPattern("xxx")
+internal val subnoteSpacing = 8.dp
 
 @Composable
 internal fun NoteCard(
@@ -78,28 +89,34 @@ internal fun NoteCard(
   showMatchingChildren: Boolean,
   revealedNoteIds: Set<Long>,
   onToggleVisibility: ((Long) -> Unit)?,
+  onReorderChildren: (() -> Unit)?,
+  childReorder: ReorderableListState?,
+  childReorderStatus: NoteReorderStatus?,
+  onFinishReordering: () -> Unit,
 ) {
   val note = entry.note
   val privateMode = onToggleVisibility != null
   val textHidden = privateMode && note.id !in revealedNoteIds
   val editing = draft?.noteId == note.id
   val editingSubnote = draft?.parentId == note.id
+  val reorderingChildren = childReorder != null
   val toggleNoteText = onToggleVisibility?.let { toggle -> { toggle(note.id) } }
   val addingChild = draft != null && draft.noteId == null
   var childrenExpanded by rememberSaveable { mutableStateOf(true) }
   LaunchedEffect(editingSubnote) {
     if (editingSubnote) childrenExpanded = true
   }
-  val showChildren = childrenExpanded || editingSubnote || selection != null || showMatchingChildren
+  val showChildren = childrenExpanded || editingSubnote || selection != null || showMatchingChildren || reorderingChildren
   val visibleChildren = if (showChildren) entry.children else emptyList()
   val bottomPadding = if (addingChild || visibleChildren.isNotEmpty()) 16.dp else 0.dp
   val childPadding = Modifier.padding(horizontal = 16.dp)
+  val childContentPadding = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)
   NoteCardSurface {
     Column(
       modifier = Modifier.fillMaxWidth()
         .toggleNoteSelection(note.id, selection, onToggleSelection)
         .padding(bottom = bottomPadding),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(subnoteSpacing),
     ) {
       Column(
         modifier = Modifier.fillMaxWidth()
@@ -115,53 +132,96 @@ internal fun NoteCard(
           } else {
             NotePreviewText(note.text, hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
           }
-          NoteActions(note, editing, onEditorAction) { actionColors ->
-            if (entry.children.isNotEmpty() && !showMatchingChildren) {
+          if (reorderingChildren) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+              Box(Modifier.weight(1f)) { NoteTime(note) }
               IconButton(
-                onClick = { childrenExpanded = !childrenExpanded },
-                enabled = !editingSubnote,
-                colors = actionColors,
+                onClick = onFinishReordering,
+                enabled = childReorderStatus != NoteReorderStatus.Moving,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
               ) {
-                Icon(
-                  if (showChildren) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                  stringResource(if (showChildren) R.string.collapse_subnotes else R.string.expand_subnotes),
-                )
+                Icon(Icons.Filled.Check, stringResource(R.string.finish_reordering))
+              }
+            }
+          } else {
+            NoteActions(note, editing, onEditorAction) { actionColors ->
+              if (entry.children.isNotEmpty() && !showMatchingChildren) {
+                IconButton(
+                  onClick = { childrenExpanded = !childrenExpanded },
+                  enabled = !editingSubnote,
+                  colors = actionColors,
+                ) {
+                  Icon(
+                    if (showChildren) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    stringResource(if (showChildren) R.string.collapse_subnotes else R.string.expand_subnotes),
+                  )
+                }
+              }
+              if (onReorderChildren != null) {
+                NoteMenu(actionColors, canReorder = entry.children.size > 1, onReorderChildren = onReorderChildren)
               }
             }
           }
         }
       }
       if (addingChild) {
-        ChildSurface(modifier = childPadding) { Box(Modifier.padding(bottom = 8.dp)) { editor() } }
+        ChildSurface(modifier = childPadding) {
+          Box(childContentPadding.padding(bottom = 8.dp)) { editor() }
+        }
       }
       for (child in visibleChildren) {
         key(child.id) {
-          val editingChild = draft?.noteId == child.id
           val childTextHidden = privateMode && child.id !in revealedNoteIds
           val toggleChildText = onToggleVisibility?.let { toggle -> { toggle(child.id) } }
-          val childModifier = if (selection != null) {
-            Modifier.toggleNoteSelection(child.id, selection, onToggleSelection)
-          } else {
-            Modifier.tapToToggleNoteText(childTextHidden, toggleChildText.takeUnless { editingChild })
-          }
-          ChildSurface(modifier = childPadding, contentModifier = childModifier) {
-            if (selection != null) {
-              NoteSelectionContent(child, selection, childTextHidden, toggleChildText)
-            } else {
-              if (editingChild) {
-                editor()
-              } else {
-                NotePreviewText(
-                  child.text,
-                  hidden = childTextHidden,
+          if (childReorder != null) {
+            ReorderableItem(childReorder, child.id) { dragging, handle ->
+              ChildSurface(modifier = childPadding, dragging = dragging) {
+                ReorderNoteRow(
+                  text = child.text,
+                  textHidden = childTextHidden,
+                  onToggleVisibility = toggleChildText,
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                ) {
+                  handle(stringResource(R.string.reorder_subnote))
+                }
               }
-              NoteActions(child, editingChild, onEditorAction)
+            }
+          } else {
+            val editingChild = draft?.noteId == child.id
+            val childModifier = if (selection != null) {
+              Modifier.toggleNoteSelection(child.id, selection, onToggleSelection)
+            } else {
+              Modifier.tapToToggleNoteText(childTextHidden, toggleChildText.takeUnless { editingChild })
+            }
+            ChildSurface(modifier = childPadding) {
+              Column(childModifier.then(childContentPadding)) {
+                if (selection != null) {
+                  NoteSelectionContent(child, selection, childTextHidden, toggleChildText)
+                } else {
+                  if (editingChild) {
+                    editor()
+                  } else {
+                    NotePreviewText(
+                      child.text,
+                      hidden = childTextHidden,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  NoteActions(child, editingChild, onEditorAction)
+                }
+              }
             }
           }
         }
+      }
+      if (childReorderStatus == NoteReorderStatus.Failed) {
+        Text(
+          stringResource(R.string.note_reorder_error),
+          modifier = childPadding,
+          color = MaterialTheme.colorScheme.error,
+        )
       }
     }
   }
@@ -217,27 +277,34 @@ internal fun ReorderNoteCard(
   handle: @Composable () -> Unit,
 ) {
   NoteCardSurface(dragging) {
-    Row(
-      modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(end = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
+    ReorderNoteRow(text, textHidden, onToggleVisibility, MaterialTheme.typography.bodyLarge, handle = handle)
+  }
+}
+
+@Composable
+private fun ReorderNoteRow(
+  text: String,
+  textHidden: Boolean,
+  onToggleVisibility: (() -> Unit)?,
+  style: TextStyle,
+  color: Color = Color.Unspecified,
+  handle: @Composable () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(end = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier.weight(1f).fillMaxHeight()
+        .tapToToggleNoteText(textHidden, onToggleVisibility)
+        .padding(start = 16.dp, end = 8.dp),
+      contentAlignment = Alignment.CenterStart,
     ) {
-      Box(
-        modifier = Modifier.weight(1f).fillMaxHeight()
-          .tapToToggleNoteText(textHidden, onToggleVisibility)
-          .padding(start = 16.dp, end = 8.dp),
-        contentAlignment = Alignment.CenterStart,
-      ) {
-        NoteTextVisibility(hidden = textHidden) {
-          Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
+      NoteTextVisibility(hidden = textHidden) {
+        Text(text, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
-      handle()
     }
+    handle()
   }
 }
 
@@ -255,7 +322,7 @@ private fun NoteCardSurface(dragging: Boolean = false, content: @Composable Colu
 @Composable
 private fun ChildSurface(
   modifier: Modifier,
-  contentModifier: Modifier = Modifier,
+  dragging: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -264,13 +331,32 @@ private fun ChildSurface(
     shape = MaterialTheme.shapes.small,
     color = colors.onSurface.copy(alpha = 0.05f).compositeOver(colors.surfaceContainerHighest),
     contentColor = colors.onSurface,
-  ) {
-    Column(contentModifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)) {
-      content()
+    shadowElevation = if (dragging) 4.dp else 0.dp,
+    content = content,
+  )
+}
+
+@Composable
+private fun NoteMenu(colors: IconButtonColors, canReorder: Boolean, onReorderChildren: () -> Unit) {
+  var expanded by remember { mutableStateOf(false) }
+  Box {
+    IconButton(onClick = { expanded = true }, colors = colors) {
+      Icon(Icons.Filled.MoreVert, stringResource(R.string.note_options))
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.reorder_notes)) },
+        enabled = canReorder,
+        onClick = {
+          expanded = false
+          onReorderChildren()
+        },
+      )
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NoteActions(
   note: Note,
@@ -279,27 +365,33 @@ private fun NoteActions(
   leadingAction: @Composable (IconButtonColors) -> Unit = {},
 ) {
   val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
-  Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.weight(1f)) { NoteTime(note) }
-    if (!editing) {
-      leadingAction(actionColors)
-      val context = LocalContext.current
-      val clipLabel = stringResource(R.string.note_text)
-      IconButton(
-        onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error) },
-        colors = actionColors,
-      ) {
-        val label = if (note.parentId == null) R.string.copy_note_text else R.string.copy_subnote_text
-        Icon(Icons.Filled.ContentCopy, stringResource(label))
+  FlowRow(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    itemVerticalAlignment = Alignment.CenterVertically,
+  ) {
+    NoteTime(note)
+    FlowRow(horizontalArrangement = Arrangement.End) {
+      if (!editing) {
+        leadingAction(actionColors)
+        val context = LocalContext.current
+        val clipLabel = stringResource(R.string.note_text)
+        IconButton(
+          onClick = { copyTextToClipboard(context, clipLabel, note.text, R.string.note_copy_error) },
+          colors = actionColors,
+        ) {
+          val label = if (note.parentId == null) R.string.copy_note_text else R.string.copy_subnote_text
+          Icon(Icons.Filled.ContentCopy, stringResource(label))
+        }
+        IconButton(onClick = { onEditorAction(NoteEditorAction.Edit(note)) }, colors = actionColors) {
+          val label = if (note.parentId == null) R.string.edit_note else R.string.edit_subnote
+          Icon(Icons.Filled.Edit, stringResource(label))
+        }
       }
-      IconButton(onClick = { onEditorAction(NoteEditorAction.Edit(note)) }, colors = actionColors) {
-        val label = if (note.parentId == null) R.string.edit_note else R.string.edit_subnote
-        Icon(Icons.Filled.Edit, stringResource(label))
-      }
-    }
-    if (note.parentId == null) {
-      IconButton(onClick = { onEditorAction(NoteEditorAction.AddChild(note.id)) }, colors = actionColors) {
-        Icon(Icons.Filled.Add, stringResource(R.string.add_subnote))
+      if (note.parentId == null) {
+        IconButton(onClick = { onEditorAction(NoteEditorAction.AddChild(note.id)) }, colors = actionColors) {
+          Icon(Icons.Filled.Add, stringResource(R.string.add_subnote))
+        }
       }
     }
   }

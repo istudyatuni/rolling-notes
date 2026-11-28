@@ -96,6 +96,9 @@ internal interface NotesDao {
   @Query("SELECT MAX(sortOrder) FROM notes WHERE parentId = :parentId")
   suspend fun maxChildOrder(parentId: Long): Long?
 
+  @Query("SELECT id, sortOrder FROM notes WHERE parentId = :parentId ORDER BY sortOrder DESC")
+  suspend fun childPositions(parentId: Long): List<NotePosition>
+
   @Insert
   suspend fun insertNote(note: Note): Long
 

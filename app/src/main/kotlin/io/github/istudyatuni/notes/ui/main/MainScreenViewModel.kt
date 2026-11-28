@@ -40,8 +40,10 @@ class MainScreenViewModel(
 
   private val mutableEditorState = MutableStateFlow(NoteEditorState(draft = savedStateHandle[DRAFT_KEY]))
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
-  private val mutableReorderState = MutableStateFlow(NoteReorderState.Inactive)
-  internal val reorderState: StateFlow<NoteReorderState> = mutableReorderState.asStateFlow()
+  private val mutableReorderState = MutableStateFlow<NoteReorderState?>(null)
+  internal val reorderState: StateFlow<NoteReorderState?> = mutableReorderState.asStateFlow()
+  private val reorderBlocksOtherModes: Boolean
+    get() = reorderState.value?.let { it.parentId == null || it.status == NoteReorderStatus.Moving } == true
   private val mutableSelectionState = MutableStateFlow<NoteSelectionState?>(null)
   internal val selectionState: StateFlow<NoteSelectionState?> = mutableSelectionState.asStateFlow()
   private val mutableExportState = MutableStateFlow<DayExportState?>(null)
@@ -109,14 +111,21 @@ class MainScreenViewModel(
   }
 
   internal fun openSettings() {
-    requestEditorExit { settingsRequests.trySend(Unit) }
+    if (reorderBlocksOtherModes) return
+    requestEditorExit {
+      finishSubnoteReordering()
+      settingsRequests.trySend(Unit)
+    }
   }
 
   internal fun openSearch() {
     if (uiState.value !is MainScreenUiState.Content || searchQuery.value != null ||
-      selectionState.value != null || reorderState.value != NoteReorderState.Inactive
+      selectionState.value != null || reorderBlocksOtherModes
     ) return
-    requestEditorExit { mutableSearchQuery.value = "" }
+    requestEditorExit {
+      finishSubnoteReordering()
+      mutableSearchQuery.value = ""
+    }
   }
 
   internal fun updateSearchQuery(query: String) {
@@ -129,8 +138,9 @@ class MainScreenViewModel(
 
   internal fun openExport() {
     val content = uiState.value as? MainScreenUiState.Content ?: return
-    if (exportState.value != null) return
+    if (exportState.value != null || reorderBlocksOtherModes) return
     requestEditorExit {
+      finishSubnoteReordering()
       mutableExportState.value = DayExportState.Loading
       exportJob = viewModelScope.launch {
         mutableExportState.value = try {
@@ -155,44 +165,70 @@ class MainScreenViewModel(
   internal fun updateMarkdownExportOptions(update: (MarkdownExportOptions) -> MarkdownExportOptions) =
     notesRepository.updateMarkdownExportOptions(update)
 
-  internal fun toggleReordering() {
-    if (selectionState.value != null) return
-    when (reorderState.value) {
-      NoteReorderState.Inactive -> requestEditorExit { mutableReorderState.value = NoteReorderState.Ready }
-      NoteReorderState.Ready, NoteReorderState.Failed -> mutableReorderState.value = NoteReorderState.Inactive
-      NoteReorderState.Moving -> Unit
-    }
+  internal fun startReordering(parentId: Long? = null) {
+    if (selectionState.value != null || reorderBlocksOtherModes || searchQuery.value != null) return
+    if (parentId != null &&
+      currentNotes().none { it.note.id == parentId && it.children.size > 1 }
+    ) return
+    requestEditorExit { mutableReorderState.value = NoteReorderState(parentId) }
   }
 
-  internal fun moveRootNote(id: Long, offset: Int) {
-    val state = reorderState.value
-    if (state != NoteReorderState.Ready && state != NoteReorderState.Failed) return
-    val notes = (uiState.value as? MainScreenUiState.Content)?.notes ?: return
-    val index = notes.indexOfFirst { it.note.id == id }
-    if (index == -1 || offset == 0 || index.toLong() + offset !in 0L..notes.lastIndex.toLong()) return
+  internal fun finishReordering() {
+    if (reorderState.value?.status != NoteReorderStatus.Moving) mutableReorderState.value = null
+  }
 
-    mutableReorderState.value = NoteReorderState.Moving
+  private fun finishSubnoteReordering() {
+    mutableReorderState.update { it?.takeIf { state -> state.parentId == null } }
+  }
+
+  internal fun moveNote(id: Long, offset: Int) {
+    val state = reorderState.value ?: return
+    if (state.status == NoteReorderStatus.Moving || offset == 0) return
+    val parentId = state.parentId
+    val entries = currentNotes()
+    val ids = if (parentId == null) {
+      entries.map { it.note.id }
+    } else {
+      entries.firstOrNull { it.note.id == parentId }?.children.orEmpty().map(Note::id)
+    }
+    val index = ids.indexOf(id)
+    if (index == -1 || index.toLong() + offset !in 0L..ids.lastIndex.toLong()) return
+
+    val moving = state.copy(status = NoteReorderStatus.Moving)
+    mutableReorderState.value = moving
     viewModelScope.launch {
-      mutableReorderState.value = try {
-        notesRepository.moveRootNote(id, offset)
-        NoteReorderState.Ready
+      val status = try {
+        if (parentId == null) {
+          notesRepository.moveRootNote(id, offset)
+        } else {
+          notesRepository.moveChildNote(parentId, id, offset)
+        }
+        NoteReorderStatus.Ready
       } catch (exception: CancellationException) {
         throw exception
       } catch (_: Exception) {
-        NoteReorderState.Failed
+        NoteReorderStatus.Failed
       }
+      mutableReorderState.compareAndSet(moving, state.copy(status = status))
     }
+  }
+
+  private fun currentNotes(): List<NoteWithChildren> {
+    val groupId = editorState.value.draft?.groupId ?: notesRepository.selectedGroupId.value
+    return (uiState.value as? MainScreenUiState.Content)
+      ?.takeIf { it.day == dates.value.day && it.group.id == groupId }
+      ?.notes.orEmpty()
   }
 
   internal fun onSelectionAction(action: NoteSelectionAction) {
     val state = selectionState.value
-    val groupId = editorState.value.draft?.groupId ?: notesRepository.selectedGroupId.value
-    val notes = (uiState.value as? MainScreenUiState.Content)
-      ?.takeIf { it.day == dates.value.day && it.group.id == groupId }
-      ?.notes.orEmpty()
+    val notes = currentNotes()
     if (action == NoteSelectionAction.Start) {
-      if (state == null && reorderState.value == NoteReorderState.Inactive && notes.isNotEmpty()) {
-        requestEditorExit { mutableSelectionState.value = NoteSelectionState() }
+      if (state == null && !reorderBlocksOtherModes && notes.isNotEmpty()) {
+        requestEditorExit {
+          finishSubnoteReordering()
+          mutableSelectionState.value = NoteSelectionState()
+        }
       }
       return
     }
@@ -248,9 +284,12 @@ class MainScreenViewModel(
   }
 
   private fun changeNotesContext(action: () -> Unit) {
-    if (selectionState.value?.isDeleting == true) return
+    if (selectionState.value?.isDeleting == true ||
+      reorderState.value?.let { it.parentId != null && it.status == NoteReorderStatus.Moving } == true
+    ) return
     requestEditorExit {
       mutableSelectionState.value = null
+      finishSubnoteReordering()
       action()
     }
   }
@@ -276,12 +315,15 @@ class MainScreenViewModel(
     val draft = editorState.value.draft
     val previousDay = dates.value.day
     dates.update { DaySelection(today, draft?.day ?: it.archiveDay?.takeIf { day -> day < today }) }
-    if (dates.value.day != previousDay) mutableSelectionState.value = null
+    if (dates.value.day != previousDay) {
+      mutableSelectionState.value = null
+      finishSubnoteReordering()
+    }
   }
 
   internal fun onEditorAction(action: NoteEditorAction) {
     val state = editorState.value
-    if (state.isWriting || reorderState.value != NoteReorderState.Inactive || selectionState.value != null) return
+    if (state.isWriting || reorderBlocksOtherModes || selectionState.value != null) return
     when (action) {
       NoteEditorAction.Add -> openEditor()
       is NoteEditorAction.AddChild -> openEditor(parentId = action.parentId)
@@ -333,6 +375,7 @@ class MainScreenViewModel(
       originalText = note?.text.orEmpty(),
     )
     requestEditorExit {
+      finishSubnoteReordering()
       closeSearch()
       dates.update { it.copy(archiveDay = draft.day) }
       putDraft(draft)
@@ -410,7 +453,12 @@ class MainScreenViewModel(
 
 private const val DRAFT_KEY = "noteDraft"
 
-internal enum class NoteReorderState { Inactive, Ready, Moving, Failed }
+internal data class NoteReorderState(
+  val parentId: Long? = null,
+  val status: NoteReorderStatus = NoteReorderStatus.Ready,
+)
+
+internal enum class NoteReorderStatus { Ready, Moving, Failed }
 
 internal sealed interface DayExportState {
   data object Loading : DayExportState

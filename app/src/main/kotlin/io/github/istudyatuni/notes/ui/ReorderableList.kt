@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.istudyatuni.notes.R
@@ -43,12 +44,14 @@ internal fun rememberReorderableListState(
   order: List<Long>,
   enabled: Boolean,
   onMove: (Long, Int) -> Unit,
+  nestedItemSpacing: Dp? = null,
 ): ReorderableListState {
   val currentOnMove by rememberUpdatedState(onMove)
-  val state = remember(listState, order, enabled) {
-    ReorderableListState(listState, order, enabled) { id, offset -> currentOnMove(id, offset) }
-  }
   val density = LocalDensity.current
+  val spacing = nestedItemSpacing?.let { with(density) { it.roundToPx() } }
+  val state = remember(listState, order, enabled, spacing) {
+    ReorderableListState(listState, order, enabled, spacing) { id, offset -> currentOnMove(id, offset) }
+  }
   val id = state.draggedId
   LaunchedEffect(state, id, density) {
     if (id == null) return@LaunchedEffect
@@ -75,7 +78,10 @@ internal fun ReorderableItem(
   val dragging = state.draggedId == id
   Box(
     Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f)
-      .onGloballyPositioned { itemTop = it.positionInRoot().y },
+      .onGloballyPositioned {
+        itemTop = it.positionInRoot().y
+        state.updateItemCoordinates(id, it)
+      },
   ) {
     Box(Modifier.graphicsLayer { translationY = state.translation(id, itemTop) }) {
       content(dragging) { description -> ReorderHandle(state, id, description) }
@@ -148,28 +154,44 @@ private fun ReorderHandle(state: ReorderableListState, id: Long, description: St
 
 internal class ReorderableListState(
   private val listState: LazyListState,
-  order: List<Long>,
+  private val order: List<Long>,
   enabled: Boolean,
+  private val nestedItemSpacing: Int?,
   private val onMove: (Long, Int) -> Unit,
 ) {
   private val indices = order.withIndex().associate { (index, id) -> id to index }
+  private val nestedItems = mutableMapOf<Long, LayoutCoordinates>()
   val enabled = enabled && order.size > 1
   private var drag by mutableStateOf<Drag?>(null)
   val draggedId by derivedStateOf { drag?.id }
   private var viewportTop by mutableFloatStateOf(0f)
   val viewportModifier = Modifier.onGloballyPositioned { viewportTop = it.positionInRoot().y }
 
+  fun updateItemCoordinates(id: Long, coordinates: LayoutCoordinates) {
+    if (nestedItemSpacing != null) nestedItems[id] = coordinates
+  }
+
+  private fun nestedBounds(id: Long, index: Int): ItemBounds? {
+    val coordinates = nestedItems[id]?.takeIf { it.isAttached } ?: return null
+    return ItemBounds(index, coordinates.positionInRoot().y - viewportTop, coordinates.size.height)
+  }
+
   fun start(id: Long, fingerInRoot: Float): Boolean {
     if (!enabled || drag != null) return false
     val index = indices[id] ?: return false
-    val layout = listState.layoutInfo
-    val item = layout.visibleItemsInfo.firstOrNull { it.key == id } ?: return false
+    val bounds = if (nestedItemSpacing != null) {
+      nestedBounds(id, index)
+    } else {
+      val layout = listState.layoutInfo
+      val item = layout.visibleItemsInfo.firstOrNull { it.key == id } ?: return false
+      ItemBounds(index, (item.offset - layout.viewportStartOffset).toFloat(), item.size)
+    } ?: return false
     drag = Drag(
       id = id,
       index = index,
       target = index,
-      top = (item.offset - layout.viewportStartOffset).toFloat(),
-      size = item.size,
+      top = bounds.top,
+      size = bounds.size,
       finger = fingerInRoot - viewportTop,
     )
     return true
@@ -205,9 +227,16 @@ internal class ReorderableListState(
 
   fun translation(id: Long, itemTopInRoot: Float): Float {
     val current = drag ?: return 0f
-    if (id == current.id) return viewportTop + current.top - itemTopInRoot
+    if (id == current.id) {
+      val top = if (nestedItemSpacing == null) current.top else {
+        val first = nestedBounds(order.first(), 0)?.top ?: current.top
+        val last = nestedBounds(order.last(), order.lastIndex)?.bottom ?: (current.top + current.size)
+        current.top.coerceIn(first, maxOf(first, last - current.size))
+      }
+      return viewportTop + top - itemTopInRoot
+    }
     val index = indices[id] ?: return 0f
-    val spacing = current.size + listState.layoutInfo.mainAxisItemSpacing.toFloat()
+    val spacing = (current.size + (nestedItemSpacing ?: listState.layoutInfo.mainAxisItemSpacing)).toFloat()
     return when (index) {
       in (current.index + 1)..current.target -> -spacing
       in current.target until current.index -> spacing
@@ -226,18 +255,29 @@ internal class ReorderableListState(
         (current.finger - viewportSize + threshold) / threshold
       else -> return
     }
-    listState.scrollBy(ratio.coerceIn(-1f, 1f) * maxAmount)
+    val amount = ratio.coerceIn(-1f, 1f) * maxAmount
+    val scroll = if (nestedItemSpacing == null) amount else {
+      val first = nestedBounds(order.first(), 0) ?: return
+      val last = nestedBounds(order.last(), order.lastIndex) ?: return
+      amount.coerceIn(minOf(0f, first.top), maxOf(0f, last.bottom - viewportSize))
+    }
+    if (scroll == 0f) return
+    listState.scrollBy(scroll)
     val active = drag?.takeIf { it.id == current.id } ?: return
     drag = active.copy(target = targetIndex(active))
   }
 
   private fun targetIndex(current: Drag): Int {
-    val layout = listState.layoutInfo
-    val positions = layout.visibleItemsInfo.mapNotNull { item ->
-      val id = item.key as? Long ?: return@mapNotNull null
-      val index = indices[id] ?: return@mapNotNull null
-      val top = item.offset - layout.viewportStartOffset
-      ItemBounds(index, top, item.size)
+    val positions = if (nestedItemSpacing != null) {
+      order.mapIndexedNotNull { index, id -> nestedBounds(id, index) }
+    } else {
+      val layout = listState.layoutInfo
+      layout.visibleItemsInfo.mapNotNull { item ->
+        val id = item.key as? Long ?: return@mapNotNull null
+        val index = indices[id] ?: return@mapNotNull null
+        val top = (item.offset - layout.viewportStartOffset).toFloat()
+        ItemBounds(index, top, item.size)
+      }
     }
     return reorderTarget(current.index, current.target, current.top, current.size, positions)
   }
@@ -252,8 +292,9 @@ internal class ReorderableListState(
   )
 }
 
-private data class ItemBounds(val index: Int, val top: Int, val size: Int) {
+private data class ItemBounds(val index: Int, val top: Float, val size: Int) {
   val center: Float get() = top + size / 2f
+  val bottom: Float get() = top + size
 }
 
 private fun reorderTarget(index: Int, previous: Int, top: Float, size: Int, positions: List<ItemBounds>): Int {

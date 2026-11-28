@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -359,7 +360,10 @@ class MainScreenTest {
   @Test
   fun togglesReorderingPreviewAcrossTheCardBodyInPrivateMode() {
     val activity = composeTestRule.activity
-    val entries = listOf(NoteWithChildren(root, emptyList()))
+    val entries = listOf(
+      NoteWithChildren(root, emptyList()),
+      NoteWithChildren(root.copy(id = 2, text = "Other note"), emptyList()),
+    )
     composeTestRule.setContent {
       MainScreen(
         uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
@@ -367,14 +371,14 @@ class MainScreenTest {
         onSelectDay = {},
         onShiftDay = {},
         onShowToday = {},
-        reorderState = NoteReorderState.Ready,
+        reorderState = NoteReorderState(),
         privateMode = true,
       )
     }
 
     val text = composeTestRule.onNodeWithText(root.text)
     val list = composeTestRule.onNode(hasScrollAction())
-    val handle = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.reorder_note))
+    val handle = composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.reorder_note))[0]
     val handleInList = handle.fetchSemanticsNode().boundsInRoot.topLeft - list.fetchSemanticsNode().boundsInRoot.topLeft
 
     text.assertDoesNotExist()
@@ -384,6 +388,96 @@ class MainScreenTest {
     text.assertIsDisplayed()
     list.performTouchInput { click(handleInList + Offset(-4.dp.toPx(), 6.dp.toPx())) }
     text.assertDoesNotExist()
+  }
+
+  @Test
+  fun reordersSubnotesInTheirCardWhileKeepingTheRestOfTheScreen() {
+    val activity = composeTestRule.activity
+    val child = root.copy(
+      id = 2,
+      text = "First subnote\nSecond line",
+      groupId = null,
+      day = null,
+      parentId = root.id,
+      createdAt = root.createdAt.plusMinutes(1),
+    )
+    val sibling = child.copy(id = 3, text = "Second subnote", createdAt = root.createdAt.plusMinutes(2))
+    val otherParent = root.copy(id = 4, text = "Other parent", createdAt = root.createdAt.plusHours(1))
+    val otherChild = child.copy(
+      id = 5,
+      text = "Other subnote",
+      parentId = otherParent.id,
+      createdAt = otherParent.createdAt,
+    )
+    val entries = listOf(
+      NoteWithChildren(root, listOf(child, sibling)),
+      NoteWithChildren(otherParent, listOf(otherChild)),
+    )
+    var reordering by mutableStateOf<NoteReorderState?>(null)
+    val moves = mutableListOf<Pair<Long, Int>>()
+
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        reorderState = reordering,
+        onStartSubnoteReordering = { reordering = NoteReorderState(parentId = it) },
+        onFinishReordering = { reordering = null },
+        onMoveNote = { id, offset -> moves.add(id to offset) },
+      )
+    }
+
+    val collapse = composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.collapse_subnotes))[0]
+    val menu = composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.note_options))[0]
+    val copy = composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.copy_note_text))[0]
+    val rootText = composeTestRule.onNodeWithText(root.text)
+    val childText = composeTestRule.onNodeWithText(child.text)
+    val rootTop = rootText.fetchSemanticsNode().boundsInRoot.top
+    assertTrue(menu.fetchSemanticsNode().boundsInRoot.right <= copy.fetchSemanticsNode().boundsInRoot.left)
+    menu.performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.reorder_notes)).performClick()
+
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.previous_day)).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.add_note)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(activity.getString(R.string.default_group_name)).assertIsSelected()
+    rootText.assertIsDisplayed()
+    assertEquals(rootTop, rootText.fetchSemanticsNode().boundsInRoot.top, 0.5f)
+    composeTestRule.onNodeWithText("01:23", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("01:24", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("01:25", useUnmergedTree = true).assertDoesNotExist()
+    val layouts = mutableListOf<TextLayoutResult>()
+    childText.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    assertEquals(1, layouts.single().lineCount)
+    composeTestRule.onNodeWithText(sibling.text).assertIsDisplayed()
+    val handles = composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.reorder_subnote))
+    handles.assertCountEquals(2)
+    val first = handles[0]
+    val travel = handles[1].fetchSemanticsNode().boundsInRoot.center.y - first.fetchSemanticsNode().boundsInRoot.center.y
+    first.performTouchInput {
+      down(center)
+      moveTo(center + Offset(0f, travel / 2))
+      moveTo(center + Offset(0f, travel))
+      up()
+    }
+    composeTestRule.runOnIdle { assertEquals(listOf(child.id to 1), moves) }
+
+    val list = composeTestRule.onNode(hasScrollAction())
+    list.performScrollToNode(hasText(otherChild.text))
+    composeTestRule.onNodeWithText(otherChild.text).assertIsDisplayed()
+    list.performScrollToNode(hasText(root.text))
+    val done = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.finish_reordering))
+    done.performClick()
+    handles.assertCountEquals(0)
+    composeTestRule.onNodeWithText("01:24", useUnmergedTree = true).assertIsDisplayed()
+    collapse.performClick()
+    menu.performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.reorder_notes)).performClick()
+    childText.assertIsDisplayed()
+    done.performClick()
+    childText.assertDoesNotExist()
   }
 
   @Test
@@ -406,8 +500,8 @@ class MainScreenTest {
         onSelectDay = {},
         onShiftDay = {},
         onShowToday = {},
-        reorderState = NoteReorderState.Ready,
-        onMoveRootNote = { id, offset -> moves.add(id to offset) },
+        reorderState = NoteReorderState(),
+        onMoveNote = { id, offset -> moves.add(id to offset) },
       )
     }
 

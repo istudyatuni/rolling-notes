@@ -72,7 +72,9 @@
     <string name="text_copied">Скопировано</string>
     <string name="markdown_copy_error">Не удалось скопировать Markdown.</string>
     <string name="reorder_notes">Изменить порядок</string>
+    <string name="note_options">Действия с заметкой</string>
     <string name="reorder_note">Переместить заметку</string>
+    <string name="reorder_subnote">Переместить подзаметку</string>
     <string name="finish_reordering">Готово</string>
     <string name="note_reorder_error">Не удалось переместить заметку. Попробуйте ещё раз.</string>
     <string name="select_notes">Выбрать</string>
