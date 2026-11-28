@@ -383,18 +383,21 @@ class MainScreenTest {
         )
       }
       val play = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_play))
+      val seek = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_seek), useUnmergedTree = true)
+      val hidden = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_text_hidden), useUnmergedTree = true)
       val total = composeTestRule.onNodeWithText(durationLabel(audio.durationMs), useUnmergedTree = true)
       total.assertIsDisplayed()
       play.performClick()
       composeTestRule.waitUntil(5_000) { (controller.playback.state.value?.positionMs ?: 0L) >= 1_000L }
       total.assertDoesNotExist()
-      composeTestRule.onNodeWithContentDescription(activity.getString(R.string.private_mode)).performClick()
+      composeTestRule.onNodeWithContentDescription(activity.getString(R.string.private_mode)).performClick().assertIsOn()
+      hidden.assertIsDisplayed()
+      seek.assertDoesNotExist()
       play.assertDoesNotExist()
       val paused = composeTestRule.runOnIdle { checkNotNull(controller.playback.state.value) }
       assertEquals(uuid, paused.uuid)
-      assertEquals(false, paused.isPlaying)
+      assertEquals("Enabling private mode should pause playback", false, paused.isPlaying)
 
-      val hidden = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_text_hidden), useUnmergedTree = true)
       hidden.performTouchInput { click() }
       composeTestRule.onNodeWithText(durationLabel(paused.positionMs), useUnmergedTree = true).assertIsDisplayed()
       val progress = ProgressBarRangeInfo(paused.positionMs.toFloat() / audio.durationMs, 0f..1f)
@@ -403,9 +406,13 @@ class MainScreenTest {
       ).assertIsDisplayed()
       play.performClick()
       composeTestRule.waitUntil(5_000) { (controller.playback.state.value?.positionMs ?: 0L) > paused.positionMs }
-      composeTestRule.onNodeWithText(root.text).performClick()
+      composeTestRule.onNodeWithText(root.text, useUnmergedTree = true).performTouchInput { click() }
+      hidden.assertIsDisplayed()
+      seek.assertDoesNotExist()
       play.assertDoesNotExist()
-      composeTestRule.runOnIdle { assertEquals(false, controller.playback.state.value?.isPlaying) }
+      composeTestRule.runOnIdle {
+        assertEquals("Hiding the revealed note should pause playback", false, controller.playback.state.value?.isPlaying)
+      }
     } finally {
       composeTestRule.runOnUiThread { controller.playback.stop() }
       listOf("adts", "part", "m4a").forEach { files.file(uuid, it).delete() }
