@@ -189,6 +189,7 @@ private fun VoiceWaveform(levels: List<Int>?, progress: Float?, tint: Color, mod
   Spacer(modifier.progressSemantics(progress ?: 0f).drawWithCache {
     val count = (size.width / 5.dp.toPx()).toInt().coerceIn(1, levels?.size ?: Int.MAX_VALUE)
     val spacing = size.width / count
+    val maxHalfHeight = (if (levels == null) 12.dp else 20.dp).toPx()
     val heights = FloatArray(count) { index ->
       val level = if (levels == null) placeholderBars[index % placeholderBars.size] else {
         val from = index * levels.size / count
@@ -196,7 +197,7 @@ private fun VoiceWaveform(levels: List<Int>?, progress: Float?, tint: Color, mod
         val mean = levels.subList(from, until).average() / 255
         sqrt(mean).toFloat()
       }
-      (12.dp.toPx() * level).coerceAtLeast(0.5.dp.toPx())
+      (maxHalfHeight * level).coerceAtLeast(0.5.dp.toPx())
     }
     val muted = tint.copy(alpha = 0.3f)
     onDrawBehind {
