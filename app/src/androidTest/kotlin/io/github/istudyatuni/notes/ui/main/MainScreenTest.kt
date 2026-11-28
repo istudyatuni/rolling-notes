@@ -109,7 +109,20 @@ class MainScreenTest {
     composeTestRule.onNodeWithContentDescription(spokenCount).assertIsDisplayed()
     composeTestRule.onNodeWithText(root.text).assertIsDisplayed()
     composeTestRule.onNodeWithText(child.text).assertIsDisplayed()
-    composeTestRule.onNodeWithText("01:23", useUnmergedTree = true).assertIsDisplayed()
+    val rootTime = composeTestRule.onNodeWithText("01:23", useUnmergedTree = true)
+    val childTime = composeTestRule.onNodeWithText("01:24", useUnmergedTree = true)
+    rootTime.assertIsDisplayed()
+    childTime.assertIsDisplayed()
+    assertEquals(
+      composeTestRule.onNodeWithText(root.text).fetchSemanticsNode().boundsInRoot.left,
+      rootTime.fetchSemanticsNode().boundsInRoot.left,
+      0.5f,
+    )
+    assertEquals(
+      composeTestRule.onNodeWithText(child.text).fetchSemanticsNode().boundsInRoot.left,
+      childTime.fetchSemanticsNode().boundsInRoot.left,
+      0.5f,
+    )
     composeTestRule.onNodeWithText("01:23").assertDoesNotExist()
     composeTestRule.onNodeWithText("04:56", substring = true, useUnmergedTree = true).assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription(

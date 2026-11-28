@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -37,11 +39,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +65,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Note
@@ -417,10 +420,14 @@ private fun NoteTime(note: Note, interactive: Boolean = true) {
   }
   val spoken = listOfNotNull(created, updated).joinToString("\n")
   var showDetails by rememberSaveable { mutableStateOf(false) }
+  val minimumSize = LocalMinimumInteractiveComponentSize.current
+  val horizontalPadding = 8.dp
 
   Box(
     modifier = Modifier
-      .minimumInteractiveComponentSize()
+      .sizeIn(minWidth = minimumSize, minHeight = minimumSize)
+      .wrapContentSize(Alignment.CenterStart)
+      .offset { IntOffset(-horizontalPadding.roundToPx(), 0) }
       .clip(MaterialTheme.shapes.small)
       .clickable(
         role = Role.Button,
@@ -428,7 +435,7 @@ private fun NoteTime(note: Note, interactive: Boolean = true) {
         onClick = { showDetails = true },
       )
       .clearAndSetSemantics { contentDescription = spoken }
-      .padding(horizontal = 8.dp, vertical = 4.dp),
+      .padding(horizontal = horizontalPadding, vertical = 4.dp),
   ) {
     NoteTimeLabel(createdTime, updatedTime)
   }
