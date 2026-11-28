@@ -83,6 +83,10 @@
     <string name="delete_selected_notes_title">Удалить выбранные карточки?</string>
     <string name="delete_selected_notes_with_children">Подкарточки выбранных заметок тоже будут удалены.</string>
     <string name="settings">Настройки</string>
+    <string name="appearance_settings">Оформление</string>
+    <string name="appearance_settings_description">Язык приложения</string>
+    <string name="app_language">Язык</string>
+    <string name="app_language_unavailable">Не удалось открыть настройки языка приложения.</string>
     <string name="groups">Группы</string>
     <string name="groups_settings_description">Управление группами</string>
     <string name="backup_settings">Резервное копирование</string>

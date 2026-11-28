@@ -1,10 +1,17 @@
 package io.github.istudyatuni.notes
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.annotation.IdRes
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -21,6 +28,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.istudyatuni.notes.ui.settings.AppearanceSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.BackupSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.BackupSettingsViewModel
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsScreen
@@ -36,6 +44,11 @@ class SettingsRootFragment : Fragment() {
         onBack = activity::closeSettings,
         onOpenGroups = { activity.openSection(GroupSettingsFragment::class.java) },
         onOpenBackup = { activity.openSection(BackupSettingsFragment::class.java) },
+        onOpenAppearance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          { activity.openSection(AppearanceSettingsFragment::class.java) }
+        } else {
+          null
+        },
       )
     }
   }
@@ -65,6 +78,29 @@ class BackupSettingsFragment : Fragment() {
         },
         onBack = activity::closeSection,
       )
+    }
+  }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+class AppearanceSettingsFragment : Fragment() {
+  override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+    val activity = requireActivity() as SettingsActivity
+    return settingsContent(R.id.settings_appearance_body) {
+      AppearanceSettingsScreen(
+        onBack = activity::closeSection,
+        onOpenLanguage = ::openLanguageSettings,
+      )
+    }
+  }
+
+  private fun openLanguageSettings() {
+    val activity = requireActivity()
+    val intent = Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", activity.packageName, null))
+    try {
+      activity.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+      Toast.makeText(activity, R.string.app_language_unavailable, Toast.LENGTH_SHORT).show()
     }
   }
 }

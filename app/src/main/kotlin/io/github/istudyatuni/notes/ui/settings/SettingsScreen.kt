@@ -15,7 +15,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,12 +37,22 @@ import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.UpdateSettingsToolbar
 
 @Composable
-internal fun SettingsScreen(onBack: () -> Unit, onOpenGroups: () -> Unit, onOpenBackup: () -> Unit) {
+internal fun SettingsScreen(
+  onBack: () -> Unit,
+  onOpenGroups: () -> Unit,
+  onOpenBackup: () -> Unit,
+  onOpenAppearance: (() -> Unit)?,
+) {
   UpdateSettingsToolbar(R.string.settings, onBack)
-  Column(
-    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
+  SettingsList {
+    if (onOpenAppearance != null) {
+      SettingsItem(
+        title = R.string.appearance_settings,
+        description = R.string.appearance_settings_description,
+        icon = Icons.Filled.Palette,
+        onClick = onOpenAppearance,
+      )
+    }
     SettingsItem(
       title = R.string.groups,
       description = R.string.groups_settings_description,
@@ -57,9 +69,31 @@ internal fun SettingsScreen(onBack: () -> Unit, onOpenGroups: () -> Unit, onOpen
 }
 
 @Composable
+internal fun AppearanceSettingsScreen(onBack: () -> Unit, onOpenLanguage: () -> Unit) {
+  UpdateSettingsToolbar(R.string.appearance_settings, onBack)
+  SettingsList {
+    SettingsItem(
+      title = R.string.app_language,
+      icon = Icons.Filled.Translate,
+      onClick = onOpenLanguage,
+    )
+  }
+}
+
+@Composable
+private fun SettingsList(content: @Composable () -> Unit) {
+  Column(
+    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    content()
+  }
+}
+
+@Composable
 private fun SettingsItem(
   @StringRes title: Int,
-  @StringRes description: Int,
+  @StringRes description: Int? = null,
   icon: ImageVector,
   onClick: () -> Unit,
 ) {
@@ -77,7 +111,9 @@ private fun SettingsItem(
     Icon(icon, contentDescription = null, tint = colors.onSurfaceVariant)
     Column(Modifier.weight(1f)) {
       Text(stringResource(title), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-      Text(stringResource(description), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+      if (description != null) {
+        Text(stringResource(description), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+      }
     }
   }
 }
