@@ -11,7 +11,10 @@ import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import io.github.istudyatuni.notes.MainActivity
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
@@ -20,6 +23,16 @@ import java.io.File
 class RecordingService : Service() {
   private val controller get() = (application as NotesApplication).recording
   private var recorder: MediaRecorder? = null
+  internal var waveform = RecordingWaveform()
+    private set
+  private val handler = Handler(Looper.getMainLooper())
+  private var lastSampleAt: Long? = null
+  private val sample = object : Runnable {
+    override fun run() {
+      readPeak()
+      handler.postDelayed(this, 100L)
+    }
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -75,13 +88,49 @@ class RecordingService : Service() {
     }
     mic.prepare()
     mic.start()
+    waveform = RecordingWaveform()
+    startSampling()
   }
 
-  internal fun pause() = checkNotNull(recorder).pause()
-  internal fun resume() = checkNotNull(recorder).resume()
+  private fun startSampling() {
+    // Discard the peak from before this active interval (the first read also arms the meter).
+    peakAmplitude()
+    lastSampleAt = SystemClock.elapsedRealtime()
+    handler.postDelayed(sample, 100L)
+  }
+
+  private fun peakAmplitude(): Int? = try {
+    recorder?.maxAmplitude
+  } catch (_: IllegalStateException) {
+    null // The microphone can be interrupted before the service receives its error callback.
+  }
+
+  private fun readPeak() {
+    val previous = lastSampleAt ?: return
+    val now = SystemClock.elapsedRealtime()
+    peakAmplitude()?.let { waveform.add(now - previous, it) }
+    lastSampleAt = now
+  }
+
+  private fun stopSampling() {
+    handler.removeCallbacks(sample)
+    readPeak()
+    lastSampleAt = null
+  }
+
+  internal fun pause() {
+    stopSampling()
+    checkNotNull(recorder).pause()
+  }
+
+  internal fun resume() {
+    checkNotNull(recorder).resume()
+    startSampling()
+  }
 
   internal fun closeMic() {
     val mic = recorder ?: return
+    stopSampling()
     recorder = null
     try {
       mic.stop()

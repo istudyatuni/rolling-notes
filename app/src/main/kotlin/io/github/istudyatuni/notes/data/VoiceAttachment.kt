@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import io.github.istudyatuni.notes.voice.WAVEFORM_SIZE
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -16,7 +17,16 @@ import kotlinx.serialization.Serializable
 @Entity(tableName = "audio", foreignKeys = [
   ForeignKey(entity = Note::class, parentColumns = ["id"], childColumns = ["noteId"], onDelete = ForeignKey.CASCADE),
 ], indices = [Index(value = ["noteId"], unique = true)])
-data class VoiceAttachment(@PrimaryKey val uuid: String, val noteId: Long, val durationMs: Long)
+data class VoiceAttachment(
+  @PrimaryKey val uuid: String,
+  val noteId: Long,
+  val durationMs: Long,
+  val waveform: List<Int>? = null,
+) {
+  init {
+    require(waveform == null || (waveform.size == WAVEFORM_SIZE && waveform.all { it in 0..255 }))
+  }
+}
 
 @Entity(tableName = "voice_drafts", foreignKeys = [
   ForeignKey(entity = Group::class, parentColumns = ["id"], childColumns = ["groupId"], onDelete = ForeignKey.RESTRICT),

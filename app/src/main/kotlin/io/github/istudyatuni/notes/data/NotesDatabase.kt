@@ -8,7 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Group::class, Note::class, NoteFts::class, VoiceAttachment::class, VoiceDraft::class], version = 3, exportSchema = true)
+@Database(entities = [Group::class, Note::class, NoteFts::class, VoiceAttachment::class, VoiceDraft::class], version = 4, exportSchema = true)
 @TypeConverters(NotesConverters::class)
 internal abstract class NotesDatabase : RoomDatabase() {
   abstract fun notesDao(): NotesDao
@@ -35,9 +35,15 @@ internal abstract class NotesDatabase : RoomDatabase() {
       }
     }
 
+    private val migration3To4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE audio ADD COLUMN waveform BLOB")
+      }
+    }
+
     fun open(context: Context, name: String = "notes.db"): NotesDatabase =
       Room.databaseBuilder<NotesDatabase>(context.applicationContext, name)
-        .addMigrations(migration1To2, migration2To3)
+        .addMigrations(migration1To2, migration2To3, migration3To4)
         .addCallback(object : RoomDatabase.Callback() {
           override fun onCreate(db: SupportSQLiteDatabase) {
             db.execSQL("INSERT INTO note_groups (name, iconKey, sortOrder) VALUES (NULL, 'user', 1)")

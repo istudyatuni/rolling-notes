@@ -103,6 +103,7 @@ class RecordingSessionTest {
       assertEquals(draft.createdAt, child.createdAt)
       assertEquals(draft.uuid, audio.uuid)
       assertTrue(audio.durationMs > 0)
+      assertEquals(64, audio.waveform?.size)
       assertEquals(audio.durationMs, audioDuration(app.voice.files.file(audio.uuid, "m4a")))
     } finally {
       ui.runOnUiThread { controller.finish(false) }

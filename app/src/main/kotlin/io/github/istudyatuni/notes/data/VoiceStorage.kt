@@ -1,6 +1,7 @@
 package io.github.istudyatuni.notes.data
 
 import androidx.room.withTransaction
+import io.github.istudyatuni.notes.voice.RecordingWaveform
 import io.github.istudyatuni.notes.voice.VoiceFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -25,10 +26,11 @@ internal class VoiceStorage(private val database: NotesDatabase, val files: Voic
     check(dao.setDraftIntent(uuid, intent) == 1)
   }
 
-  suspend fun save(uuid: String) = exclusive {
+  suspend fun save(uuid: String, waveform: RecordingWaveform? = null) = exclusive {
     val draft = dao.drafts().firstOrNull { it.uuid == uuid } ?: return@exclusive
     check(draft.intent == DraftIntent.Save)
     val duration = files.publish(uuid)
+    val levels = waveform?.levels()
     database.withTransaction {
       val parent = draft.parentId
       val order = if (parent == null) dao.maxRootOrder(draft.groupId, draft.day) else dao.maxChildOrder(parent)
@@ -37,7 +39,7 @@ internal class VoiceStorage(private val database: NotesDatabase, val files: Voic
         groupId = draft.groupId.takeIf { parent == null }, day = draft.day.takeIf { parent == null },
         parentId = parent, sortOrder = (order ?: 0) + 1,
       ))
-      dao.insertAudio(VoiceAttachment(uuid, id, duration))
+      dao.insertAudio(VoiceAttachment(uuid, id, duration, levels))
       dao.deleteDraft(uuid)
     }
     files.file(uuid, "adts").delete()

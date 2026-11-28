@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.istudyatuni.notes.voice.RecordingController
 import io.github.istudyatuni.notes.voice.RecordingState
+import io.github.istudyatuni.notes.voice.RecordingWaveform
 import io.github.istudyatuni.notes.voice.audioDuration
 import io.github.istudyatuni.notes.voice.writeSilentAdts
 import io.github.istudyatuni.notes.voice.VoiceFiles
@@ -545,7 +546,11 @@ class RoomNotesRepositoryTest {
   fun zipRestoreStagesNewFilesAndRollsBackOnDamage() = runBlocking {
     val uuid = beginVoiceDraft(null)
     repository.voice.mark(uuid, DraftIntent.Save)
-    repository.voice.save(uuid)
+    val waveform = RecordingWaveform().apply {
+      add(100, 0)
+      add(100, 32767)
+    }
+    repository.voice.save(uuid, waveform)
     val archive = ByteArrayOutputStream().also { repository.writeBackup(it, zipped = true) }.toByteArray()
     val original = notes().single()
     val originalBytes = repository.voice.files.file(uuid, "m4a").readBytes()
@@ -557,6 +562,7 @@ class RoomNotesRepositoryTest {
     repository.importBackup(archive.inputStream())
     val restored = notes().single()
     val attachment = restored.audio.values.single()
+    assertEquals(List(32) { 0 } + List(32) { 255 }, attachment.waveform)
     assertEquals(original.note, restored.note)
     assertEquals(original.audio.values.single().copy(uuid = attachment.uuid), attachment)
     assertTrue(attachment.uuid != uuid)

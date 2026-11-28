@@ -37,6 +37,7 @@ internal class RecordingController(private val context: Context, private val sto
   val playback = VoicePlayback(storage.files, scope)
   private var current: VoiceDraft? = null
   private var service: RecordingService? = null
+  private var waveform: RecordingWaveform? = null
 
   init { recover() }
 
@@ -46,16 +47,18 @@ internal class RecordingController(private val context: Context, private val sto
       try {
         storage.exclusive { storage.collectOrphans() }
         for (draft in storage.drafts()) {
+          if (current?.uuid != draft.uuid) waveform = null
           current = draft
           when (draft.intent) {
             DraftIntent.Record -> {
               showInterrupted(draft, null)
               return@launch
             }
-            DraftIntent.Save -> storage.save(draft.uuid)
+            DraftIntent.Save -> storage.save(draft.uuid, waveform)
             DraftIntent.Discard -> storage.discard(draft.uuid)
           }
           current = null
+          waveform = null
         }
         mutableState.value = RecordingState.Idle
       } catch (e: Exception) {
@@ -68,6 +71,7 @@ internal class RecordingController(private val context: Context, private val sto
   fun start(groupId: Long, day: LocalDate, parentId: Long?) {
     if (mutableState.value != RecordingState.Idle) return
     val now = NoteTimestamp.now()
+    waveform = null
     current = VoiceDraft(UUID.randomUUID().toString(), groupId, day, parentId, now.dateTime, now.zoneId)
     mutableState.value = RecordingState.Busy
     playback.stop()
@@ -98,6 +102,7 @@ internal class RecordingController(private val context: Context, private val sto
       }
       try {
         owner.open(storage.files.file(draft.uuid, "adts"))
+        waveform = owner.waveform
         mutableState.value = RecordingState.Live(0, SystemClock.elapsedRealtime())
       } catch (e: Exception) {
         closeService()
@@ -148,8 +153,9 @@ internal class RecordingController(private val context: Context, private val sto
       try {
         storage.mark(draft.uuid, if (save) DraftIntent.Save else DraftIntent.Discard)
         closeService()
-        if (save) storage.save(draft.uuid) else storage.discard(draft.uuid)
+        if (save) storage.save(draft.uuid, waveform) else storage.discard(draft.uuid)
         current = null
+        waveform = null
         recover()
       } catch (e: Exception) {
         closeService()

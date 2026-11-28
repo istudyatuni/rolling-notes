@@ -6,13 +6,13 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -50,6 +51,7 @@ import java.io.Serializable
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
@@ -159,7 +161,6 @@ internal fun NoteBody(note: Note, audio: VoiceAttachment?, hidden: Boolean, styl
     Text(durationLabel(position ?: audio.durationMs), style = MaterialTheme.typography.labelLarge)
     val progress = position?.let { it.toFloat() / audio.durationMs.coerceAtLeast(1L) }
     val tint = MaterialTheme.colorScheme.primary
-    val muted = tint.copy(alpha = 0.3f)
     val seekLabel = stringResource(R.string.voice_seek)
     val seekModifier = if (enabled && audio.durationMs > 0) {
       Modifier.scrubWaveform(audio, player, onError) { preview = it }.semantics {
@@ -172,21 +173,41 @@ internal fun NoteBody(note: Note, audio: VoiceAttachment?, hidden: Boolean, styl
         }
       }
     } else Modifier
-    Canvas(Modifier.weight(1f).height(48.dp).then(seekModifier).progressSemantics(progress ?: 0f)) {
-      val spacing = 5.dp.toPx()
-      val pattern = listOf(0.2f, 0.5f, 0.8f, 0.4f, 0.65f, 0.3f, 0.9f)
-      repeat((size.width / spacing).toInt()) { index ->
-        val x = (index + 0.5f) * spacing
-        val half = 12.dp.toPx() * pattern[index % pattern.size]
-        val barColor = if (progress == null || x <= size.width * progress) tint else muted
-        drawLine(barColor, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx(), StrokeCap.Round)
-      }
-    }
+    VoiceWaveform(audio.waveform, progress, tint, Modifier.weight(1f).height(48.dp).then(seekModifier))
     IconButton(enabled = enabled, onClick = { player.toggle(audio.uuid, onError) }) {
       if (playback?.isPlaying == true) Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
       else Icon(Icons.Filled.PlayArrow, stringResource(R.string.voice_play))
     }
   }
+}
+
+private val placeholderBars = floatArrayOf(0.2f, 0.5f, 0.8f, 0.4f, 0.65f, 0.3f, 0.9f)
+
+@Composable
+private fun VoiceWaveform(levels: List<Int>?, progress: Float?, tint: Color, modifier: Modifier) {
+  val currentProgress by rememberUpdatedState(progress)
+  Spacer(modifier.progressSemantics(progress ?: 0f).drawWithCache {
+    val count = (size.width / 5.dp.toPx()).toInt().coerceIn(1, levels?.size ?: Int.MAX_VALUE)
+    val spacing = size.width / count
+    val heights = FloatArray(count) { index ->
+      val level = if (levels == null) placeholderBars[index % placeholderBars.size] else {
+        val from = index * levels.size / count
+        val until = (index + 1) * levels.size / count
+        val mean = levels.subList(from, until).average() / 255
+        sqrt(mean).toFloat()
+      }
+      (12.dp.toPx() * level).coerceAtLeast(0.5.dp.toPx())
+    }
+    val muted = tint.copy(alpha = 0.3f)
+    onDrawBehind {
+      val boundary = (currentProgress ?: 1f) * size.width
+      heights.forEachIndexed { index, half ->
+        val x = (index + 0.5f) * spacing
+        drawLine(if (x <= boundary) tint else muted, Offset(x, center.y - half), Offset(x, center.y + half),
+          2.dp.toPx(), StrokeCap.Round)
+      }
+    }
+  })
 }
 
 private fun Modifier.scrubWaveform(

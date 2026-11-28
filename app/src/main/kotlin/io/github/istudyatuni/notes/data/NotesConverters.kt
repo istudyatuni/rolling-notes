@@ -8,6 +8,12 @@ import java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME
 
 internal class NotesConverters {
   @TypeConverter
+  fun encodeWaveform(levels: List<Int>): ByteArray = ByteArray(levels.size) { levels[it].toByte() }
+
+  @TypeConverter
+  fun decodeWaveform(bytes: ByteArray): List<Int> = bytes.map { it.toInt() and 255 }
+
+  @TypeConverter
   fun encodeDay(value: LocalDate): String = value.toString()
 
   @TypeConverter
