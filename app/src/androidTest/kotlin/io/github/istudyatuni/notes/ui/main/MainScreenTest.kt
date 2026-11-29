@@ -313,7 +313,7 @@ class MainScreenTest {
   }
 
   @Test
-  fun deleteAudioMenuOnlyTargetsTheNoteWithTheRecording() {
+  fun audioMenuActionsOnlyAppearOnTheNoteWithTheRecording() {
     val activity = composeTestRule.activity
     val child = root.copy(id = 2, text = "Child", groupId = null, day = null, parentId = root.id)
     val rootAudio = VoiceAttachment(UUID.randomUUID().toString(), root.id, 1000)
@@ -341,18 +341,23 @@ class MainScreenTest {
     val rootMenu = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_options))
     val childMenu = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.subnote_options))
     val delete = composeTestRule.onNodeWithText(activity.getString(R.string.delete_audio))
+    val share = composeTestRule.onNodeWithText(activity.getString(R.string.share_audio))
     rootMenu.performClick()
+    share.assertIsDisplayed()
     delete.performClick()
     rootMenu.performClick()
     val move = composeTestRule.onNodeWithText(activity.getString(R.string.move_to_date))
     move.assertIsDisplayed()
     delete.assertDoesNotExist()
+    share.assertDoesNotExist()
     move.performClick()
     childMenu.performClick()
+    share.assertIsDisplayed()
     delete.performClick()
     childMenu.performClick()
     composeTestRule.onNodeWithText(activity.getString(R.string.promote_subnote)).assertIsDisplayed()
     delete.assertDoesNotExist()
+    share.assertDoesNotExist()
     val placeholder = activity.getString(R.string.audio_deleted_placeholder)
     composeTestRule.runOnIdle {
       assertEquals(listOf(rootAudio, childAudio).map { NoteEditorAction.DeleteAudio(it, placeholder) }, actions)

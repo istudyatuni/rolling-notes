@@ -14,6 +14,15 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.RollingNotes">
+        <provider
+            android:name=".voice.AudioShareProvider"
+            android:authorities="${applicationId}.audio"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_audio_paths" />
+        </provider>
         <service android:name=".voice.RecordingService"
             android:exported="false"
             android:foregroundServiceType="microphone" />

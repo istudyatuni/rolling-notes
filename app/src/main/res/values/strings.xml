@@ -151,6 +151,8 @@
     <string name="voice_recorder_error">Microphone error %1$d (%2$d).</string>
     <string name="voice_recording_limit">The system stopped the recorder.</string>
     <string name="voice_play_error">Could not play recording.</string>
+    <string name="share_audio">Share audio</string>
+    <string name="share_audio_error">Couldn’t share the audio.</string>
     <string name="delete_audio">Delete audio</string>
     <string name="audio_deleted">Audio deleted</string>
     <string name="undo_audio_deletion">Undo</string>
