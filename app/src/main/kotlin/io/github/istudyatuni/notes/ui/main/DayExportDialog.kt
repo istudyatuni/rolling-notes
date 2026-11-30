@@ -89,7 +89,7 @@ internal fun DayExportDialog(
             onCheckedChange = { checked -> onOptionsChange { it.copy(includeSeparators = checked) } },
           )
           ExportSwitch(
-            label = stringResource(R.string.export_reverse_notes),
+            label = stringResource(R.string.export_reverse_order),
             checked = options.reverseNotes,
             onCheckedChange = { checked -> onOptionsChange { it.copy(reverseNotes = checked) } },
           )
