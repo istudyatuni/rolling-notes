@@ -19,13 +19,14 @@ internal data class NotesBackup(
   val audio: List<VoiceAttachment> = emptyList(),
 ) {
   @OptIn(ExperimentalSerializationApi::class)
-  fun writeTo(output: OutputStream) = Json.encodeToStream(this, output)
+  fun writeTo(output: OutputStream) = json.encodeToStream(this, output)
 
   companion object {
     const val CURRENT_VERSION = 1
+    private val json = Json { explicitNulls = false }
 
     @OptIn(ExperimentalSerializationApi::class)
-    fun readFrom(input: InputStream): NotesBackup = Json.decodeFromStream(input)
+    fun readFrom(input: InputStream): NotesBackup = json.decodeFromStream(input)
   }
 }
 
