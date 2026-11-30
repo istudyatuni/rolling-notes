@@ -7,32 +7,29 @@
     system = "x86_64-linux";
     pkgs = import nixpkgs { inherit system; };
   in {
-    devShells.${system}.default =
-      (pkgs.buildFHSEnv {
-        name = "android-dev";
+    devShells.${system}.default = pkgs.mkShell {
+      name = "android";
 
-        targetPkgs = pkgs: with pkgs; [
-          jdk17
-          android-tools
+      packages = with pkgs; [
+        jdk17
+        android-tools
+      ];
 
-          zlib
-          stdenv.cc.cc.lib
-        ];
+      JAVA_HOME = pkgs.jdk17.home;
 
-        profile = ''
-          export JAVA_HOME="${pkgs.jdk17.home}"
+      NIX_LD = pkgs.stdenv.cc.bintools.dynamicLinker;
+      NIX_LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [
+        zlib
+        stdenv.cc.cc.lib
+      ]);
 
-          export ANDROID_HOME="$HOME/.android/Sdk"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+      shellHook = ''
+        export ANDROID_HOME="$HOME/.android/Sdk"
+        export ANDROID_SDK_ROOT="$ANDROID_HOME"
+        export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
 
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-
-          # override prompt name
-          export name="android-dev"
-        '';
-
-        runScript = "bash";
-      }).env;
+        export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+      '';
+    };
   };
 }
