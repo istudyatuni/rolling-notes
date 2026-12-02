@@ -8,13 +8,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Mic
@@ -25,6 +28,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -32,6 +37,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -140,11 +146,30 @@ internal fun LiveControls(live: RecordingState.Live, controller: RecordingContro
 
 @Composable
 internal fun NoteBody(note: Note, audio: VoiceAttachment?, hidden: Boolean, style: TextStyle, color: Color = Color.Unspecified) {
-  if (note.text.isNotEmpty() || audio == null || hidden) {
-    val preview = note.text.ifEmpty { audio?.let { "🎙 " + durationLabel(it.durationMs) }.orEmpty() }
-    NotePreviewText(preview, hidden, style, color)
+  if (note.text.isNotEmpty() || audio == null) {
+    NotePreviewText(note.text, hidden, style, color)
   }
-  if (audio == null || hidden) return
+  if (audio == null) return
+
+  if (hidden) {
+    val label = stringResource(R.string.voice_hidden)
+    VoicePlayerRow(
+      duration = "••:••",
+      levels = audio.waveform,
+      modifier = Modifier.clearAndSetSemantics { contentDescription = label }
+        .blur(8.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
+    ) {
+      Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.PlayArrow, contentDescription = null)
+      }
+    }
+  } else {
+    VoicePlayer(audio)
+  }
+}
+
+@Composable
+private fun VoicePlayer(audio: VoiceAttachment) {
   val context = LocalContext.current
   val controller = (context.applicationContext as NotesApplication).recording
   val player = controller.playback
@@ -156,28 +181,53 @@ internal fun NoteBody(note: Note, audio: VoiceAttachment?, hidden: Boolean, styl
   val onError = { Toast.makeText(context, R.string.voice_play_error, Toast.LENGTH_SHORT).show() }
   var preview by remember(player, audio.uuid) { mutableStateOf<Long?>(null) }
   DisposableEffect(player, audio.uuid) { onDispose { player.pause(audio.uuid) } }
-  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    val position = preview ?: playback?.positionMs?.coerceIn(0L, audio.durationMs)
-    Text(durationLabel(position ?: audio.durationMs), style = MaterialTheme.typography.labelLarge)
-    val progress = position?.let { it.toFloat() / audio.durationMs.coerceAtLeast(1L) }
-    val tint = MaterialTheme.colorScheme.primary
-    val seekLabel = stringResource(R.string.voice_seek)
-    val seekModifier = if (enabled && audio.durationMs > 0) {
-      Modifier.scrubWaveform(audio, player, onError) { preview = it }.semantics {
-        contentDescription = seekLabel
-        setProgress { fraction ->
-          if (!player.beginScrub(audio.uuid, onError)) false else {
-            player.finishScrub(audio.uuid, (fraction.coerceIn(0f, 1f) * audio.durationMs).roundToLong())
-            true
-          }
+  val position = preview ?: playback?.positionMs?.coerceIn(0L, audio.durationMs)
+  val progress = position?.let { it.toFloat() / audio.durationMs.coerceAtLeast(1L) }
+  val seekLabel = stringResource(R.string.voice_seek)
+  val seekModifier = if (enabled && audio.durationMs > 0) {
+    Modifier.scrubWaveform(audio, player, onError) { preview = it }.semantics {
+      contentDescription = seekLabel
+      setProgress { fraction ->
+        if (!player.beginScrub(audio.uuid, onError)) false else {
+          player.finishScrub(audio.uuid, (fraction.coerceIn(0f, 1f) * audio.durationMs).roundToLong())
+          true
         }
       }
-    } else Modifier
-    VoiceWaveform(audio.waveform, progress, tint, Modifier.weight(1f).height(48.dp).then(seekModifier))
+    }
+  } else Modifier
+  VoicePlayerRow(
+    duration = durationLabel(position ?: audio.durationMs),
+    levels = audio.waveform,
+    progress = progress,
+    waveformModifier = seekModifier.progressSemantics(progress ?: 0f),
+  ) {
     IconButton(enabled = enabled, onClick = { player.toggle(audio.uuid, onError) }) {
       if (playback?.isPlaying == true) Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
       else Icon(Icons.Filled.PlayArrow, stringResource(R.string.voice_play))
     }
+  }
+}
+
+@Composable
+private fun VoicePlayerRow(
+  duration: String,
+  levels: List<Int>?,
+  modifier: Modifier = Modifier,
+  progress: Float? = null,
+  waveformModifier: Modifier = Modifier,
+  control: @Composable () -> Unit,
+) {
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(duration, style = MaterialTheme.typography.labelLarge)
+    VoiceWaveform(
+      levels, progress, MaterialTheme.colorScheme.primary,
+      Modifier.weight(1f).height(48.dp).then(waveformModifier),
+    )
+    control()
   }
 }
 
@@ -186,7 +236,7 @@ private val placeholderBars = floatArrayOf(0.2f, 0.5f, 0.8f, 0.4f, 0.65f, 0.3f, 
 @Composable
 private fun VoiceWaveform(levels: List<Int>?, progress: Float?, tint: Color, modifier: Modifier) {
   val currentProgress by rememberUpdatedState(progress)
-  Spacer(modifier.progressSemantics(progress ?: 0f).drawWithCache {
+  Spacer(modifier.drawWithCache {
     val count = (size.width / 5.dp.toPx()).toInt().coerceIn(1, levels?.size ?: Int.MAX_VALUE)
     val spacing = size.width / count
     val maxHalfHeight = (if (levels == null) 12.dp else 20.dp).toPx()

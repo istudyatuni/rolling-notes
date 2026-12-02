@@ -139,6 +139,7 @@
     <string name="voice_add_child">Record voice subnote</string>
     <string name="voice_permission">Microphone permission is required to record.</string>
     <string name="voice_play">Play recording</string>
+    <string name="voice_hidden">Audio hidden</string>
     <string name="voice_seek">Seek in recording</string>
     <string name="voice_pause">Pause</string>
     <string name="voice_resume">Resume</string>

@@ -436,7 +436,7 @@ class MainScreenTest {
       }
       val play = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_play))
       val seek = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_seek), useUnmergedTree = true)
-      val hidden = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_text_hidden), useUnmergedTree = true)
+      val hidden = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_hidden), useUnmergedTree = true)
       val total = composeTestRule.onNodeWithText(durationLabel(audio.durationMs), useUnmergedTree = true)
       total.assertIsDisplayed()
       play.performClick()
@@ -450,7 +450,8 @@ class MainScreenTest {
       assertEquals(uuid, paused.uuid)
       assertEquals("Enabling private mode should pause playback", false, paused.isPlaying)
 
-      hidden.performTouchInput { click() }
+      hidden.performTouchInput { click(Offset(width - 24.dp.toPx(), center.y)) }
+      hidden.assertDoesNotExist()
       composeTestRule.onNodeWithText(durationLabel(paused.positionMs), useUnmergedTree = true).assertIsDisplayed()
       val progress = ProgressBarRangeInfo(paused.positionMs.toFloat() / audio.durationMs, 0f..1f)
       composeTestRule.onNode(
