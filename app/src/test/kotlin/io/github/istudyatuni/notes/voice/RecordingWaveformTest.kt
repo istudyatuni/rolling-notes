@@ -1,6 +1,6 @@
 package io.github.istudyatuni.notes.voice
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -10,7 +10,8 @@ class RecordingWaveformTest {
     val waveform = RecordingWaveform()
     waveform.add(63, 0)
     waveform.add(65, 32767)
-    assertEquals(List(31) { 0 } + 128 + List(32) { 255 }, waveform.levels())
+    val expected = ByteArray(31) + 128.toByte() + ByteArray(32) { 255.toByte() }
+    assertArrayEquals(expected, waveform.levels())
   }
 
   @Test
@@ -19,6 +20,6 @@ class RecordingWaveformTest {
     waveform.add(0, 32767)
     assertNull(waveform.levels())
     waveform.add(1, 0)
-    assertEquals(List(64) { 0 }, waveform.levels())
+    assertArrayEquals(ByteArray(64), waveform.levels())
   }
 }

@@ -27,8 +27,7 @@ internal class VoiceStorage(private val session: StoreSession, val files: VoiceF
     val draft = voiceDrafts().firstOrNull { it.uuid == uuid } ?: return@write
     check(draft.intent == CoreDraftIntent.SAVE)
     val duration = files.prepare(uuid)
-    val levels = waveform?.levels()?.let { samples -> ByteArray(samples.size) { samples[it].toByte() } }
-    saveVoiceDraft(uuid, duration, levels)
+    saveVoiceDraft(uuid, duration, waveform?.levels())
     Unit
   }
 

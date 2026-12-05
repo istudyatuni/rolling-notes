@@ -3,8 +3,20 @@ mod store;
 use rolling_notes_core::markdown::{
     self, MarkdownEntry, MarkdownNote, MarkdownOptions, MarkdownPreview,
 };
+use rolling_notes_core::waveform::{self, RecordingPeak};
 
 uniffi::setup_scaffolding!();
+
+#[uniffi::remote(Record)]
+pub struct RecordingPeak {
+    pub interval_ms: i64,
+    pub amplitude: i32,
+}
+
+#[uniffi::export]
+pub fn recording_waveform(peaks: Vec<RecordingPeak>) -> Option<Vec<u8>> {
+    waveform::recording_waveform(&peaks).map(Vec::from)
+}
 
 #[uniffi::remote(Record)]
 pub struct MarkdownNote {
