@@ -1,19 +1,27 @@
 //! Local SQLite storage compatible with the Android Room database.
 
+mod audio_deletion;
+mod backup;
 mod groups;
+mod media;
 mod notes;
 mod read;
 mod schema;
 mod timestamp;
+mod voice;
 
 use rusqlite::Connection;
 use std::path::Path;
 
+pub use audio_deletion::AudioDeletion;
+pub use backup::{BackupFormat, BackupValidator};
 pub use groups::GroupDeletionResult;
+use media::{AudioDirectory, audio_path, sync_audio_dir};
 pub use notes::NotePromotion;
 pub use read::{Group, Note, NoteTree, VoiceAttachment};
 pub use timestamp::Timestamp;
 use timestamp::validate_day;
+pub use voice::{DraftIntent, VoiceDraft, VoicePaths};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -25,12 +33,19 @@ pub enum Error {
     UnsupportedVersion(i64),
     #[error(transparent)]
     Sql(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Zip(#[from] zip::result::ZipError),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub struct NotesStore {
     connection: Connection,
+    media: Option<AudioDirectory>,
 }
 
 impl NotesStore {
@@ -45,7 +60,10 @@ impl NotesStore {
 
     fn initialize(mut connection: Connection) -> Result<Self> {
         schema::initialize(&mut connection)?;
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            media: None,
+        })
     }
 }
 

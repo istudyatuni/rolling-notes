@@ -18,13 +18,23 @@ struct Position {
     order: i64,
 }
 
-enum Siblings<'a> {
+pub(super) enum Siblings<'a> {
     Roots(i64, &'a str),
     Children(i64),
 }
 
 impl Siblings<'_> {
-    fn next_order(&self, db: &Connection) -> Result<i64> {
+    pub(super) fn free_position(&self, db: &Connection, order: i64) -> Result<()> {
+        let siblings = self.positions(db)?;
+        free_order(
+            db,
+            &siblings,
+            order,
+            order <= i64::MAX - siblings.len() as i64,
+        )
+    }
+
+    pub(super) fn next_order(&self, db: &Connection) -> Result<i64> {
         let max: Option<i64> = match self {
             Self::Roots(group, day) => db.query_row(
                 "SELECT MAX(sortOrder) FROM notes WHERE groupId = ?1 AND day = ?2",
@@ -380,9 +390,7 @@ impl NotesStore {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let siblings = Siblings::Children(promotion.parent_id).positions(&tx)?;
-        let increase = promotion.child_order <= i64::MAX - siblings.len() as i64;
-        free_order(&tx, &siblings, promotion.child_order, increase)?;
+        Siblings::Children(promotion.parent_id).free_position(&tx, promotion.child_order)?;
         let changed = tx.execute(
             "UPDATE notes SET parentId = ?1, sortOrder = ?2, groupId = NULL, day = NULL
             WHERE id = ?3 AND parentId IS NULL AND groupId = ?4 AND day = ?5
@@ -421,6 +429,7 @@ impl NotesStore {
             }
         }
         tx.commit()?;
+        self.cleanup_after_commit();
         Ok(())
     }
 }

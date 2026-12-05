@@ -173,7 +173,7 @@ impl NotesStore {
     }
 }
 
-fn read_note(row: &Row<'_>) -> rusqlite::Result<Note> {
+pub(super) fn read_note(row: &Row<'_>) -> rusqlite::Result<Note> {
     let audio = match row.get::<_, Option<String>>("uuid")? {
         Some(uuid) => Some(VoiceAttachment {
             uuid,

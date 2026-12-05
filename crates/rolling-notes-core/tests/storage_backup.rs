@@ -1,0 +1,270 @@
+use std::fs;
+use std::io::{Cursor, Read, Write};
+use std::path::{Path, PathBuf};
+
+use rolling_notes_core::storage::{BackupFormat, BackupValidator, Error, NotesStore, Result};
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+// Same nullable fields and minute-precision java.time strings as Android's legacy JSON test.
+const LEGACY: &str = include_str!("fixtures/legacy.json");
+const OLD: &str = "01df6559-f105-41ea-a541-d9eca40e930f";
+const ENTRY: &str = "audio/01df6559-f105-41ea-a541-d9eca40e930f.m4a";
+const MEDIA: &[u8] = b"test recording payload";
+struct Validator;
+
+struct Pipe<'a>(&'a [u8]);
+
+impl Read for Pipe<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let capacity = buf.len().min(1);
+        self.0.read(&mut buf[..capacity])
+    }
+}
+impl BackupValidator for Validator {
+    fn validate_zone(&self, zone: &str) -> Result<()> {
+        if matches!(zone, "UTC" | "Asia/Tokyo") {
+            Ok(())
+        } else {
+            Err(Error::InvalidInput("unrecognized zone"))
+        }
+    }
+    fn audio_duration_ms(&self, path: &Path) -> Result<i64> {
+        if fs::read(path)? == MEDIA {
+            Ok(1234)
+        } else {
+            Err(Error::InvalidInput("unplayable media"))
+        }
+    }
+}
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    audio: PathBuf,
+    db: PathBuf,
+    store: NotesStore,
+}
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("audio");
+        let db = dir.path().join("notes.db");
+        let mut store = NotesStore::open_with_audio(&db, &audio).unwrap();
+        store
+            .import_backup(Pipe(LEGACY.as_bytes()), &Validator)
+            .unwrap();
+        Self {
+            _dir: dir,
+            audio,
+            db,
+            store,
+        }
+    }
+    fn attach(&self) {
+        let db = Connection::open(&self.db).unwrap();
+        db.execute(
+            "INSERT INTO audio(uuid,noteId,durationMs,waveform) VALUES (?1,12,1234,?2)",
+            params![OLD, &[246u8; 64][..]],
+        )
+        .unwrap();
+        fs::write(self.audio.join(format!("{OLD}.m4a")), MEDIA).unwrap();
+    }
+    fn recordings(&self) -> Vec<String> {
+        fs::read_dir(&self.audio)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.ends_with(".m4a"))
+            .collect()
+    }
+}
+
+fn archive(json: &Value, members: &[(&str, &[u8])]) -> Vec<u8> {
+    // Stored entries let the corruption tests change payload bytes while preserving valid JSON and headers.
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    zip.start_file("notes.json", options).unwrap();
+    serde_json::to_writer(&mut zip, json).unwrap();
+    for (name, data) in members {
+        zip.start_file(*name, options).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+fn audio_manifest() -> Value {
+    let mut json: Value = serde_json::from_str(LEGACY).unwrap();
+    json["audio"] = json!([{"uuid":OLD,"noteId":12,"durationMs":1234,"waveform":vec![246u8;64]}]);
+    json
+}
+
+#[test]
+fn imports_legacy_children_first_and_exports_compact_v1() {
+    let mut f = Fixture::new();
+    let tree = f
+        .store
+        .search_notes(7, None, "распис")
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(tree.note.id, 11);
+    assert_eq!(tree.children[0].id, 12);
+    let mut bytes = Vec::new();
+    f.store
+        .export_backup(&mut bytes, BackupFormat::Json)
+        .unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(!text.contains(":null"));
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["version"], 1);
+    assert!(json.get("audio").is_none());
+    assert_eq!(json["notes"][0]["id"], 11);
+    assert_eq!(json["notes"][1]["createdZoneId"], "UTC");
+    let before = f.store.notes(7, None).unwrap();
+    f.store
+        .import_backup(Cursor::new(text), &Validator)
+        .unwrap();
+    assert_eq!(f.store.notes(7, None).unwrap(), before);
+}
+
+#[test]
+fn zip_export_and_restore_preserve_audio_and_remap_uuids() {
+    let mut f = Fixture::new();
+    f.attach();
+    assert!(
+        f.store
+            .export_backup(Vec::new(), BackupFormat::Json)
+            .is_err()
+    );
+    let mut bytes = Vec::new();
+    f.store
+        .export_backup(&mut bytes, BackupFormat::Zip)
+        .unwrap();
+    let mut zip = ZipArchive::new(Cursor::new(&bytes)).unwrap();
+    assert_eq!(zip.len(), 2);
+    let mut payload = Vec::new();
+    zip.by_name(ENTRY)
+        .unwrap()
+        .read_to_end(&mut payload)
+        .unwrap();
+    assert_eq!(payload, MEDIA);
+    let manifest: Value = serde_json::from_reader(zip.by_name("notes.json").unwrap()).unwrap();
+    assert_eq!(manifest["audio"], audio_manifest()["audio"]);
+    f.store.import_backup(Pipe(&bytes), &Validator).unwrap();
+    let tree = f.store.notes(7, None).unwrap().pop().unwrap();
+    let a = tree.children[0].audio.as_ref().unwrap();
+    assert_ne!(a.uuid, OLD);
+    assert_eq!(a.waveform, Some([246u8; 64]));
+    assert_eq!(a.duration_ms, 1234);
+    let name = format!("{}.m4a", a.uuid);
+    assert_eq!(fs::read(f.audio.join(&name)).unwrap(), MEDIA);
+    assert_eq!(f.recordings(), [name]);
+    f.store
+        .import_backup(Cursor::new(LEGACY), &Validator)
+        .unwrap();
+    assert!(f.recordings().is_empty());
+}
+
+#[test]
+fn invalid_archives_rollback_tables_fts_and_files() {
+    let mut f = Fixture::new();
+    f.attach();
+    let snapshot = f.store.notes(7, None).unwrap();
+    let mut wrong_duration = audio_manifest();
+    wrong_duration["audio"][0]["durationMs"] = json!(5678);
+    let mut bad_waveform = audio_manifest();
+    bad_waveform["audio"][0]["waveform"] = json!([12]);
+    let mut duplicate = archive(&audio_manifest(), &[(ENTRY, MEDIA), ("dummy.json", b"{}")]);
+    for offset in 0..duplicate.len() - 10 {
+        if &duplicate[offset..offset + 10] == b"dummy.json" {
+            duplicate[offset..offset + 10].copy_from_slice(b"notes.json");
+        }
+    }
+    let mut crc = archive(&audio_manifest(), &[(ENTRY, MEDIA)]);
+    let offset = crc.windows(MEDIA.len()).position(|v| v == MEDIA).unwrap();
+    crc[offset] ^= 1;
+    let mut bad_manifest_crc = archive(&audio_manifest(), &[(ENTRY, MEDIA)]);
+    let offset = bad_manifest_crc
+        .windows(4)
+        .position(|v| v == b"star")
+        .unwrap();
+    bad_manifest_crc[offset] = b'c';
+    let mut truncated = archive(&audio_manifest(), &[(ENTRY, MEDIA)]);
+    truncated.truncate(truncated.len() - 18);
+    let mut invalid_id = audio_manifest();
+    invalid_id["audio"][0]["uuid"] = json!("../outside");
+    let mut cycle = audio_manifest();
+    cycle["notes"][0]["parentId"] = json!(12);
+    let mut bad_zone = audio_manifest();
+    bad_zone["notes"][0]["createdZoneId"] = json!("Bogus/Zone");
+    let mut duplicate_order = audio_manifest();
+    let mut root = duplicate_order["notes"][1].clone();
+    root["id"] = json!(14);
+    duplicate_order["notes"].as_array_mut().unwrap().push(root);
+    let cases = [
+        ("missing audio", archive(&audio_manifest(), &[])),
+        (
+            "unplayable",
+            archive(&audio_manifest(), &[(ENTRY, b"junk")]),
+        ),
+        (
+            "unexpected entry",
+            archive(&audio_manifest(), &[(ENTRY, MEDIA), ("loose.bin", b"x")]),
+        ),
+        ("duration", archive(&wrong_duration, &[(ENTRY, MEDIA)])),
+        ("waveform", archive(&bad_waveform, &[(ENTRY, MEDIA)])),
+        ("duplicate manifest", duplicate),
+        ("crc", crc),
+        ("manifest crc", bad_manifest_crc),
+        ("truncation", truncated),
+        (
+            "path traversal",
+            archive(&invalid_id, &[("audio/../outside.m4a", MEDIA)]),
+        ),
+        ("cycle", archive(&cycle, &[(ENTRY, MEDIA)])),
+        ("unknown zone", archive(&bad_zone, &[(ENTRY, MEDIA)])),
+        ("unique order", archive(&duplicate_order, &[(ENTRY, MEDIA)])),
+        (
+            "json with audio",
+            serde_json::to_vec(&audio_manifest()).unwrap(),
+        ),
+    ];
+    for (name, bytes) in cases {
+        assert!(
+            f.store
+                .import_backup(Cursor::new(bytes), &Validator)
+                .is_err(),
+            "{name}"
+        );
+        assert_eq!(f.store.notes(7, None).unwrap(), snapshot, "{name}");
+        assert_eq!(
+            f.store.search_notes(7, None, "распис").unwrap(),
+            snapshot,
+            "{name}"
+        );
+        assert_eq!(f.recordings(), [format!("{OLD}.m4a")], "{name}");
+        assert_eq!(fs::read(f.audio.join(&f.recordings()[0])).unwrap(), MEDIA);
+    }
+}
+
+#[test]
+fn active_voice_draft_blocks_replacement_before_staging() {
+    let mut f = Fixture::new();
+    f.attach();
+    Connection::open(&f.db)
+        .unwrap()
+        .execute(
+            "INSERT INTO voice_drafts(uuid,groupId,day,createdAt,createdZoneId,intent)
+         VALUES('draft',7,'2026-12-01','2026-12-01T10:00Z','UTC','Record')",
+            [],
+        )
+        .unwrap();
+    assert!(matches!(
+        f.store.import_backup(
+            Cursor::new(archive(&audio_manifest(), &[(ENTRY, MEDIA)])),
+            &Validator
+        ),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(f.recordings(), [format!("{OLD}.m4a")]);
+}
