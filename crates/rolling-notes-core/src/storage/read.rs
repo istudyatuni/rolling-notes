@@ -66,6 +66,12 @@ impl From<NoteTree> for MarkdownEntry {
 }
 
 impl NotesStore {
+    pub fn has_audio(&self) -> Result<bool> {
+        Ok(self
+            .connection
+            .query_row("SELECT EXISTS(SELECT 1 FROM audio)", [], |row| row.get(0))?)
+    }
+
     pub fn groups(&self) -> Result<Vec<Group>> {
         let mut stmt = self.connection.prepare(
             "SELECT id, name, iconKey, sortOrder, EXISTS(SELECT 1 FROM notes WHERE groupId = g.id)

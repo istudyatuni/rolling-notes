@@ -47,6 +47,7 @@ import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.data.durationLabel
 import io.github.istudyatuni.notes.voice.RecordingState
+import io.github.istudyatuni.notes.voice.publishFixture
 import io.github.istudyatuni.notes.voice.writeSilentAdts
 import java.util.UUID
 import java.time.LocalDate
@@ -388,7 +389,7 @@ class MainScreenTest {
     val files = app.voice.files
     try {
       files.file(uuid, "adts").writeSilentAdts(frames = 2500)
-      val audio = VoiceAttachment(uuid, root.id, files.publish(uuid))
+      val audio = VoiceAttachment(uuid, root.id, files.publishFixture(uuid))
       showNotes(listOf(NoteWithChildren(root, emptyList(), mapOf(root.id to audio))))
       val waveform = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_seek), useUnmergedTree = true)
       val play = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.voice_play))
@@ -437,7 +438,7 @@ class MainScreenTest {
     val files = app.voice.files
     try {
       files.file(uuid, "adts").writeSilentAdts(frames = 2500)
-      val audio = VoiceAttachment(uuid, root.id, files.publish(uuid))
+      val audio = VoiceAttachment(uuid, root.id, files.publishFixture(uuid))
       val entry = NoteWithChildren(root, emptyList(), mapOf(root.id to audio))
       var privateMode by mutableStateOf(false)
       composeTestRule.setContent {

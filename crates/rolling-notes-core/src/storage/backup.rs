@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 use rusqlite::TransactionBehavior;
 use tempfile::TempPath;
@@ -75,8 +76,36 @@ impl NotesStore {
     /// transaction and should only inspect the supplied zone or file.
     pub fn import_backup(
         &mut self,
-        mut source: impl Read,
+        source: impl Read,
         validator: &impl BackupValidator,
+    ) -> Result<()> {
+        self.import_with_zip(source, validator, |mut source, dir| {
+            // A pipe cannot seek to the central directory. The PK prefix was already read.
+            let mut archive = tempfile::tempfile_in(dir)?;
+            archive.write_all(b"PK")?;
+            io::copy(&mut source, &mut archive)?;
+            archive.rewind()?;
+            Ok(archive)
+        })
+    }
+
+    /// Imports a local document, reading its ZIP directory directly from the file.
+    pub fn import_backup_file(
+        &mut self,
+        path: impl AsRef<Path>,
+        validator: &impl BackupValidator,
+    ) -> Result<()> {
+        self.import_with_zip(File::open(path)?, validator, |mut file, _| {
+            file.rewind()?;
+            Ok(file)
+        })
+    }
+
+    fn import_with_zip<R: Read>(
+        &mut self,
+        mut source: R,
+        validator: &impl BackupValidator,
+        open_zip: impl FnOnce(R, &Path) -> Result<File>,
     ) -> Result<()> {
         let dir = self.audio_dir()?.to_owned();
         let tx = self
@@ -91,17 +120,12 @@ impl NotesStore {
         }
         let mut prefix = [0; 2];
         source.read_exact(&mut prefix)?;
-        let mut reader = prefix.as_slice().chain(source);
         let mut staged = Vec::new();
         let backup: Manifest = if &prefix == b"PK" {
-            // SAF and other document providers may supply pipes. The central directory at
-            // the end of the ZIP must be checked before trusting the entry list.
-            let mut archive = tempfile::tempfile_in(&dir)?;
-            io::copy(&mut reader, &mut archive)?;
-            archive.rewind()?;
-            stage_zip(&dir, archive, validator, &mut staged)?
+            stage_zip(&dir, open_zip(source, &dir)?, validator, &mut staged)?
         } else {
-            let backup: Manifest = serde_json::from_reader(BufReader::new(reader))?;
+            let json = prefix.as_slice().chain(source);
+            let backup: Manifest = serde_json::from_reader(BufReader::new(json))?;
             if !backup.audio.is_empty() {
                 return Err(Error::InvalidInput("JSON backups cannot contain audio"));
             }
@@ -115,7 +139,7 @@ impl NotesStore {
         for path in &mut staged {
             path.disable_cleanup(true);
         }
-        self.renew_media_epoch();
+        self.epoch = Arc::new(());
         self.cleanup_after_commit();
         Ok(())
     }

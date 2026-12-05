@@ -8,7 +8,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 internal class VoiceFiles(val directory: File) {
@@ -23,14 +22,15 @@ internal class VoiceFiles(val directory: File) {
     return if (raw.exists()) raw.inputStream().buffered().use { it.readAdts { _, _, _, _ -> } } / 1000 else 0
   }
 
-  fun publish(uuid: String): Long {
+  // Rust publishes the validated .part and commits its attachment to the note.
+  fun prepare(uuid: String): Long {
     val finished = file(uuid, "m4a")
     if (finished.exists()) return audioDuration(finished)
     val temporary = file(uuid, "part")
     val muxer = MediaMuxer(temporary.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     var track = -1
     val info = MediaCodec.BufferInfo()
-    val durationUs = try {
+    try {
       val duration = file(uuid, "adts").inputStream().buffered().use { input ->
         input.readAdts { config, bytes, size, timeUs ->
           if (track == -1) {
@@ -47,13 +47,10 @@ internal class VoiceFiles(val directory: File) {
       info.set(0, 0, duration, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
       muxer.writeSampleData(track, ByteBuffer.allocate(0), info)
       muxer.stop()
-      duration
     } finally {
       muxer.release()
     }
-    audioDuration(temporary)
-    Files.move(temporary.toPath(), finished.toPath(), StandardCopyOption.ATOMIC_MOVE)
-    return durationUs / 1000
+    return audioDuration(temporary)
   }
 }
 

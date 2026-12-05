@@ -1,3 +1,5 @@
+mod store;
+
 use rolling_notes_core::markdown::{
     self, MarkdownEntry, MarkdownNote, MarkdownOptions, MarkdownPreview,
 };

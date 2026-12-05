@@ -1,18 +1,21 @@
 package io.github.istudyatuni.notes.data
 
 import android.content.SharedPreferences
-import androidx.room.withTransaction
 import java.io.Closeable
-import java.io.FileInputStream
 import java.time.LocalDate
-import kotlin.math.abs
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import uniffi.rolling_notes_ffi.GroupDeletionResult as StoreDeletionResult
+import uniffi.rolling_notes_ffi.PromotionToken
+import uniffi.rolling_notes_ffi.StoreGroup
+import uniffi.rolling_notes_ffi.StoreNote
+import uniffi.rolling_notes_ffi.StoreNoteTree
+import uniffi.rolling_notes_ffi.StoreTimestamp
 
 interface NotesRepository {
   val selectedGroupId: StateFlow<Long?>
@@ -53,13 +56,13 @@ interface AudioDeletion : Closeable {
   suspend fun undo()
 }
 
-data class NotePromotion(
+class NotePromotion internal constructor(
   val noteId: Long,
   val parentId: Long,
-  val childOrder: Long,
-  val groupId: Long,
-  val day: LocalDate,
-)
+  internal val token: PromotionToken,
+) : Closeable {
+  override fun close() = token.close()
+}
 
 data class MarkdownExportOptions(
   val includeHeader: Boolean = true,
@@ -69,13 +72,11 @@ data class MarkdownExportOptions(
   val hideVoiceMarkers: Boolean = false,
 )
 
-internal class RoomNotesRepository(
-  private val database: NotesDatabase,
+internal class RustNotesRepository(
+  internal val session: StoreSession,
   private val preferences: SharedPreferences,
   val voice: VoiceStorage,
 ) : NotesRepository {
-  private val dao = database.notesDao()
-  private var backupGeneration = 0L
   private val selection = MutableStateFlow(preferences.getLong(SELECTED_GROUP_KEY, 0).takeIf { it != 0L })
   override val selectedGroupId: StateFlow<Long?> = selection.asStateFlow()
   private val mutablePrivateMode = MutableStateFlow(preferences.getBoolean(PRIVATE_MODE_KEY, false))
@@ -122,192 +123,52 @@ internal class RoomNotesRepository(
     mutableMarkdownExportOptions.value = options
   }
 
-  override fun observeGroups(): Flow<List<Group>> = dao.observeGroups()
+  override fun observeGroups(): Flow<List<Group>> = session.observe { groups().map(StoreGroup::toGroup) }
 
   override fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>> =
-    dao.observeGroupsWithNoteStatus().distinctUntilChanged()
+    session.observe { groups().map { GroupWithNoteStatus(it.toGroup(), it.hasNotes) } }
 
-  val hasAudio = dao.observeHasAudio()
+  val hasAudio: Flow<Boolean> = session.observe { hasAudio() }
 
-  suspend fun createBackup(): NotesBackup = database.withTransaction {
-    NotesBackup(
-      version = NotesBackup.CURRENT_VERSION,
-      groups = dao.listGroups().map(::BackupGroup),
-      notes = dao.listNotes().map(::BackupNote),
-      audio = dao.listAudio(),
-    )
-  }
+  override suspend fun addGroup(name: String, iconKey: String): Long = session.write { addGroup(name, iconKey) }
 
-  suspend fun restoreBackup(backup: NotesBackup) {
-    require(backup.version == NotesBackup.CURRENT_VERSION) { "Unsupported backup version" }
-    val groups = backup.groups.map(BackupGroup::toGroup)
-    val groupIds = groups.mapTo(mutableSetOf(), Group::id)
-    require(groupIds.isNotEmpty() && groupIds.size == groups.size && groupIds.all { it > 0 })
-    val notes = backup.notes.map(BackupNote::toNote)
-    require(notes.mapTo(mutableSetOf(), Note::id).size == notes.size && notes.all { it.id > 0 })
-    require(notes.all { note ->
-      if (note.parentId == null) {
-        note.groupId != null && note.groupId in groupIds && note.day != null
-      } else {
-        note.groupId == null && note.day == null
-      }
-    })
+  override suspend fun updateGroup(id: Long, name: String?, iconKey: String) =
+    session.write { updateGroup(id, name, iconKey) }
 
-    // Insert parents before their children, regardless of their order in the file.
-    val byParent = notes.groupBy(Note::parentId)
-    val pending = ArrayDeque(byParent[null].orEmpty())
-    val ordered = buildList(notes.size) {
-      while (pending.isNotEmpty()) {
-        val note = pending.removeFirst()
-        add(note)
-        pending.addAll(byParent[note.id].orEmpty())
+  override suspend fun moveGroup(id: Long, offset: Int) = session.write { moveGroup(id, offset) }
+
+  override suspend fun deleteGroup(id: Long): GroupDeletionResult = session.write {
+    when (deleteGroup(id)) {
+      StoreDeletionResult.HAS_NOTES -> GroupDeletionResult.HasNotes
+      StoreDeletionResult.LAST_GROUP -> GroupDeletionResult.LastGroup
+      StoreDeletionResult.DELETED -> {
+        synchronized(this@RustNotesRepository) {
+          if (selection.value == id) selectGroup(groups().first().id)
+        }
+        GroupDeletionResult.Deleted
       }
     }
-    require(ordered.size == notes.size) { "Backup contains missing or cyclic parent references" }
-
-    database.withTransaction {
-      check(dao.drafts().isEmpty()) { "Finish the recording before restoring a backup" }
-      dao.deleteAllNotes()
-      dao.deleteAllGroups()
-      dao.insertGroups(groups)
-      dao.insertNotes(ordered)
-      backup.audio.forEach { dao.insertAudio(it) }
-      backupGeneration++
-    }
-  }
-
-  override suspend fun addGroup(name: String, iconKey: String): Long {
-    val trimmedName = name.trimmedNonBlank()
-    return database.withTransaction {
-      dao.insertGroup(Group(name = trimmedName, iconKey = iconKey, sortOrder = (dao.maxGroupOrder() ?: 0) + 1))
-    }
-  }
-
-  override suspend fun updateGroup(id: Long, name: String?, iconKey: String) {
-    check(dao.updateGroup(id, name?.trimmedNonBlank(), iconKey) == 1) { "Group $id no longer exists" }
-  }
-
-  override suspend fun moveGroup(id: Long, offset: Int) {
-    database.withTransaction {
-      val groups = dao.listGroups()
-      val index = groups.indexOfFirst { it.id == id }
-      if (index == -1) return@withTransaction
-      val destination = index.toLong() + offset
-      if (destination !in 0L..groups.lastIndex.toLong() || destination == index.toLong()) return@withTransaction
-      val target = destination.toInt()
-      val reordered = groups.toMutableList()
-      reordered.add(target, reordered.removeAt(index))
-      for (position in minOf(index, target)..maxOf(index, target)) {
-        dao.updateGroupOrder(reordered[position].id, groups[position].sortOrder)
-      }
-    }
-  }
-
-  override suspend fun deleteGroup(id: Long): GroupDeletionResult {
-    val (nextId, result) = database.withTransaction {
-      val groups = dao.listGroups()
-      val remaining = groups.filterNot { it.id == id }
-      if (dao.groupHasNotes(id)) return@withTransaction null to GroupDeletionResult.HasNotes
-      if (remaining.isEmpty()) return@withTransaction null to GroupDeletionResult.LastGroup
-      dao.deleteGroup(id)
-      remaining.first().id to GroupDeletionResult.Deleted
-    }
-    if (nextId != null) {
-      synchronized(this) {
-        if (selection.value == id) selectGroup(nextId)
-      }
-    }
-    return result
   }
 
   override fun observeNotes(groupId: Long, day: LocalDate?): Flow<List<NoteWithChildren>> =
-    (if (day == null) dao.observeAllNotes(groupId) else dao.observeNotes(groupId, day))
-      .map { notes ->
-        notes.map { tree -> tree.note.withChildren(tree.children.sortedByDescending { it.note.sortOrder }) }
-      }
-      .distinctUntilChanged()
+    session.observe { notes(groupId, day?.toString()).map(StoreNoteTree::toNotes) }
 
   override fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>> =
-    dao.observeNoteDays(groupId).map { it.toSet() }.distinctUntilChanged()
+    session.observe { noteDays(groupId).mapTo(mutableSetOf(), LocalDate::parse) }
 
-  override fun searchNotes(groupId: Long, day: LocalDate?, query: String): Flow<List<NoteWithChildren>> {
-    val match = searchWord.findAll(query).joinToString(" ") { "\"${it.value}*\"" }
-    if (match.isEmpty()) return flowOf(emptyList())
-    return dao.observeNoteMatches(groupId, day, match)
-      .map { matches ->
-        matches.groupBy { it.parent ?: it.matched }.map { (root, entries) ->
-          root.withChildren(entries.filter { it.parent != null }.map { it.matched })
-        }
-      }
-      .distinctUntilChanged()
-  }
+  override fun searchNotes(groupId: Long, day: LocalDate?, query: String): Flow<List<NoteWithChildren>> =
+    session.observe { searchNotes(groupId, day?.toString(), query).map(StoreNoteTree::toNotes) }
 
-  override suspend fun addNote(
-    groupId: Long,
-    day: LocalDate,
-    text: String,
-    created: NoteTimestamp,
-  ): Long {
-    val trimmedText = text.trimmedNonBlank()
-    return database.withTransaction {
-      dao.insertNote(
-        Note(
-          text = trimmedText,
-          createdAt = created.dateTime,
-          createdZoneId = created.zoneId,
-          groupId = groupId,
-          day = day,
-          sortOrder = (dao.maxRootOrder(groupId, day) ?: 0) + 1,
-        )
-      )
-    }
-  }
+  override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long =
+    session.write { addNote(groupId, day.toString(), text, created.toStoreTimestamp()) }
 
-  override suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long {
-    val trimmedText = text.trimmedNonBlank()
-    return database.withTransaction {
-      require(dao.findNote(parentId)?.groupId != null) { "Expected a root note for parent $parentId" }
-      dao.insertNote(
-        Note(
-          text = trimmedText,
-          createdAt = created.dateTime,
-          createdZoneId = created.zoneId,
-          parentId = parentId,
-          sortOrder = (dao.maxChildOrder(parentId) ?: 0) + 1,
-        )
-      )
-    }
-  }
+  override suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long =
+    session.write { addChildNote(parentId, text, created.toStoreTimestamp()) }
 
-  override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp) {
-    val trimmedText = text.trim()
-    database.withTransaction {
-      require(trimmedText.isNotEmpty() || dao.hasAudio(id))
-      val note = checkNotNull(dao.findNote(id)) { "Note $id no longer exists" }
-      if (note.text != trimmedText) {
-        dao.updateNote(id, trimmedText, updated.dateTime, updated.zoneId)
-      }
-    }
-  }
+  override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp) =
+    session.write { updateNote(id, text, updated.toStoreTimestamp()) }
 
-  override suspend fun moveRootNote(id: Long, offset: Int) {
-    if (offset == 0) return
-    database.withTransaction {
-      val note = dao.findNote(id) ?: return@withTransaction
-      val groupId = note.groupId ?: return@withTransaction
-      val day = note.day ?: return@withTransaction
-      val count = abs(offset.toLong())
-      val neighbors = if (offset < 0) {
-        dao.rootPositionsAbove(groupId, day, note.sortOrder, count)
-      } else {
-        dao.rootPositionsBelow(groupId, day, note.sortOrder, count)
-      }
-      if (neighbors.size.toLong() != count) return@withTransaction
-
-      // Root positions start at 1, leaving 0 free while the intervening notes move.
-      shiftNotePositions(NotePosition(id, note.sortOrder), neighbors, temporaryOrder = 0)
-    }
-  }
+  override suspend fun moveRootNote(id: Long, offset: Int) = session.write { moveRootNote(id, offset) }
 
   override suspend fun transferRootNote(
     id: Long,
@@ -315,186 +176,62 @@ internal class RoomNotesRepository(
     sourceDay: LocalDate,
     targetGroupId: Long,
     targetDay: LocalDate,
-  ) {
-    if (sourceGroupId == targetGroupId && sourceDay == targetDay) return
-    check(dao.transferRootNote(id, sourceGroupId, sourceDay, targetGroupId, targetDay) == 1) {
-      "Note $id is no longer in its source group and day"
-    }
+  ) = session.write { transferRootNote(id, sourceGroupId, sourceDay.toString(), targetGroupId, targetDay.toString()) }
+
+  override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) =
+    session.write { moveChildNote(parentId, id, offset) }
+
+  override suspend fun promoteChildNote(id: Long): NotePromotion? = session.write {
+    promoteChildNote(id)?.let { NotePromotion(it.noteId(), it.parentId(), it) }
   }
 
-  override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) {
-    if (offset == 0) return
-    database.withTransaction {
-      val positions = dao.childPositions(parentId)
-      val index = positions.indexOfFirst { it.id == id }
-      val destination = index.toLong() + offset
-      if (index < 0 || destination !in 0L..positions.lastIndex.toLong()) return@withTransaction
-      val target = destination.toInt()
-      val neighbors = if (target < index) {
-        positions.subList(target, index).asReversed()
-      } else {
-        positions.subList(index + 1, target + 1)
-      }
-      val usedOrders = positions.mapTo(mutableSetOf(), NotePosition::sortOrder)
-      val temporaryOrder = (0L..positions.size.toLong()).first { it !in usedOrders }
-      shiftNotePositions(positions[index], neighbors, temporaryOrder)
-    }
-  }
+  override suspend fun undoPromotion(promotion: NotePromotion) = session.write { undoPromotion(promotion.token) }
 
-  override suspend fun promoteChildNote(id: Long): NotePromotion? =
-    database.withTransaction {
-      val child = checkNotNull(dao.findNote(id)) { "Note $id no longer exists" }
-      val parentId = child.parentId ?: return@withTransaction null
-      val parent = checkNotNull(dao.findNote(parentId))
-      val groupId = checkNotNull(parent.groupId)
-      val day = checkNotNull(parent.day)
-      val above = dao.rootPositionsAbove(groupId, day, parent.sortOrder, count = -1)
-      val slot = if (parent.sortOrder < Long.MAX_VALUE - above.size) {
-        val first = parent.sortOrder + 1
-        shiftConsecutivePositions(above, first, 1)
-        first
-      } else {
-        // Imported positions can reach Long.MAX_VALUE. Free the parent's slot from below.
-        val below = dao.rootPositionsBelow(groupId, day, parent.sortOrder, count = -1)
-        shiftConsecutivePositions(below, parent.sortOrder - 1, -1)
-        dao.updateNoteOrder(parent.id, parent.sortOrder - 1)
-        parent.sortOrder
-      }
-      dao.promoteChildNote(id, groupId, day, slot)
-      NotePromotion(id, parentId, child.sortOrder, groupId, day)
-    }
-
-  override suspend fun undoPromotion(promotion: NotePromotion) {
-    database.withTransaction {
-      val (id, parentId, order, groupId, day) = promotion
-      freeNotePosition(dao.childPositions(parentId), order)
-      check(dao.restoreChildNote(id, parentId, order, groupId, day) == 1) { "Note can no longer be restored" }
-    }
-  }
-
-  private suspend fun shiftConsecutivePositions(positions: List<NotePosition>, first: Long, step: Long) {
-    var count = 0
-    while (count < positions.size && positions[count].sortOrder == first + count * step) count++
-    // Start at the free end so the unique position index holds after each update.
-    for (index in count - 1 downTo 0) {
-      val position = positions[index]
-      dao.updateNoteOrder(position.id, position.sortOrder + step)
-    }
-  }
-
-  private suspend fun freeNotePosition(siblings: List<NotePosition>, order: Long) {
-    if (siblings.none { it.sortOrder == order }) return
-    if (order <= Long.MAX_VALUE - siblings.size) {
-      shiftConsecutivePositions(siblings.asReversed().dropWhile { it.sortOrder < order }, order, 1)
-    } else {
-      shiftConsecutivePositions(siblings.dropWhile { it.sortOrder > order }, order, -1)
-    }
-  }
-
-  private suspend fun shiftNotePositions(
-    note: NotePosition,
-    neighbors: List<NotePosition>,
-    temporaryOrder: Long,
-  ) {
-    dao.updateNoteOrder(note.id, temporaryOrder)
-    var vacantOrder = note.sortOrder
-    for (neighbor in neighbors) {
-      dao.updateNoteOrder(neighbor.id, vacantOrder)
-      vacantOrder = neighbor.sortOrder
-    }
-    dao.updateNoteOrder(note.id, vacantOrder)
-  }
-
-  override suspend fun deleteNote(id: Long) = deleteNotes(setOf(id))
+  override suspend fun deleteNote(id: Long) = session.write { deleteNote(id) }
 
   override suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp): AudioDeletion? {
-    // An open descriptor keeps the unlinked recording alive until dismissal, even during orphan collection.
-    var retainedFile: FileInputStream? = null
-    try {
-      return voice.exclusive {
-        val deletion = database.withTransaction {
-          val id = audio.noteId
-          if (dao.deleteAudio(id, audio.uuid) == 0) return@withTransaction null
-          val note = checkNotNull(dao.findNote(id))
-          val file = voice.files.file(audio.uuid, "m4a")
-          val stream = if (file.exists()) file.inputStream() else null
-          retainedFile = stream
-          val remaining = if (note.text.isBlank() && dao.maxChildOrder(id) == null) {
-            dao.deleteNotes(listOf(id))
-            null
-          } else {
-            val text = note.text.ifBlank { placeholder }
-            dao.updateNote(id, text, updated.dateTime, updated.zoneId)
-            note.copy(text = text, updatedAt = updated.dateTime, updatedZoneId = updated.zoneId)
-          }
-          stream?.let { DeletedAudio(audio, note, remaining, it, backupGeneration) }
-        }
-        voice.collectOrphans()
-        deletion
-      }
-    } catch (failure: Throwable) {
-      retainedFile?.close()
-      throw failure
+    val token = session.write { deleteAudio(audio.noteId, audio.uuid, placeholder, updated.toStoreTimestamp()) }
+      ?: return null
+    return object : AudioDeletion {
+      override suspend fun undo() = session.write { undoAudioDeletion(token) }
+      override fun close() = token.close()
     }
   }
 
-  private inner class DeletedAudio(
-    private val audio: VoiceAttachment,
-    private val original: Note,
-    private val remaining: Note?,
-    private val stream: FileInputStream,
-    private val generation: Long,
-  ) : AudioDeletion {
-    override fun close() = stream.close()
-
-    override suspend fun undo() = voice.exclusive {
-      check(stream.channel.isOpen && generation == backupGeneration)
-      val file = voice.files.file(audio.uuid, "m4a")
-      try {
-        if (!file.exists()) {
-          stream.channel.position(0)
-          file.outputStream().use { stream.copyTo(it) }
-        }
-        database.withTransaction {
-          if (remaining == null) {
-            val siblings = original.parentId?.let { dao.childPositions(it) }
-              ?: dao.rootPositions(checkNotNull(original.groupId), checkNotNull(original.day))
-            freeNotePosition(siblings, original.sortOrder)
-            dao.insertNote(original)
-          } else {
-            val current = checkNotNull(dao.findNote(original.id))
-            if (current.text == remaining.text && current.updatedAt == remaining.updatedAt &&
-              current.updatedZoneId == remaining.updatedZoneId) {
-              dao.updateNote(original.id, original.text, original.updatedAt, original.updatedZoneId)
-            }
-          }
-          dao.insertAudio(audio)
-        }
-      } finally {
-        voice.collectOrphans()
-      }
-    }
-  }
-
-  override suspend fun deleteNotes(ids: Set<Long>) {
-    if (ids.isEmpty()) return
-    voice.exclusive {
-      database.withTransaction {
-        // Older Android SQLite versions support up to 999 bind parameters per statement.
-        for (batch in ids.chunked(999)) dao.deleteNotes(batch)
-      }
-      voice.collectOrphans()
-    }
-  }
+  override suspend fun deleteNotes(ids: Set<Long>) = session.write { deleteNotes(ids.toList()) }
 }
 
-private fun NoteWithAudio.withChildren(children: List<NoteWithAudio>): NoteWithChildren =
-  NoteWithChildren(note, children.map { it.note }, buildMap {
-    audio?.let { put(it.noteId, it) }
-    for (child in children) child.audio?.let { put(it.noteId, it) }
-  })
+internal fun NoteTimestamp.toStoreTimestamp() = StoreTimestamp(dateTime.format(ISO_OFFSET_DATE_TIME), zoneId.id)
 
-private fun String.trimmedNonBlank(): String = trim().also { require(it.isNotEmpty()) }
+private fun StoreGroup.toGroup() = Group(id, name, iconKey, sortOrder)
+
+private fun StoreNote.toNote() = Note(
+  id = id,
+  text = text,
+  createdAt = OffsetDateTime.parse(createdAt),
+  createdZoneId = ZoneId.of(createdZoneId),
+  updatedAt = updatedAt?.let(OffsetDateTime::parse),
+  updatedZoneId = updatedZoneId?.let(ZoneId::of),
+  groupId = groupId,
+  parentId = parentId,
+  day = day?.let(LocalDate::parse),
+  sortOrder = sortOrder,
+)
+
+private fun StoreNoteTree.toNotes() = NoteWithChildren(note.toNote(), children.map(StoreNote::toNote), buildMap {
+  fun addAudio(entry: StoreNote) {
+    entry.audio?.let { attachment ->
+      put(entry.id, VoiceAttachment(
+        uuid = attachment.uuid,
+        noteId = entry.id,
+        durationMs = attachment.durationMs,
+        waveform = attachment.waveform?.map { it.toInt() and 255 },
+      ))
+    }
+  }
+  addAudio(note)
+  children.forEach(::addAudio)
+})
 
 private const val SELECTED_GROUP_KEY = "selected_group_id"
 private const val PRIVATE_MODE_KEY = "private_mode"
@@ -503,4 +240,3 @@ private const val EXPORT_INCLUDE_SEPARATORS_KEY = "markdown_export_include_separ
 private const val EXPORT_REVERSE_NOTES_KEY = "markdown_export_reverse_notes"
 private const val EXPORT_INCLUDE_DATES_KEY = "markdown_export_include_dates"
 private const val EXPORT_HIDE_VOICE_MARKERS_KEY = "markdown_export_hide_voice_markers"
-private val searchWord = Regex("[\\p{L}\\p{N}\\p{Co}][\\p{L}\\p{N}\\p{M}\\p{Co}]*")

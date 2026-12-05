@@ -45,7 +45,7 @@ internal class RecordingController(private val context: Context, private val sto
     mutableState.value = RecordingState.Busy
     scope.launch {
       try {
-        storage.exclusive { storage.collectOrphans() }
+        storage.collectOrphans()
         for (draft in storage.drafts()) {
           if (current?.uuid != draft.uuid) waveform = null
           current = draft
@@ -89,7 +89,7 @@ internal class RecordingController(private val context: Context, private val sto
     }
     service = owner
     scope.launch {
-      try {
+      val raw = try {
         storage.begin(draft)
       } catch (e: Exception) {
         closeService()
@@ -101,7 +101,7 @@ internal class RecordingController(private val context: Context, private val sto
         return@launch
       }
       try {
-        owner.open(storage.files.file(draft.uuid, "adts"))
+        owner.open(raw)
         waveform = owner.waveform
         mutableState.value = RecordingState.Live(0, SystemClock.elapsedRealtime())
       } catch (e: Exception) {
@@ -175,7 +175,7 @@ internal class RecordingController(private val context: Context, private val sto
 
   private suspend fun showInterrupted(draft: VoiceDraft, message: String?) {
     try {
-      val duration = storage.exclusive { storage.files.recordedMs(draft.uuid) }
+      val duration = storage.recordedMs(draft.uuid)
       mutableState.value = RecordingState.Interrupted(duration, message)
     } catch (e: Exception) { failed(e) }
   }

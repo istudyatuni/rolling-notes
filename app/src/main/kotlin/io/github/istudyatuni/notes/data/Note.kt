@@ -1,36 +1,11 @@
 package io.github.istudyatuni.notes.data
 
-import androidx.room.Entity
-import androidx.room.ForeignKey
-import androidx.room.Index
-import androidx.room.PrimaryKey
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
-@Entity(
-  tableName = "notes",
-  foreignKeys = [
-    ForeignKey(
-      entity = Group::class,
-      parentColumns = ["id"],
-      childColumns = ["groupId"],
-      onDelete = ForeignKey.RESTRICT,
-    ),
-    ForeignKey(
-      entity = Note::class,
-      parentColumns = ["id"],
-      childColumns = ["parentId"],
-      onDelete = ForeignKey.CASCADE,
-    ),
-  ],
-  indices = [
-    Index(value = ["groupId", "day", "sortOrder"], unique = true),
-    Index(value = ["parentId", "sortOrder"], unique = true),
-  ],
-)
 data class Note(
-  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val id: Long = 0,
   val text: String,
   val createdAt: OffsetDateTime,
   val createdZoneId: ZoneId,

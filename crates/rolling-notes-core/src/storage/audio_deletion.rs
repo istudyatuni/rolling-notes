@@ -57,7 +57,6 @@ impl NotesStore {
         updated.validate()?;
         let dir = self.audio_dir()?.to_owned();
         let path = audio_path(&dir, uuid, "m4a")?;
-        let epoch = self.media_epoch()?;
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -99,7 +98,7 @@ impl NotesStore {
         tx.commit()?;
         self.cleanup_after_commit();
         Ok(recording.map(|file| AudioDeletion {
-            epoch,
+            epoch: self.epoch.clone(),
             note,
             audio,
             remaining,
@@ -109,7 +108,7 @@ impl NotesStore {
 
     /// A successful undo consumes the recording; a failed write can be retried.
     pub fn undo_audio_deletion(&mut self, deletion: &mut AudioDeletion) -> Result<()> {
-        if !Arc::ptr_eq(&self.media_epoch()?, &deletion.epoch) {
+        if !Arc::ptr_eq(&self.epoch, &deletion.epoch) {
             return Err(Error::Conflict(
                 "audio deletion belongs to another database snapshot",
             ));

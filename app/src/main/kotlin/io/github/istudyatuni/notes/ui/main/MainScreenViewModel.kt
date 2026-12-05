@@ -425,6 +425,7 @@ class MainScreenViewModel(
           if (promotion != null) {
             mutableUndoSnackbar.value = UndoSnackbar(
               R.string.subnote_promoted, R.string.restore_subnote, NoteEditorError.UndoPromotion,
+              dismiss = promotion::close,
             ) {
               notesRepository.undoPromotion(promotion)
               promotion.parentId

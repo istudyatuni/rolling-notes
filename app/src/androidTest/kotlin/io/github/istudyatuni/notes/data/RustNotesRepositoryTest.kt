@@ -1,31 +1,37 @@
 package io.github.istudyatuni.notes.data
 
 import android.content.Context
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteConstraintException
-import androidx.room.withTransaction
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.istudyatuni.notes.voice.RecordingController
 import io.github.istudyatuni.notes.voice.RecordingState
 import io.github.istudyatuni.notes.voice.RecordingWaveform
-import io.github.istudyatuni.notes.voice.audioDuration
-import io.github.istudyatuni.notes.voice.writeSilentAdts
 import io.github.istudyatuni.notes.voice.VoiceFiles
-import java.io.File
+import io.github.istudyatuni.notes.voice.audioDuration
+import io.github.istudyatuni.notes.voice.publishFixture
+import io.github.istudyatuni.notes.voice.writeSilentAdts
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TimeZone
 import java.util.UUID
+import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -35,16 +41,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.rolling_notes_ffi.NotesStore
+import uniffi.rolling_notes_ffi.StoreException
 
 @RunWith(AndroidJUnit4::class)
-class RoomNotesRepositoryTest {
+class RustNotesRepositoryTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val databaseName = "test-notes-${UUID.randomUUID()}.db"
   private val day = LocalDate.of(2026, 11, 23)
   private val instant = Instant.parse("2026-11-26T22:23:00Z")
   private val created = NoteTimestamp.now(Clock.fixed(instant, ZoneId.of("Europe/Moscow")))
-  private lateinit var database: NotesDatabase
-  private lateinit var repository: RoomNotesRepository
+  private lateinit var session: StoreSession
+  private lateinit var repository: RustNotesRepository
   private lateinit var group: Group
 
   @Before
@@ -55,7 +63,7 @@ class RoomNotesRepositoryTest {
 
   @After
   fun deleteDatabase() {
-    database.close()
+    session.close()
     context.deleteDatabase(databaseName)
     context.deleteSharedPreferences(databaseName)
     repository.voice.files.directory.deleteRecursively()
@@ -68,7 +76,7 @@ class RoomNotesRepositoryTest {
     assertEquals(1L, group.sortOrder)
     assertTrue(notes().isEmpty())
 
-    database.close()
+    session.close()
     openRepository()
 
     assertEquals(listOf(group), withTimeout(5_000) { repository.observeGroups().first() })
@@ -78,12 +86,12 @@ class RoomNotesRepositoryTest {
   fun persistsPrivateModeWhenReopeningRepository() {
     assertFalse(repository.privateMode.value)
     repository.setPrivateMode(true)
-    database.close()
+    session.close()
     openRepository()
     assertTrue(repository.privateMode.value)
 
     repository.setPrivateMode(false)
-    database.close()
+    session.close()
     openRepository()
     assertFalse(repository.privateMode.value)
   }
@@ -101,7 +109,7 @@ class RoomNotesRepositoryTest {
     val saved = MarkdownExportOptions(includeHeader = false, includeSeparators = false, reverseNotes = true, includeDates = false, hideVoiceMarkers = true)
     assertEquals(saved, repository.markdownExportOptions.value)
 
-    database.close()
+    session.close()
     openRepository()
     assertEquals(saved, repository.markdownExportOptions.value)
   }
@@ -116,7 +124,7 @@ class RoomNotesRepositoryTest {
     repository.selectGroup(selectedId)
     repository.addNote(otherId, day, "  Keeps  its\n group\n", created)
 
-    database.close()
+    session.close()
     openRepository()
 
     val groups = withTimeout(5_000) { repository.observeGroupsWithNoteStatus().first() }
@@ -131,7 +139,7 @@ class RoomNotesRepositoryTest {
     assertEquals(otherId, repository.selectedGroupId.value)
     repository.moveGroup(group.id, -1)
 
-    database.close()
+    session.close()
     openRepository()
 
     assertEquals(otherId, repository.selectedGroupId.value)
@@ -197,19 +205,18 @@ class RoomNotesRepositoryTest {
     repository.updateNote(childId, "Критерий поиска", updated)
     repository.addNote(group.id, day, "Личная заметка", created)
 
-    val backup = repository.createBackup()
-    val output = ByteArrayOutputStream()
-    backup.copy(notes = backup.notes.reversed()).writeTo(output)
-    val json = output.toString(Charsets.UTF_8.name())
-    assertTrue('\n' !in json)
-    val decoded = output.toByteArray().inputStream().use { NotesBackup.readFrom(it) }
+    val backup = backupJson()
+    assertTrue('\n' !in backup)
+    val decoded = JSONObject(backup)
+    val notes = decoded.getJSONArray("notes")
+    decoded.put("notes", JSONArray((notes.length() - 1 downTo 0).map { notes.getJSONObject(it) }))
 
     repository.updateNote(childId, "Временная запись", created)
     repository.addNote(workId, archiveDay, "Временная заметка", created)
     repository.addGroup("Временная группа", "home")
-    repository.restoreBackup(decoded)
+    repository.importBackup(decoded.toString().byteInputStream())
 
-    assertEquals(backup, repository.createBackup())
+    assertEquals(backup, backupJson())
     val matches = repository.searchNotes(workId, archiveDay, "крит").first()
     assertEquals(rootId, matches.single().note.id)
     assertEquals(childId, matches.single().children.single().id)
@@ -219,15 +226,16 @@ class RoomNotesRepositoryTest {
   @Test
   fun keepsExistingDataAndSearchWhenBackupInsertFails() = runBlocking {
     repository.addNote(group.id, day, "Original", created)
-    val backup = repository.createBackup()
-    val first = backup.notes.single().copy(text = "Replacement")
-    val duplicatePosition = first.copy(id = first.id + 1)
-    val invalidBackup = backup.copy(notes = listOf(first, duplicatePosition))
+    val backup = backupJson()
+    val invalid = JSONObject(backup)
+    val notes = invalid.getJSONArray("notes")
+    val first = notes.getJSONObject(0).put("text", "Replacement")
+    notes.put(JSONObject(first.toString()).put("id", first.getLong("id") + 1))
 
-    val failure = runCatching { repository.restoreBackup(invalidBackup) }.exceptionOrNull()
+    val failure = runCatching { repository.importBackup(invalid.toString().byteInputStream()) }.exceptionOrNull()
 
-    assertTrue(failure is SQLiteConstraintException)
-    assertEquals(backup, repository.createBackup())
+    assertTrue(failure is StoreException)
+    assertEquals(backup, backupJson())
     assertEquals("Original", repository.searchNotes(group.id, day, "Original").first().single().note.text)
     assertTrue(repository.searchNotes(group.id, day, "Replacement").first().isEmpty())
   }
@@ -277,11 +285,11 @@ class RoomNotesRepositoryTest {
     val sibling = repository.addChildNote(parent, "Sibling", created)
     val child = repository.addChildNote(parent, "Draft", created)
     repository.updateNote(child, "Promoted", created)
-    val original = checkNotNull(database.notesDao().findNote(child))
+    val original = checkNotNull(visibleNote(child))
 
     repository.promoteChildNote(child)
     repository.promoteChildNote(child)
-    database.close()
+    session.close()
     openRepository()
 
     val entries = notes()
@@ -296,7 +304,7 @@ class RoomNotesRepositoryTest {
     val parent = repository.addNote(group.id, day, "Parent", created)
     val first = repository.addChildNote(parent, "First", created)
     val child = repository.addChildNote(parent, "Child", created)
-    val original = checkNotNull(database.notesDao().findNote(child))
+    val original = checkNotNull(visibleNote(child))
     val promotion = checkNotNull(repository.promoteChildNote(child))
     val latest = repository.addChildNote(parent, "Latest", created)
 
@@ -374,7 +382,7 @@ class RoomNotesRepositoryTest {
     repository.moveRootNote(fourth, 1)
     repository.moveRootNote(child, -1)
 
-    database.close()
+    session.close()
     openRepository()
 
     val expectedOrder = listOf(first to 4L, third to 3L, fourth to 1L)
@@ -402,7 +410,7 @@ class RoomNotesRepositoryTest {
     val third = repository.addChildNote(parent, "Third", created)
     val fourth = repository.addChildNote(parent, "Fourth", created)
     repository.deleteNote(gap)
-    database.notesDao().updateNoteOrder(first, 0)
+    withSql { it.execSQL("UPDATE notes SET sortOrder = 0 WHERE id = ?", arrayOf(first)) }
     val original = notes()
     val originalChildren = original.single { it.note.id == parent }.children.associateBy(Note::id)
 
@@ -414,7 +422,7 @@ class RoomNotesRepositoryTest {
     repository.moveChildNote(parent, otherChild, -1)
     repository.moveChildNote(parent, parent, 1)
 
-    database.close()
+    session.close()
     openRepository()
 
     val expectedChildren = listOf(fourth to 4L, first to 3L, third to 0L).map { (id, order) ->
@@ -438,7 +446,7 @@ class RoomNotesRepositoryTest {
       val updated = NoteTimestamp.now(Clock.fixed(instant.plusSeconds(3600), ZoneId.systemDefault()))
       repository.updateNote(rootId, "  Edited archive note\n", updated)
       repository.updateNote(rootId, "\tEdited archive note ", created)
-      database.close()
+      session.close()
       openRepository()
 
       val saved = notes().single()
@@ -471,31 +479,24 @@ class RoomNotesRepositoryTest {
     val failure = runCatching {
       repository.addChildNote(childId, "Unsupported in the app", created)
     }.exceptionOrNull()
-    assertTrue(failure is IllegalArgumentException)
+    assertTrue(failure is StoreException)
 
-    val dao = database.notesDao()
-    val grandchildId = dao.insertNote(
-      Note(
-        text = "Deeper descendant",
-        createdAt = created.dateTime,
-        createdZoneId = created.zoneId,
-        parentId = childId,
-        sortOrder = 1,
+    val grandchildId = withSql { db ->
+      db.execSQL(
+        "INSERT INTO notes(text, createdAt, createdZoneId, parentId, sortOrder) VALUES (?, ?, ?, ?, 1)",
+        arrayOf("Deeper descendant", created.dateTime.toString(), created.zoneId.id, childId),
       )
-    )
+      DatabaseUtils.longForQuery(db, "SELECT last_insert_rowid()", null)
+    }
     assertEquals(listOf(siblingId, childId), notes().single().children.map { it.id })
 
     val groupDeletion = runCatching {
-      database.withTransaction {
-        database.openHelper.writableDatabase.execSQL(
-          "DELETE FROM note_groups WHERE id = ?", arrayOf(group.id),
-        )
-      }
+      withSql { it.execSQL("DELETE FROM note_groups WHERE id = ?", arrayOf(group.id)) }
     }.exceptionOrNull()
     assertTrue(groupDeletion is SQLiteConstraintException)
 
     repository.deleteNote(siblingId)
-    assertNull(dao.findNote(siblingId))
+    assertNull(visibleNote(siblingId))
     assertEquals(rootId, notes().single().note.id)
 
     val keptRoot = repository.addNote(group.id, day, "Kept root", created)
@@ -505,9 +506,8 @@ class RoomNotesRepositoryTest {
     val remaining = notes().single()
     assertEquals(keptRoot, remaining.note.id)
     assertTrue(remaining.children.isEmpty())
-    assertNull(dao.findNote(rootId))
-    assertNull(dao.findNote(childId))
-    assertNull(dao.findNote(grandchildId))
+    val deleted = arrayOf(rootId.toString(), childId.toString(), grandchildId.toString())
+    assertEquals(0L, withSql { DatabaseUtils.longForQuery(it, "SELECT count(*) FROM notes WHERE id IN (?,?,?)", deleted) })
   }
 
   @Test
@@ -535,7 +535,7 @@ class RoomNotesRepositoryTest {
 
     for (audio in listOf(root, child)) {
       checkNotNull(repository.deleteAudio(audio, "[аудио удалено]", created)).close()
-      assertNull(database.notesDao().findNote(audio.noteId))
+      assertNull(visibleNote(audio.noteId))
       assertFalse(repository.voice.files.file(audio.uuid, "m4a").exists())
     }
     assertEquals(parent, notes().single().note.id)
@@ -569,8 +569,8 @@ class RoomNotesRepositoryTest {
       val bytes = file.readBytes()
       checkNotNull(repository.deleteAudio(audio, "[аудио удалено]", updated)).use { deletion ->
         assertFalse(file.exists())
-        assertFalse(repository.createBackup().audio.contains(audio))
-        repository.voice.exclusive { repository.voice.collectOrphans() }
+        assertTrue(notes().none { audio in it.audio.values })
+        repository.voice.collectOrphans()
         deletion.undo()
       }
       assertEquals(before, notes())
@@ -607,10 +607,10 @@ class RoomNotesRepositoryTest {
     val uuid = beginVoiceDraft(root)
     val files = repository.voice.files
     repository.voice.mark(uuid, DraftIntent.Save)
-    val duration = files.publish(uuid)
+    val duration = files.publishFixture(uuid)
     assertEquals(232L, duration)
 
-    database.close()
+    session.close()
     openRepository()
     assertEquals(RecordingState.Idle, recoveredController().state.value)
     repository.voice.save(uuid)
@@ -646,7 +646,7 @@ class RoomNotesRepositoryTest {
     val archive = ByteArrayOutputStream().also { repository.writeBackup(it, zipped = true) }.toByteArray()
     val original = notes().single()
     val originalBytes = repository.voice.files.file(uuid, "m4a").readBytes()
-    database.close()
+    session.close()
     assertTrue(context.deleteDatabase(databaseName))
     assertTrue(repository.voice.files.directory.deleteRecursively())
     openRepository()
@@ -666,15 +666,18 @@ class RoomNotesRepositoryTest {
     val broken = ByteArrayOutputStream()
     java.util.zip.ZipOutputStream(broken).use { zip ->
       zip.putNextEntry(java.util.zip.ZipEntry("notes.json"))
-      repository.createBackup().writeTo(zip)
+      ZipInputStream(archive.inputStream()).use { originalZip ->
+        assertEquals("notes.json", originalZip.nextEntry.name)
+        originalZip.copyTo(zip)
+      }
       zip.closeEntry()
-      zip.putNextEntry(java.util.zip.ZipEntry("audio/${attachment.uuid}.m4a"))
+      zip.putNextEntry(java.util.zip.ZipEntry("audio/$uuid.m4a"))
       zip.write(byteArrayOf(1, 2, 3))
       zip.closeEntry()
     }
     assertTrue(runCatching { repository.importBackup(broken.toByteArray().inputStream()) }.isFailure)
     assertEquals(restored, notes().single())
-    assertEquals(listOf("${attachment.uuid}.m4a"), files.directory.list()?.toList())
+    assertEquals(listOf("${attachment.uuid}.m4a"), files.directory.list()?.filterNot { it == ".rolling-notes.lock" })
   }
 
   @Test
@@ -690,7 +693,7 @@ class RoomNotesRepositoryTest {
     assertTrue(notes().isEmpty())
     assertTrue(blockedOutput.delete())
     repository.voice.mark(uuid, DraftIntent.Discard)
-    database.close()
+    session.close()
     openRepository()
     assertEquals(RecordingState.Idle, recoveredController().state.value)
     assertTrue(repository.voice.drafts().isEmpty())
@@ -719,10 +722,10 @@ class RoomNotesRepositoryTest {
     val bytes = raw.readBytes()
     repository.voice.mark(uuid, DraftIntent.Save)
     repository.voice.save(uuid)
-    // Recreate the on-disk state between the Room commit and unlinking the ADTS.
+    // Recreate the on-disk state between the database commit and unlinking the ADTS.
     raw.writeBytes(bytes)
     val committed = notes().single()
-    database.close()
+    session.close()
     openRepository()
     assertEquals(RecordingState.Idle, recoveredController().state.value)
     assertEquals(committed, notes().single())
@@ -734,7 +737,7 @@ class RoomNotesRepositoryTest {
   @Test
   fun recoveryOffersWholeFramesAndWaitsForExplicitSave() = runBlocking {
     val uuid = beginVoiceDraft(null)
-    database.close()
+    session.close()
     openRepository()
     val controller = recoveredController()
     assertEquals(RecordingState.Interrupted(232, null), controller.state.value)
@@ -767,7 +770,7 @@ class RoomNotesRepositoryTest {
     val uuid = beginVoiceDraft(parent)
     repository.voice.mark(uuid, DraftIntent.Save)
     repository.voice.save(uuid)
-    return database.notesDao().listAudio().single { it.uuid == uuid }
+    return notes().flatMap { it.audio.values }.single { it.uuid == uuid }
   }
 
   private suspend fun beginVoiceDraft(parent: Long?): String {
@@ -778,10 +781,33 @@ class RoomNotesRepositoryTest {
   }
 
   private fun openRepository() {
-    database = NotesDatabase.open(context, databaseName)
-    val storage = VoiceStorage(database, VoiceFiles(File(context.filesDir, databaseName + "-audio")))
-    repository = RoomNotesRepository(database, context.getSharedPreferences(databaseName, Context.MODE_PRIVATE), storage)
+    val db = context.getDatabasePath(databaseName)
+    val files = VoiceFiles(File(context.filesDir, "$databaseName-audio"))
+    session = StoreSession {
+      Files.createDirectories(db.parentFile!!.toPath())
+      NotesStore(db.absolutePath, files.directory.absolutePath)
+    }
+    repository = RustNotesRepository(session, context.getSharedPreferences(databaseName, Context.MODE_PRIVATE), VoiceStorage(session, files))
   }
+
+  private fun <T> withSql(block: (SQLiteDatabase) -> T): T {
+    session.close()
+    return try {
+      context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use {
+        it.setForeignKeyConstraintsEnabled(true)
+        block(it)
+      }
+    } finally {
+      openRepository()
+    }
+  }
+
+  private suspend fun visibleNote(id: Long): Note? =
+    notes().flatMap { listOf(it.note) + it.children }.find { it.id == id }
+
+  private suspend fun backupJson() = ByteArrayOutputStream().also {
+    repository.writeBackup(it, zipped = false)
+  }.toString(Charsets.UTF_8.name())
 
   private suspend fun notes(groupId: Long = group.id, selectedDay: LocalDate = day): List<NoteWithChildren> =
     withTimeout(5_000) { repository.observeNotes(groupId, selectedDay).first() }

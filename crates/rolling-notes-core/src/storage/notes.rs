@@ -1,15 +1,27 @@
 use rusqlite::{Connection, OptionalExtension, Params, TransactionBehavior, params};
+use std::sync::Arc;
 
 use super::{Error, NotesStore, Result, Timestamp, trim_text, validate_day};
 
 /// The original location of a promoted child. Undo verifies that both notes still belong there.
 #[derive(Debug, Clone)]
 pub struct NotePromotion {
+    epoch: Arc<()>,
     note_id: i64,
     parent_id: i64,
     child_order: i64,
     group_id: i64,
     day: String,
+}
+
+impl NotePromotion {
+    pub fn note_id(&self) -> i64 {
+        self.note_id
+    }
+
+    pub fn parent_id(&self) -> i64 {
+        self.parent_id
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -378,6 +390,7 @@ impl NotesStore {
         )?;
         tx.commit()?;
         Ok(Some(NotePromotion {
+            epoch: self.epoch.clone(),
             note_id: id,
             parent_id,
             child_order,
@@ -387,6 +400,11 @@ impl NotesStore {
     }
 
     pub fn undo_promotion(&mut self, promotion: &NotePromotion) -> Result<()> {
+        if !Arc::ptr_eq(&self.epoch, &promotion.epoch) {
+            return Err(Error::Conflict(
+                "promotion belongs to another database snapshot",
+            ));
+        }
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;

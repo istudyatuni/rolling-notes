@@ -10,7 +10,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.importBackup
 import io.github.istudyatuni.notes.data.writeBackup
-import io.github.istudyatuni.notes.data.RoomNotesRepository
+import io.github.istudyatuni.notes.data.RustNotesRepository
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class BackupSettingsViewModel(
-  private val repository: RoomNotesRepository,
+  private val repository: RustNotesRepository,
   private val contentResolver: ContentResolver,
   private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {

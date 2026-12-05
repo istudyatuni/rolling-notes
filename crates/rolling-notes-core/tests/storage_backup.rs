@@ -41,7 +41,7 @@ impl BackupValidator for Validator {
 }
 
 struct Fixture {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     audio: PathBuf,
     db: PathBuf,
     store: NotesStore,
@@ -56,7 +56,7 @@ impl Fixture {
             .import_backup(Pipe(LEGACY.as_bytes()), &Validator)
             .unwrap();
         Self {
-            _dir: dir,
+            dir,
             audio,
             db,
             store,
@@ -96,6 +96,29 @@ fn audio_manifest() -> Value {
     let mut json: Value = serde_json::from_str(LEGACY).unwrap();
     json["audio"] = json!([{"uuid":OLD,"noteId":12,"durationMs":1234,"waveform":vec![246u8;64]}]);
     json
+}
+
+#[test]
+fn import_invalidates_promotion_undo_when_restored_rows_reuse_ids() {
+    let mut fixture = Fixture::new();
+    let store = &mut fixture.store;
+    let promotion = store.promote_child_note(12).unwrap().unwrap();
+    let mut promoted = Vec::new();
+    store
+        .export_backup(&mut promoted, BackupFormat::Json)
+        .unwrap();
+    assert!(store.import_backup(&b"{}"[..], &Validator).is_err());
+    store.undo_promotion(&promotion).unwrap();
+
+    let promotion = store.promote_child_note(12).unwrap().unwrap();
+    store
+        .import_backup(promoted.as_slice(), &Validator)
+        .unwrap();
+    assert!(matches!(
+        store.undo_promotion(&promotion),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(store.notes(7, None).unwrap().len(), 2);
 }
 
 #[test]
@@ -150,15 +173,23 @@ fn zip_export_and_restore_preserve_audio_and_remap_uuids() {
     assert_eq!(payload, MEDIA);
     let manifest: Value = serde_json::from_reader(zip.by_name("notes.json").unwrap()).unwrap();
     assert_eq!(manifest["audio"], audio_manifest()["audio"]);
-    f.store.import_backup(Pipe(&bytes), &Validator).unwrap();
-    let tree = f.store.notes(7, None).unwrap().pop().unwrap();
-    let a = tree.children[0].audio.as_ref().unwrap();
-    assert_ne!(a.uuid, OLD);
-    assert_eq!(a.waveform, Some([246u8; 64]));
-    assert_eq!(a.duration_ms, 1234);
-    let name = format!("{}.m4a", a.uuid);
-    assert_eq!(fs::read(f.audio.join(&name)).unwrap(), MEDIA);
-    assert_eq!(f.recordings(), [name]);
+    let path = f.dir.path().join("backup.zip");
+    fs::write(&path, &bytes).unwrap();
+    for from_file in [false, true] {
+        if from_file {
+            f.store.import_backup_file(&path, &Validator).unwrap();
+        } else {
+            f.store.import_backup(Pipe(&bytes), &Validator).unwrap();
+        }
+        let tree = f.store.notes(7, None).unwrap().pop().unwrap();
+        let a = tree.children[0].audio.as_ref().unwrap();
+        assert_ne!(a.uuid, OLD);
+        assert_eq!(a.waveform, Some([246u8; 64]));
+        assert_eq!(a.duration_ms, 1234);
+        let name = format!("{}.m4a", a.uuid);
+        assert_eq!(fs::read(f.audio.join(&name)).unwrap(), MEDIA);
+        assert_eq!(f.recordings(), [name]);
+    }
     f.store
         .import_backup(Cursor::new(LEGACY), &Validator)
         .unwrap();

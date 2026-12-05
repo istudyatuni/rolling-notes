@@ -1,7 +1,6 @@
 use super::{Error, NotesStore, Result};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use uuid::Uuid;
 
 pub(super) struct AudioDirectory {
@@ -9,7 +8,6 @@ pub(super) struct AudioDirectory {
     // Keep ownership across transactions, including after a restore commits but before cleanup.
     // Closing the handle releases the OS lock, even on process termination.
     _lock: File,
-    epoch: Arc<()>,
 }
 
 impl NotesStore {
@@ -34,33 +32,18 @@ impl NotesStore {
             Err(TryLockError::Error(e)) => return Err(e.into()),
         }
         let mut store = Self::open(db)?;
-        store.media = Some(AudioDirectory {
-            path,
-            _lock: lock,
-            epoch: Arc::new(()),
-        });
+        store.media = Some(AudioDirectory { path, _lock: lock });
         store.collect_orphan_audio()?;
         Ok(store)
     }
 
-    fn audio_directory(&self) -> Result<&AudioDirectory> {
-        self.media.as_ref().ok_or(Error::Conflict(
-            "open the store with its recording directory",
-        ))
-    }
-
     pub(super) fn audio_dir(&self) -> Result<&Path> {
-        Ok(&self.audio_directory()?.path)
-    }
-
-    pub(super) fn media_epoch(&self) -> Result<Arc<()>> {
-        Ok(self.audio_directory()?.epoch.clone())
-    }
-
-    pub(super) fn renew_media_epoch(&mut self) {
-        if let Some(media) = &mut self.media {
-            media.epoch = Arc::new(());
-        }
+        self.media
+            .as_ref()
+            .map(|media| media.path.as_path())
+            .ok_or(Error::Conflict(
+                "open the store with its recording directory",
+            ))
     }
 
     pub(super) fn cleanup_after_commit(&mut self) {

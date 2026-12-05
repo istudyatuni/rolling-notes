@@ -3,9 +3,6 @@ import java.util.Properties
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
-  alias(libs.plugins.kotlin.serialization)
-  alias(libs.plugins.ksp)
-  alias(libs.plugins.room)
 }
 
 val signingFile = rootProject.file("local.properties")
@@ -19,6 +16,8 @@ val signingProps = Properties().apply {
 android {
   namespace = "io.github.istudyatuni.notes"
   compileSdk = 36
+  sourceSets.getByName("test").resources.directories.add("../crates/rolling-notes-core/tests/fixtures")
+  sourceSets.getByName("androidTest").assets.directories.add("schemas")
   providers.environmentVariable("ANDROID_NDK_ROOT").orNull?.takeIf { it.isNotBlank() }?.let { path ->
     ndkPath = path
     val sourceProperties = layout.projectDirectory.file("$path/source.properties")
@@ -138,10 +137,6 @@ tasks.withType<Test>().configureEach {
   systemProperty("jna.library.path", hostLibrary.asFile.parent)
 }
 
-room {
-  schemaDirectory("$projectDir/schemas")
-}
-
 dependencies {
   implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
   testRuntimeOnly("net.java.dev.jna:jna:${libs.versions.jna.get()}@jar")
@@ -158,10 +153,6 @@ dependencies {
   // Arch Components
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
-
-  implementation(libs.androidx.room.runtime)
-  ksp(libs.androidx.room.compiler)
-  implementation(libs.kotlinx.serialization.json)
 
   // Compose
   implementation(libs.androidx.compose.ui)
@@ -181,7 +172,6 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
 
   // Instrumented tests: jUnit rules and runners
-  androidTestImplementation(libs.androidx.room.testing)
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)

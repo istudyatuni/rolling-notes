@@ -12,6 +12,7 @@ mod voice;
 
 use rusqlite::Connection;
 use std::path::Path;
+use std::sync::Arc;
 
 pub use audio_deletion::AudioDeletion;
 pub use backup::{BackupFormat, BackupValidator};
@@ -46,6 +47,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct NotesStore {
     connection: Connection,
     media: Option<AudioDirectory>,
+    // Undo handles belong to this database snapshot. Restoring a backup can reuse note IDs.
+    epoch: Arc<()>,
 }
 
 impl NotesStore {
@@ -63,6 +66,7 @@ impl NotesStore {
         Ok(Self {
             connection,
             media: None,
+            epoch: Arc::new(()),
         })
     }
 }
