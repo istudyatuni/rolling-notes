@@ -6,7 +6,7 @@ plugins {
 }
 
 val signingFile = rootProject.file("local.properties")
-val rustAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+val rustAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 val signingProps = Properties().apply {
   if (signingFile.isFile) {
     signingFile.inputStream().use { load(it) }
@@ -31,11 +31,18 @@ android {
   defaultConfig {
     applicationId = "io.github.istudyatuni.notes"
     minSdk = 28
-    ndk.abiFilters += rustAbis
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+  splits {
+    abi {
+      isEnable = true
+      reset()
+      include(*rustAbis.toTypedArray())
+      isUniversalApk = false
+    }
   }
 
   signingConfigs {

@@ -7,10 +7,15 @@ test:
     cargo test
     ./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest
 
-# build release and copy artifact to ./build/rolling-notes-${version-suffix}.apk
-release version-suffix:
+# build release and copy artifacts to ./build/rolling-notes-${version}-{arch}.apk
+release version:
     ./gradlew assembleRelease
-    mv 'app/build/outputs/apk/release/app-release.apk' 'build/rolling-notes-{{ version-suffix }}.apk'
+    mkdir -p build
+    for apk in app/build/outputs/apk/release/app-*-release*.apk; do \
+        name=${apk##*/app-}; \
+        abi=${name%%-release*}; \
+        cp "$apk" build/rolling-notes-{{ quote(version) }}-"$abi.apk" || exit 1; \
+    done
 
 # convert svg and update icon resources
 convert-icon:
