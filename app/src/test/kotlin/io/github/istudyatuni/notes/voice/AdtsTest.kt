@@ -6,6 +6,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import uniffi.rolling_notes_ffi.m4aDurationMs
+import uniffi.rolling_notes_ffi.muxAdtsToM4a
 
 class AdtsTest {
   @get:Rule val folder = TemporaryFolder()
@@ -23,7 +24,7 @@ class AdtsTest {
       raw.writeBytes(frame + frame.copyOf(length))
       val expected = if (length == frame.size) 46L else 23L
       assertEquals(expected, files.recordedMs(uuid))
-      assertEquals(expected, files.prepare(uuid))
+      assertEquals(expected, muxAdtsToM4a(raw.path, prepared.path))
       assertEquals(expected, m4aDurationMs(prepared.path))
     }
   }

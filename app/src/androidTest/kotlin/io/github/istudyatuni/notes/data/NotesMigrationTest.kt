@@ -15,6 +15,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.rolling_notes_ffi.NotesStore
@@ -41,7 +42,7 @@ class NotesMigrationTest {
       val draft = VoiceDraft(uuid, 1, day, 11, created.dateTime, created.zoneId)
       repository.voice.begin(draft).writeSilentAdts(10)
       repository.voice.mark(uuid, DraftIntent.Save)
-      repository.voice.save(uuid)
+      assertNull(repository.voice.recover())
       val tree = repository.observeNotes(1, day).first().single()
       assertEquals(2, tree.children.size)
       val audio = tree.audio.values.single()
@@ -81,7 +82,7 @@ class NotesMigrationTest {
       assertEquals(11L, draft.parentId)
       assertEquals(348L, voice.recordedMs(interrupted))
       voice.mark(interrupted, DraftIntent.Save)
-      voice.save(interrupted)
+      assertNull(voice.recover())
 
       assertTrue(voice.drafts().isEmpty())
       val tree = repository.observeNotes(1, day).first().single()

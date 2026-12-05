@@ -4,7 +4,7 @@ use std::io::BufWriter;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
-    self, DraftIntent, Group as StoreGroup, GroupDeletionResult, VoiceDraft,
+    self, DraftIntent, Group as StoreGroup, GroupDeletionResult, InterruptedRecording, VoiceDraft,
 };
 
 #[derive(Debug, uniffi::Error)]
@@ -64,6 +64,25 @@ pub struct VoiceDraft {
     pub created_at: String,
     pub created_zone_id: String,
     pub intent: DraftIntent,
+}
+
+#[uniffi::remote(Record)]
+pub struct InterruptedRecording {
+    pub draft: VoiceDraft,
+    pub duration_ms: i64,
+    pub reason: Option<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct DraftWaveform {
+    pub uuid: String,
+    pub levels: Vec<u8>,
+}
+
+fn waveform_levels(bytes: &[u8]) -> storage::Result<[u8; 64]> {
+    bytes
+        .try_into()
+        .map_err(|_| storage::Error::InvalidInput("expected 64 waveform samples"))
 }
 
 #[derive(uniffi::Record)]
@@ -340,6 +359,17 @@ impl NotesStore {
         Ok(lock(&self.0)?.voice_drafts()?)
     }
 
+    pub fn recover_voice_drafts(
+        &self,
+        waveform: Option<DraftWaveform>,
+    ) -> Result<Option<InterruptedRecording>> {
+        let waveform = match &waveform {
+            Some(w) => Some((w.uuid.as_str(), waveform_levels(&w.levels)?)),
+            None => None,
+        };
+        Ok(lock(&self.0)?.recover_voice_drafts(waveform)?)
+    }
+
     pub fn begin_voice_draft(
         &self,
         uuid: String,
@@ -363,12 +393,7 @@ impl NotesStore {
         duration_ms: Option<i64>,
         waveform: Option<Vec<u8>>,
     ) -> Result<Option<i64>> {
-        let levels = waveform
-            .map(|w| {
-                w.try_into()
-                    .map_err(|_| storage::Error::InvalidInput("expected 64 waveform samples"))
-            })
-            .transpose()?;
+        let levels = waveform.as_deref().map(waveform_levels).transpose()?;
         Ok(lock(&self.0)?.save_voice_draft(&uuid, duration_ms, levels)?)
     }
 

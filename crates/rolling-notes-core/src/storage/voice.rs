@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 use super::notes::Siblings;
 use super::{Error, NotesStore, Result, Timestamp, audio_path, sync_audio_dir, validate_day};
+use crate::audio::{adts_duration_ms, mux_adts_to_m4a};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DraftIntent {
@@ -24,8 +25,6 @@ impl DraftIntent {
     }
 }
 
-/// The persisted action tells the client what to do on startup. Offer interrupted
-/// recordings to the user, resume a requested save, and finish a requested discard.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VoiceDraft {
     pub uuid: String,
@@ -35,6 +34,14 @@ pub struct VoiceDraft {
     pub created_at: String,
     pub created_zone_id: String,
     pub intent: DraftIntent,
+}
+
+/// A pending draft that needs a decision from the user or a retry.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InterruptedRecording {
+    pub draft: VoiceDraft,
+    pub duration_ms: i64,
+    pub reason: Option<String>,
 }
 
 fn read_draft(row: &Row<'_>) -> rusqlite::Result<VoiceDraft> {
@@ -147,6 +154,57 @@ impl NotesStore {
             .prepare("SELECT * FROM voice_drafts ORDER BY createdAt, uuid")?
             .query_map([], read_draft)?
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Run after reopening the store or stopping the microphone. Finish persisted
+    /// actions in order, stopping at the first draft that still needs attention.
+    /// A caller in the same process can supply the waveform of the recording it just stopped.
+    pub fn recover_voice_drafts(
+        &mut self,
+        waveform: Option<(&str, [u8; 64])>,
+    ) -> Result<Option<InterruptedRecording>> {
+        self.collect_orphan_audio()?;
+        for draft in self.voice_drafts()? {
+            let paths = self.voice_paths(&draft.uuid)?;
+            let reason = match draft.intent {
+                DraftIntent::Record => None,
+                DraftIntent::Save => {
+                    let levels = waveform
+                        .filter(|(uuid, _)| *uuid == draft.uuid)
+                        .map(|(_, w)| w);
+                    match self.resume_voice_save(&draft.uuid, &paths, levels) {
+                        Ok(()) => continue,
+                        Err(error) => Some(error.to_string()),
+                    }
+                }
+                DraftIntent::Discard => match self.discard_voice_draft(&draft.uuid) {
+                    Ok(()) => continue,
+                    Err(error) => Some(error.to_string()),
+                },
+            };
+            let duration_ms = adts_duration_ms(&paths.raw)?;
+            return Ok(Some(InterruptedRecording {
+                draft,
+                duration_ms,
+                reason,
+            }));
+        }
+        Ok(None)
+    }
+
+    fn resume_voice_save(
+        &mut self,
+        uuid: &str,
+        paths: &VoicePaths,
+        waveform: Option<[u8; 64]>,
+    ) -> Result<()> {
+        let duration = if paths.published.try_exists()? {
+            None
+        } else {
+            Some(mux_adts_to_m4a(&paths.raw, &paths.prepared)?)
+        };
+        self.save_voice_draft(uuid, duration, waveform)?;
+        Ok(())
     }
 
     /// Persist the requested action before stopping the microphone or touching its files.

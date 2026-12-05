@@ -22,7 +22,7 @@ pub use notes::NotePromotion;
 pub use read::{Group, Note, NoteTree, VoiceAttachment};
 pub use timestamp::Timestamp;
 use timestamp::validate_day;
-pub use voice::{DraftIntent, VoiceDraft, VoicePaths};
+pub use voice::{DraftIntent, InterruptedRecording, VoiceDraft, VoicePaths};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -36,6 +36,8 @@ pub enum Error {
     Sql(#[from] rusqlite::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Mp4(#[from] mp4::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]

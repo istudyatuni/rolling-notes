@@ -7,6 +7,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import uniffi.rolling_notes_ffi.muxAdtsToM4a
 
 private val silentAacFrame = byteArrayOf(1, 0x18, 0x20, 7)
 
@@ -43,7 +44,8 @@ internal fun File.writeLegacyM4a(frames: Int) {
 }
 
 internal fun VoiceFiles.publishFixture(uuid: String): Long {
-  val duration = prepare(uuid)
-  Files.move(file(uuid, "part").toPath(), file(uuid, "m4a").toPath(), StandardCopyOption.ATOMIC_MOVE)
+  val prepared = file(uuid, "part")
+  val duration = muxAdtsToM4a(file(uuid, "adts").path, prepared.path)
+  Files.move(prepared.toPath(), file(uuid, "m4a").toPath(), StandardCopyOption.ATOMIC_MOVE)
   return duration
 }

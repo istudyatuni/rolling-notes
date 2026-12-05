@@ -613,7 +613,7 @@ class RustNotesRepositoryTest {
     session.close()
     openRepository()
     assertEquals(RecordingState.Idle, recoveredController().state.value)
-    repository.voice.save(uuid)
+    assertNull(repository.voice.recover())
     assertTrue(repository.voice.drafts().isEmpty())
     assertFalse(files.file(uuid, "adts").exists())
     val entry = notes().single()
@@ -628,7 +628,7 @@ class RustNotesRepositoryTest {
 
     val sibling = beginVoiceDraft(root)
     repository.voice.mark(sibling, DraftIntent.Save)
-    repository.voice.save(sibling)
+    assertNull(repository.voice.recover())
     repository.deleteNote(root)
     assertFalse(files.file(sibling, "m4a").exists())
     assertTrue(files.file(uuid, "m4a").exists())
@@ -642,7 +642,7 @@ class RustNotesRepositoryTest {
       add(100, 0)
       add(100, 32767)
     }
-    repository.voice.save(uuid, waveform)
+    assertNull(repository.voice.recover(uuid, waveform))
     val archive = ByteArrayOutputStream().also { repository.writeBackup(it, zipped = true) }.toByteArray()
     val original = notes().single()
     val originalBytes = repository.voice.files.file(uuid, "m4a").readBytes()
@@ -687,7 +687,10 @@ class RustNotesRepositoryTest {
     val blockedOutput = files.file(uuid, "part")
     assertTrue(blockedOutput.mkdir())
     repository.voice.mark(uuid, DraftIntent.Save)
-    assertTrue(runCatching { repository.voice.save(uuid) }.isFailure)
+    val interrupted = checkNotNull(repository.voice.recover())
+    assertEquals(uuid, interrupted.draft.uuid)
+    assertTrue(interrupted.reason != null)
+    assertEquals(232L, interrupted.durationMs)
     assertTrue(files.file(uuid, "adts").exists())
     assertEquals(DraftIntent.Save, repository.voice.drafts().single().intent)
     assertTrue(notes().isEmpty())
@@ -721,7 +724,7 @@ class RustNotesRepositoryTest {
     val raw = repository.voice.files.file(uuid, "adts")
     val bytes = raw.readBytes()
     repository.voice.mark(uuid, DraftIntent.Save)
-    repository.voice.save(uuid)
+    assertNull(repository.voice.recover())
     // Recreate the on-disk state between the database commit and unlinking the ADTS.
     raw.writeBytes(bytes)
     val committed = notes().single()
@@ -769,7 +772,7 @@ class RustNotesRepositoryTest {
   private suspend fun saveVoice(parent: Long? = null): VoiceAttachment {
     val uuid = beginVoiceDraft(parent)
     repository.voice.mark(uuid, DraftIntent.Save)
-    repository.voice.save(uuid)
+    assertNull(repository.voice.recover())
     return notes().flatMap { it.audio.values }.single { it.uuid == uuid }
   }
 

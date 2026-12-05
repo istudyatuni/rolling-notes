@@ -45,26 +45,12 @@ internal class RecordingController(private val context: Context, private val sto
     mutableState.value = RecordingState.Busy
     scope.launch {
       try {
-        storage.collectOrphans()
-        for (draft in storage.drafts()) {
-          if (current?.uuid != draft.uuid) waveform = null
-          current = draft
-          when (draft.intent) {
-            DraftIntent.Record -> {
-              showInterrupted(draft, null)
-              return@launch
-            }
-            DraftIntent.Save -> storage.save(draft.uuid, waveform)
-            DraftIntent.Discard -> storage.discard(draft.uuid)
-          }
-          current = null
-          waveform = null
-        }
-        mutableState.value = RecordingState.Idle
-      } catch (e: Exception) {
-        val draft = current
-        if (draft == null) failed(e) else showInterrupted(draft, reason(e))
-      }
+        val interrupted = storage.recover(current?.uuid, waveform)
+        if (interrupted == null || interrupted.draft.uuid != current?.uuid) waveform = null
+        current = interrupted?.draft
+        mutableState.value = interrupted?.let { RecordingState.Interrupted(it.durationMs, it.reason) }
+          ?: RecordingState.Idle
+      } catch (e: Exception) { failed(e) }
     }
   }
 
@@ -153,9 +139,7 @@ internal class RecordingController(private val context: Context, private val sto
       try {
         storage.mark(draft.uuid, if (save) DraftIntent.Save else DraftIntent.Discard)
         closeService()
-        if (save) storage.save(draft.uuid, waveform) else storage.discard(draft.uuid)
-        current = null
-        waveform = null
+        if (!save) waveform = null
         recover()
       } catch (e: Exception) {
         closeService()
