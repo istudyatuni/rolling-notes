@@ -7,6 +7,14 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+
 [dependencies]
 rolling-notes-core = { path = "../rolling-notes-core" }
-uniffi = "0.33"
+uniffi = { version = "0.33", default-features = false, features = ["macro-scaffolding"] }

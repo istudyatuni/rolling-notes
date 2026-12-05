@@ -9,6 +9,7 @@ plugins {
 }
 
 val signingFile = rootProject.file("local.properties")
+val rustAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 val signingProps = Properties().apply {
   if (signingFile.isFile) {
     signingFile.inputStream().use { load(it) }
@@ -31,6 +32,7 @@ android {
   defaultConfig {
     applicationId = "io.github.istudyatuni.notes"
     minSdk = 28
+    ndk.abiFilters += rustAbis
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"
@@ -80,11 +82,69 @@ kotlin {
   jvmToolchain(17)
 }
 
+abstract class GenerateRustFiles : Exec() {
+  @get:OutputDirectory
+  abstract val outputDirectory: DirectoryProperty
+}
+
+val workspace = rootProject.layout.projectDirectory
+val rustInputs = fileTree(workspace) {
+  include("Cargo.toml", "Cargo.lock", "crates/**/Cargo.toml", "crates/**/src/**", "crates/**/uniffi.toml")
+}
+val rustTarget = workspace.dir("target")
+val hostLibrary = rustTarget.file("debug/${System.mapLibraryName("rolling_notes_ffi")}")
+val buildHostRust = tasks.register<Exec>("buildHostRust") {
+  workingDir(workspace)
+  commandLine("cargo", "build", "--locked", "--target-dir", rustTarget, "-p", "rolling-notes-ffi", "--lib")
+  inputs.files(rustInputs)
+  outputs.file(hostLibrary)
+}
+
+androidComponents.onVariants { variant ->
+  val suffix = variant.name.replaceFirstChar { it.uppercase() }
+  val libraryFile = hostLibrary.asFile
+  val targetDir = rustTarget.asFile
+  val bindings = tasks.register<GenerateRustFiles>("generate${suffix}RustBindings") {
+    dependsOn(buildHostRust)
+    workingDir(workspace)
+    inputs.files(rustInputs, hostLibrary)
+    commandLine("cargo", "run", "--locked", "--target-dir", rustTarget, "-p", "rolling-notes-ffi",
+      "--features", "bindgen", "--bin", "uniffi-bindgen", "--", "generate", "--metadata-no-deps",
+      "--language", "kotlin", "--no-format")
+    doFirst { args("--out-dir", outputDirectory.get(), libraryFile) }
+  }
+  variant.sources.kotlin?.addGeneratedSourceDirectory(bindings, GenerateRustFiles::outputDirectory)
+
+  val sdkNdk = androidComponents.sdkComponents.ndkDirectory
+  val nativeLibs = tasks.register<GenerateRustFiles>("build${suffix}RustLibraries") {
+    workingDir(workspace)
+    inputs.files(rustInputs)
+    inputs.property("ndk", sdkNdk.map { it.asFile.absolutePath })
+    val release = variant.buildType == "release"
+    commandLine("cargo", "ndk", "--platform", variant.minSdk.apiLevel)
+    for (abi in rustAbis) args("-t", abi)
+    doFirst {
+      environment("ANDROID_NDK_HOME", sdkNdk.get().asFile)
+      args("-o", outputDirectory.get(), "build", "--locked", "--target-dir", targetDir, "-p", "rolling-notes-ffi", "--lib")
+      if (release) args("--release")
+    }
+  }
+  variant.sources.jniLibs?.addGeneratedSourceDirectory(nativeLibs, GenerateRustFiles::outputDirectory)
+}
+
+tasks.withType<Test>().configureEach {
+  dependsOn(buildHostRust)
+  inputs.file(hostLibrary)
+  systemProperty("jna.library.path", hostLibrary.asFile.parent)
+}
+
 room {
   schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
+  implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+  testRuntimeOnly("net.java.dev.jna:jna:${libs.versions.jna.get()}@jar")
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   androidTestImplementation(composeBom)

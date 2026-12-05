@@ -9,6 +9,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import uniffi.rolling_notes_ffi.MarkdownPreview
 
 class DayMarkdownTest {
   private val day = LocalDate.of(2026, 11, 26)

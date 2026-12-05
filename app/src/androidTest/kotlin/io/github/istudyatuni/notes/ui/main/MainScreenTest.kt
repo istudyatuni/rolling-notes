@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
+import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
@@ -74,6 +75,18 @@ class MainScreenTest {
     day = today,
     sortOrder = 1,
   )
+
+  @Test
+  fun previewsSelectedSubnoteInExportDialog() {
+    val child = root.copy(id = 2, parentId = root.id, day = null, groupId = null, text = "Selected reply")
+    val entry = NoteWithChildren(root, listOf(child))
+    val export = DayExportState.Ready(today, personal, listOf(entry), selectedIds = setOf(child.id))
+    composeTestRule.setContent {
+      DayExportDialog(export, MarkdownExportOptions(includeHeader = false), false, {}, {})
+    }
+
+    composeTestRule.onNodeWithText("- Selected reply\n").assertIsDisplayed()
+  }
 
   @Test
   fun showsEmptyDayWithLocalizedGroupNameAndCount() {
