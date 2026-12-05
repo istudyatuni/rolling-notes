@@ -1,7 +1,6 @@
 use std::fmt;
 use std::fs::File;
 use std::io::BufWriter;
-use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
@@ -159,21 +158,15 @@ impl From<storage::VoicePaths> for VoicePaths {
 }
 
 #[uniffi::export(foreign)]
-pub trait MediaValidator: Send + Sync {
+pub trait ZoneValidator: Send + Sync {
     fn is_valid_zone(&self, zone_id: String) -> bool;
-    fn audio_duration_ms(&self, path: String) -> Option<i64>;
 }
 
-impl storage::BackupValidator for &dyn MediaValidator {
+impl storage::BackupValidator for &dyn ZoneValidator {
     fn validate_zone(&self, zone_id: &str) -> storage::Result<()> {
         self.is_valid_zone(zone_id.to_owned())
             .then_some(())
             .ok_or(storage::Error::InvalidInput("invalid time zone in backup"))
-    }
-
-    fn audio_duration_ms(&self, path: &Path) -> storage::Result<i64> {
-        MediaValidator::audio_duration_ms(*self, path.to_string_lossy().into_owned())
-            .ok_or(storage::Error::InvalidInput("invalid recording in backup"))
     }
 }
 
@@ -367,7 +360,7 @@ impl NotesStore {
     pub fn save_voice_draft(
         &self,
         uuid: String,
-        duration_ms: i64,
+        duration_ms: Option<i64>,
         waveform: Option<Vec<u8>>,
     ) -> Result<Option<i64>> {
         let levels = waveform
@@ -398,7 +391,7 @@ impl NotesStore {
         Ok(lock(&self.0)?.export_backup(BufWriter::new(file), format)?)
     }
 
-    pub fn import_backup(&self, path: String, validator: Arc<dyn MediaValidator>) -> Result<()> {
+    pub fn import_backup(&self, path: String, validator: Arc<dyn ZoneValidator>) -> Result<()> {
         Ok(lock(&self.0)?.import_backup_file(path, &validator.as_ref())?)
     }
 }

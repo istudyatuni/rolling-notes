@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import uniffi.rolling_notes_ffi.MediaValidator
+import uniffi.rolling_notes_ffi.ZoneValidator
 import uniffi.rolling_notes_ffi.NotesStore
 
 class NotesBackupTest {
@@ -19,9 +19,8 @@ class NotesBackupTest {
       legacy.outputStream().use { source.copyTo(it) }
     }
     val exported = folder.newFile("export.json")
-    val validator = object : MediaValidator {
+    val validator = object : ZoneValidator {
       override fun isValidZone(zoneId: String) = runCatching { ZoneId.of(zoneId) }.isSuccess
-      override fun audioDurationMs(path: String): Long? = error("Unexpected audio in JSON backup")
     }
     NotesStore(folder.root.resolve("notes.db").path, folder.newFolder("audio").path).use { store ->
       store.importBackup(legacy.path, validator)

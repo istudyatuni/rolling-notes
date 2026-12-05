@@ -1,7 +1,7 @@
 use std::fs;
 
 use mp4::{AudioObjectType, ChannelConfig, Mp4Reader};
-use rolling_notes_core::audio::{adts_duration_ms, mux_adts_to_m4a};
+use rolling_notes_core::audio::{adts_duration_ms, m4a_duration_ms, mux_adts_to_m4a};
 
 #[test]
 fn prepared_audio_preserves_aac_packets_and_their_sample_clock() {
@@ -23,6 +23,7 @@ fn prepared_audio_preserves_aac_packets_and_their_sample_clock() {
         let duration = 100 * 1024 * 1000 / i64::from(rate);
         assert_eq!(adts_duration_ms(&raw).unwrap(), duration);
         assert_eq!(mux_adts_to_m4a(&raw, &prepared).unwrap(), duration);
+        assert_eq!(m4a_duration_ms(&prepared).unwrap(), duration);
         let file = fs::File::open(&prepared).unwrap();
         let size = file.metadata().unwrap().len();
         let mut reader = Mp4Reader::read_header(file, size).unwrap();

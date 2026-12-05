@@ -164,9 +164,6 @@ impl BackupValidator for NoAttachments {
     fn validate_zone(&self, _: &str) -> Result<()> {
         Ok(())
     }
-    fn audio_duration_ms(&self, _: &Path) -> Result<i64> {
-        panic!("no media in this backup")
-    }
 }
 
 #[test]

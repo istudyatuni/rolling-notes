@@ -1,6 +1,5 @@
 package io.github.istudyatuni.notes.data
 
-import io.github.istudyatuni.notes.voice.audioDuration
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -8,20 +7,14 @@ import java.time.DateTimeException
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import uniffi.rolling_notes_ffi.MediaValidator
+import uniffi.rolling_notes_ffi.ZoneValidator
 
-private object AndroidMediaValidator : MediaValidator {
+private object AndroidZoneValidator : ZoneValidator {
   override fun isValidZone(zoneId: String): Boolean = try {
     ZoneId.of(zoneId)
     true
   } catch (_: DateTimeException) {
     false
-  }
-
-  override fun audioDurationMs(path: String): Long? = try {
-    audioDuration(File(path))
-  } catch (_: Exception) {
-    null
   }
 }
 
@@ -43,5 +36,5 @@ internal suspend fun RustNotesRepository.writeBackup(output: OutputStream, zippe
 
 internal suspend fun RustNotesRepository.importBackup(source: InputStream) = withBackupFile { file ->
   file.outputStream().use { source.copyTo(it) }
-  session.write { importBackup(file.absolutePath, AndroidMediaValidator) }
+  session.write { importBackup(file.absolutePath, AndroidZoneValidator) }
 }

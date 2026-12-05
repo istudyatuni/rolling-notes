@@ -4,10 +4,9 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.istudyatuni.notes.voice.VoiceFiles
-import io.github.istudyatuni.notes.voice.publishFixture
+import io.github.istudyatuni.notes.voice.writeLegacyM4a
 import io.github.istudyatuni.notes.voice.writeSilentAdts
 import java.io.File
-import java.nio.file.Files
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.first
@@ -19,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.rolling_notes_ffi.NotesStore
+import uniffi.rolling_notes_ffi.m4aDurationMs
 
 class NotesMigrationTest {
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -58,11 +58,11 @@ class NotesMigrationTest {
     val waveform = ByteArray(64) { (255 - it).toByte() }
     lateinit var existingFile: ByteArray
     withRoomDatabase(4, seed = { files ->
-      val raw = files.file(existing, "adts")
-      raw.writeSilentAdts(10)
-      val duration = files.publishFixture(existing)
-      Files.delete(raw.toPath())
-      existingFile = files.file(existing, "m4a").readBytes()
+      val recording = files.file(existing, "m4a")
+      recording.writeLegacyM4a(frames = 10)
+      val duration = m4aDurationMs(recording.path)
+      assertEquals(232L, duration)
+      existingFile = recording.readBytes()
       execSQL("INSERT INTO audio(uuid, noteId, durationMs, waveform) VALUES (?, 11, ?, ?)",
         arrayOf(existing, duration, waveform))
       execSQL("""INSERT INTO voice_drafts(uuid, groupId, day, parentId, createdAt, createdZoneId, intent)

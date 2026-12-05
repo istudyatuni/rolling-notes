@@ -10,7 +10,6 @@ import io.github.istudyatuni.notes.voice.RecordingController
 import io.github.istudyatuni.notes.voice.RecordingState
 import io.github.istudyatuni.notes.voice.RecordingWaveform
 import io.github.istudyatuni.notes.voice.VoiceFiles
-import io.github.istudyatuni.notes.voice.audioDuration
 import io.github.istudyatuni.notes.voice.publishFixture
 import io.github.istudyatuni.notes.voice.writeSilentAdts
 import java.io.ByteArrayOutputStream
@@ -43,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.rolling_notes_ffi.NotesStore
 import uniffi.rolling_notes_ffi.StoreException
+import uniffi.rolling_notes_ffi.m4aDurationMs
 
 @RunWith(AndroidJUnit4::class)
 class RustNotesRepositoryTest {
@@ -731,7 +731,7 @@ class RustNotesRepositoryTest {
     assertEquals(committed, notes().single())
     assertFalse(raw.exists())
     assertEquals(committed.audio.values.single().durationMs,
-      audioDuration(repository.voice.files.file(uuid, "m4a")))
+      m4aDurationMs(repository.voice.files.file(uuid, "m4a").path))
   }
 
   @Test

@@ -65,7 +65,7 @@ fn read_draft(row: &Row<'_>) -> rusqlite::Result<VoiceDraft> {
 pub struct VoicePaths {
     /// Original capture, retained until the note and its attachment commit.
     pub raw: PathBuf,
-    /// Complete M4A produced by the platform before calling save_voice_draft.
+    /// Complete M4A staged for validation and publication.
     pub prepared: PathBuf,
     /// Playback file, also the source of media metadata when retrying after publication.
     pub published: PathBuf,
@@ -163,13 +163,13 @@ impl NotesStore {
         Ok(())
     }
 
-    /// Publishes a closed, platform-validated M4A. Pass the duration measured from
-    /// the prepared file, or from the published file if recovering after a rename.
+    /// Validates and publishes a closed M4A. When supplied, the duration from
+    /// the raw capture must match the measured duration of the M4A.
     /// A retry after commit returns the existing note ID while the attachment exists.
     pub fn save_voice_draft(
         &mut self,
         uuid: &str,
-        duration_ms: i64,
+        expected_duration_ms: Option<i64>,
         waveform: Option<[u8; 64]>,
     ) -> Result<Option<i64>> {
         let paths = self.voice_paths(uuid)?;
@@ -196,9 +196,6 @@ impl NotesStore {
         if draft.intent != DraftIntent::Save || existing.is_some() {
             return Err(Error::Conflict("draft is not pending publication"));
         }
-        if duration_ms <= 0 {
-            return Err(Error::InvalidInput("invalid recording duration"));
-        }
         let siblings = match draft.parent_id {
             None => Siblings::Roots(draft.group_id, &draft.day),
             Some(parent) => {
@@ -216,7 +213,7 @@ impl NotesStore {
         };
         let order = siblings.next_order(&tx)?;
         let root = draft.parent_id.is_none();
-        publish_prepared(&paths)?;
+        let duration_ms = publish_prepared(&paths, expected_duration_ms)?;
         tx.execute(
             "INSERT INTO notes(text, createdAt, createdZoneId, groupId, day, parentId, sortOrder)
                 VALUES ('', ?1, ?2, ?3, ?4, ?5, ?6)",
@@ -265,7 +262,7 @@ impl NotesStore {
     }
 }
 
-fn publish_prepared(paths: &VoicePaths) -> Result<()> {
+fn publish_prepared(paths: &VoicePaths, expected_duration_ms: Option<i64>) -> Result<i64> {
     let published = paths.published.try_exists()?;
     let media = if published {
         &paths.published
@@ -276,12 +273,19 @@ fn publish_prepared(paths: &VoicePaths) -> Result<()> {
     if !info.is_file() || info.len() == 0 {
         return Err(Error::InvalidInput("expected a complete recording file"));
     }
+    let duration = crate::audio::m4a_duration_ms(media)?;
+    if expected_duration_ms.is_some_and(|expected| expected != duration) {
+        return Err(Error::InvalidInput(
+            "prepared recording duration differs from capture",
+        ));
+    }
     fs::OpenOptions::new().write(true).open(media)?.sync_all()?;
     if !published {
         fs::rename(&paths.prepared, &paths.published)?;
     }
     // Ensure the published name is durable before SQLite can commit a reference to it.
-    sync_audio_dir(paths.published.parent().expect("audio file has parent"))
+    sync_audio_dir(paths.published.parent().expect("audio file has parent"))?;
+    Ok(duration)
 }
 
 // The caller holds an IMMEDIATE transaction and the snapshot reflects committed file ownership.

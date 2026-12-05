@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{Cursor, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rolling_notes_core::storage::{BackupFormat, BackupValidator, Error, NotesStore, Result};
 use rusqlite::{Connection, params};
@@ -12,7 +12,9 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 const LEGACY: &str = include_str!("fixtures/legacy.json");
 const OLD: &str = "01df6559-f105-41ea-a541-d9eca40e930f";
 const ENTRY: &str = "audio/01df6559-f105-41ea-a541-d9eca40e930f.m4a";
-const MEDIA: &[u8] = b"test recording payload";
+// The recording from the legacy Kotlin ZIP interop test has 10 AAC-LC frames at 44.1 kHz.
+const MEDIA: &[u8] = include_bytes!("fixtures/mono-aac.m4a");
+const DURATION_MS: i64 = 232;
 struct Validator;
 
 struct Pipe<'a>(&'a [u8]);
@@ -29,13 +31,6 @@ impl BackupValidator for Validator {
             Ok(())
         } else {
             Err(Error::InvalidInput("unrecognized zone"))
-        }
-    }
-    fn audio_duration_ms(&self, path: &Path) -> Result<i64> {
-        if fs::read(path)? == MEDIA {
-            Ok(1234)
-        } else {
-            Err(Error::InvalidInput("unplayable media"))
         }
     }
 }
@@ -65,8 +60,8 @@ impl Fixture {
     fn attach(&self) {
         let db = Connection::open(&self.db).unwrap();
         db.execute(
-            "INSERT INTO audio(uuid,noteId,durationMs,waveform) VALUES (?1,12,1234,?2)",
-            params![OLD, &[246u8; 64][..]],
+            "INSERT INTO audio(uuid,noteId,durationMs,waveform) VALUES (?1,12,?2,?3)",
+            params![OLD, DURATION_MS, &[246u8; 64][..]],
         )
         .unwrap();
         fs::write(self.audio.join(format!("{OLD}.m4a")), MEDIA).unwrap();
@@ -94,7 +89,8 @@ fn archive(json: &Value, members: &[(&str, &[u8])]) -> Vec<u8> {
 }
 fn audio_manifest() -> Value {
     let mut json: Value = serde_json::from_str(LEGACY).unwrap();
-    json["audio"] = json!([{"uuid":OLD,"noteId":12,"durationMs":1234,"waveform":vec![246u8;64]}]);
+    json["audio"] =
+        json!([{"uuid":OLD,"noteId":12,"durationMs":DURATION_MS,"waveform":vec![246u8;64]}]);
     json
 }
 
@@ -185,7 +181,7 @@ fn zip_export_and_restore_preserve_audio_and_remap_uuids() {
         let a = tree.children[0].audio.as_ref().unwrap();
         assert_ne!(a.uuid, OLD);
         assert_eq!(a.waveform, Some([246u8; 64]));
-        assert_eq!(a.duration_ms, 1234);
+        assert_eq!(a.duration_ms, DURATION_MS);
         let name = format!("{}.m4a", a.uuid);
         assert_eq!(fs::read(f.audio.join(&name)).unwrap(), MEDIA);
         assert_eq!(f.recordings(), [name]);
@@ -232,7 +228,22 @@ fn invalid_archives_rollback_tables_fts_and_files() {
     let mut root = duplicate_order["notes"][1].clone();
     root["id"] = json!(14);
     duplicate_order["notes"].as_array_mut().unwrap().push(root);
+    // Remove one byte from mdat and update its box length. The sample table in moov is intact.
+    let mut short_media = MEDIA.to_vec();
+    let mdat = short_media
+        .windows(4)
+        .position(|bytes| bytes == b"mdat")
+        .unwrap()
+        - 4;
+    let size = u32::from_be_bytes(short_media[mdat..mdat + 4].try_into().unwrap());
+    short_media.remove(mdat + size as usize - 1);
+    short_media[mdat..mdat + 4].copy_from_slice(&(size - 1).to_be_bytes());
+
     let cases = [
+        (
+            "incomplete AAC payload",
+            archive(&audio_manifest(), &[(ENTRY, &short_media)]),
+        ),
         ("missing audio", archive(&audio_manifest(), &[])),
         (
             "unplayable",

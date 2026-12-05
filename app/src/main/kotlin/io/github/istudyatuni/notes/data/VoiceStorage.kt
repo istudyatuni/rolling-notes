@@ -26,7 +26,7 @@ internal class VoiceStorage(private val session: StoreSession, val files: VoiceF
   suspend fun save(uuid: String, waveform: RecordingWaveform? = null) = session.write {
     val draft = voiceDrafts().firstOrNull { it.uuid == uuid } ?: return@write
     check(draft.intent == CoreDraftIntent.SAVE)
-    val duration = files.prepare(uuid)
+    val duration = if (files.file(uuid, "m4a").exists()) null else files.prepare(uuid)
     saveVoiceDraft(uuid, duration, waveform?.levels())
     Unit
   }

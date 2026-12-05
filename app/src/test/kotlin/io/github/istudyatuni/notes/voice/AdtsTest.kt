@@ -2,11 +2,10 @@ package io.github.istudyatuni.notes.voice
 
 import java.util.UUID
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import uniffi.rolling_notes_ffi.muxAdtsToM4a
+import uniffi.rolling_notes_ffi.m4aDurationMs
 
 class AdtsTest {
   @get:Rule val folder = TemporaryFolder()
@@ -24,8 +23,8 @@ class AdtsTest {
       raw.writeBytes(frame + frame.copyOf(length))
       val expected = if (length == frame.size) 46L else 23L
       assertEquals(expected, files.recordedMs(uuid))
-      assertEquals(expected, muxAdtsToM4a(raw.path, prepared.path))
-      assertTrue(prepared.length() > 0)
+      assertEquals(expected, files.prepare(uuid))
+      assertEquals(expected, m4aDurationMs(prepared.path))
     }
   }
 }

@@ -13,7 +13,6 @@ import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.voice.RecordingState
-import io.github.istudyatuni.notes.voice.audioDuration
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -25,6 +24,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import uniffi.rolling_notes_ffi.m4aDurationMs
 
 class RecordingSessionTest {
   @get:Rule val ui = createAndroidComposeRule<MainActivity>()
@@ -104,7 +104,7 @@ class RecordingSessionTest {
       assertEquals(draft.uuid, audio.uuid)
       assertTrue(audio.durationMs > 0)
       assertEquals(64, audio.waveform?.size)
-      assertEquals(audio.durationMs, audioDuration(app.voice.files.file(audio.uuid, "m4a")))
+      assertEquals(audio.durationMs, m4aDurationMs(app.voice.files.file(audio.uuid, "m4a").path))
     } finally {
       ui.runOnUiThread { controller.finish(false) }
       ui.waitUntil(10_000) { controller.state.value == RecordingState.Idle }

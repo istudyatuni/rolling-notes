@@ -1,6 +1,8 @@
 //! Processing for the mono AAC-LC recordings produced by the microphone.
 
 mod adts;
+mod m4a;
+pub use m4a::m4a_duration_ms;
 
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};

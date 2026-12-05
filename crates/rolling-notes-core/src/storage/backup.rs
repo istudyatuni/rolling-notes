@@ -13,6 +13,8 @@ use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use crate::audio::m4a_duration_ms;
+
 use self::manifest::Manifest;
 use super::{Error, NotesStore, Result, audio_path, sync_audio_dir};
 
@@ -22,12 +24,9 @@ pub enum BackupFormat {
     Zip,
 }
 
-/// The platform supplies its zone database and media reader. For imported audio, verify a
-/// single mono AAC-LC track at a supported sample rate, read every sample, and return the
-/// duration in milliseconds (1024 samples per AAC frame, truncated as on Android).
+/// The platform supplies its time zone database.
 pub trait BackupValidator {
     fn validate_zone(&self, zone_id: &str) -> Result<()>;
-    fn audio_duration_ms(&self, path: &Path) -> Result<i64>;
 }
 
 impl NotesStore {
@@ -72,8 +71,8 @@ impl NotesStore {
     }
 
     /// Detects compact JSON or a ZIP with notes.json and recordings. Stages each recording
-    /// under a fresh UUID before committing the replacement. Callbacks run inside the
-    /// transaction and should only inspect the supplied zone or file.
+    /// under a fresh UUID before committing the replacement. Time zone validation runs inside
+    /// the transaction.
     pub fn import_backup(
         &mut self,
         source: impl Read,
@@ -122,7 +121,7 @@ impl NotesStore {
         source.read_exact(&mut prefix)?;
         let mut staged = Vec::new();
         let backup: Manifest = if &prefix == b"PK" {
-            stage_zip(&dir, open_zip(source, &dir)?, validator, &mut staged)?
+            stage_zip(&dir, open_zip(source, &dir)?, &mut staged)?
         } else {
             let json = prefix.as_slice().chain(source);
             let backup: Manifest = serde_json::from_reader(BufReader::new(json))?;
@@ -145,12 +144,7 @@ impl NotesStore {
     }
 }
 
-fn stage_zip(
-    dir: &Path,
-    source: impl Read + Seek,
-    validator: &impl BackupValidator,
-    staged: &mut Vec<TempPath>,
-) -> Result<Manifest> {
+fn stage_zip(dir: &Path, source: impl Read + Seek, staged: &mut Vec<TempPath>) -> Result<Manifest> {
     let mut zip = ZipArchive::new(source)?;
     if zip.has_duplicate_names() {
         return Err(Error::InvalidInput("duplicate ZIP entry"));
@@ -187,7 +181,7 @@ fn stage_zip(
         }
         file.sync_all()?;
         drop(file);
-        if audio.duration_ms <= 0 || validator.audio_duration_ms(&path)? != audio.duration_ms {
+        if audio.duration_ms <= 0 || m4a_duration_ms(&path)? != audio.duration_ms {
             return Err(Error::InvalidInput(
                 "recording duration does not match manifest",
             ));

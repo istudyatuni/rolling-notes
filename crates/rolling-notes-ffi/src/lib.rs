@@ -17,6 +17,13 @@ pub fn adts_duration_ms(path: String) -> Result<i64, store::StoreError> {
 }
 
 #[uniffi::export]
+pub fn m4a_duration_ms(path: String) -> Result<i64, store::StoreError> {
+    audio::m4a_duration_ms(Path::new(&path)).map_err(|e| store::StoreError::Failed {
+        reason: e.to_string(),
+    })
+}
+
+#[uniffi::export]
 pub fn mux_adts_to_m4a(raw_path: String, prepared_path: String) -> Result<i64, store::StoreError> {
     audio::mux_adts_to_m4a(Path::new(&raw_path), Path::new(&prepared_path)).map_err(|e| {
         store::StoreError::Failed {

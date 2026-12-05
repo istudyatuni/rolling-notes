@@ -4,6 +4,7 @@ use rolling_notes_core::storage::{DraftIntent, NotesStore, Timestamp};
 use rusqlite::Connection;
 use tempfile::tempdir;
 
+const RECORDING: &[u8] = include_bytes!("fixtures/mono-aac.m4a");
 const ID: &str = "88b114c6-a9d5-48a5-b672-4261094706b2";
 const OTHER: &str = "7b36872d-743d-40ec-9a7f-fb9b1fcb7615";
 const DAY: &str = "2026-12-05";
@@ -23,11 +24,13 @@ fn requested_save_survives_failure_between_publication_and_commit() {
         .begin_voice_draft(ID, 1, DAY, Some(parent), CREATED)
         .unwrap();
     fs::write(&paths.raw, b"original recording").unwrap();
-    fs::write(&paths.prepared, b"platform-validated media").unwrap();
+    fs::write(&paths.prepared, RECORDING).unwrap();
     store.set_voice_intent(ID, DraftIntent::Save).unwrap();
+    assert!(store.save_voice_draft(ID, Some(1000), None).is_err());
+    assert!(!paths.published.exists());
     let sql = Connection::open(&db).unwrap();
     sql.execute_batch("CREATE TRIGGER fail_save BEFORE INSERT ON audio BEGIN SELECT RAISE(ABORT, 'simulate failure'); END").unwrap();
-    assert!(store.save_voice_draft(ID, 232, None).is_err());
+    assert!(store.save_voice_draft(ID, Some(232), None).is_err());
     assert!(store.notes(1, None).unwrap()[0].children.is_empty());
     assert!(paths.published.is_file());
     assert!(paths.raw.is_file());
@@ -39,10 +42,13 @@ fn requested_save_survives_failure_between_publication_and_commit() {
     assert_eq!(draft.intent, DraftIntent::Save);
     assert_eq!(draft.parent_id, Some(parent));
     let id = store
-        .save_voice_draft(ID, 232, Some([64; 64]))
+        .save_voice_draft(ID, None, Some([64; 64]))
         .unwrap()
         .unwrap();
-    assert_eq!(store.save_voice_draft(ID, 232, None).unwrap(), Some(id));
+    assert_eq!(
+        store.save_voice_draft(ID, Some(232), None).unwrap(),
+        Some(id)
+    );
     assert!(store.voice_drafts().unwrap().is_empty());
     let trees = store.notes(1, None).unwrap();
     assert_eq!(trees.len(), 1);
@@ -56,10 +62,7 @@ fn requested_save_survives_failure_between_publication_and_commit() {
     assert_eq!(attachment.waveform, Some([64; 64]));
     assert_eq!(attachment.duration_ms, 232);
     assert_eq!(attachment.uuid, ID);
-    assert_eq!(
-        fs::read(&paths.published).unwrap(),
-        b"platform-validated media"
-    );
+    assert_eq!(fs::read(&paths.published).unwrap(), RECORDING);
     assert!(!paths.raw.exists());
     assert!(!paths.prepared.exists());
     assert!(store.begin_voice_draft(ID, 1, DAY, None, CREATED).is_err());
@@ -87,9 +90,9 @@ fn one_media_owner_coordinates_recordings_and_cascaded_note_deletion() {
     let paths = store
         .begin_voice_draft(ID, 1, DAY, Some(parent), CREATED)
         .unwrap();
-    fs::write(&paths.prepared, b"prepared file").unwrap();
+    fs::write(&paths.prepared, RECORDING).unwrap();
     store.set_voice_intent(ID, DraftIntent::Save).unwrap();
-    store.save_voice_draft(ID, 232, None).unwrap();
+    store.save_voice_draft(ID, Some(232), None).unwrap();
     store.delete_note(parent).unwrap();
     assert!(!paths.published.exists());
     drop(store);
@@ -115,11 +118,11 @@ fn interrupted_record_is_preserved_and_persisted_discard_cannot_be_saved() {
     store.collect_orphan_audio().unwrap();
     assert_eq!(store.voice_drafts().unwrap()[0].intent, DraftIntent::Record);
     assert!(paths.raw.is_file());
-    assert!(store.save_voice_draft(ID, 232, None).is_err());
+    assert!(store.save_voice_draft(ID, Some(232), None).is_err());
     store.set_voice_intent(ID, DraftIntent::Save).unwrap();
-    assert!(store.save_voice_draft(ID, 232, None).is_err()); // missing .part
+    assert!(store.save_voice_draft(ID, Some(232), None).is_err()); // missing .part
     fs::write(&paths.prepared, b"").unwrap();
-    assert!(store.save_voice_draft(ID, 232, None).is_err()); // empty .part
+    assert!(store.save_voice_draft(ID, Some(232), None).is_err()); // empty .part
     assert!(paths.raw.is_file());
     store.set_voice_intent(ID, DraftIntent::Discard).unwrap();
     drop(store);
@@ -155,9 +158,12 @@ fn collection_only_removes_unowned_managed_files() {
             .is_err()
     );
     let paths = store.begin_voice_draft(ID, 1, DAY, None, CREATED).unwrap();
-    fs::write(&paths.prepared, b"prepared file").unwrap();
+    fs::write(&paths.prepared, RECORDING).unwrap();
     store.set_voice_intent(ID, DraftIntent::Save).unwrap();
-    let id = store.save_voice_draft(ID, 1000, None).unwrap().unwrap();
+    let id = store
+        .save_voice_draft(ID, Some(232), None)
+        .unwrap()
+        .unwrap();
     let entries = store.notes(1, Some(DAY)).unwrap();
     assert_eq!(entries[0].note.id, id);
     assert_eq!(entries[0].note.sort_order, 2);
