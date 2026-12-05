@@ -1,0 +1,133 @@
+use std::time::Duration;
+
+use rusqlite::{Connection, TransactionBehavior};
+
+use super::{Error, Result};
+
+const SCHEMA_VERSION: i64 = 4;
+const ROOM_HASHES: [&str; 4] = [
+    "e9921e1c464333c66bf38e5f0fd5b9b9",
+    "1de953eb18ed699fa1016f59d91651df",
+    "584b7af34bf2abd4e25c9533a3c7f007",
+    "dfa83b0c5635fa6ab0b1b596f8e75cac",
+];
+// The second identity accepted by the v4 RoomOpenDelegate.
+const LEGACY_V4_HASH: &str = "2707c34dca808f65dffddfe8a7acbcc8";
+
+pub(super) fn initialize(connection: &mut Connection) -> Result<()> {
+    connection.busy_timeout(Duration::from_secs(5))?;
+    connection.pragma_update(None, "foreign_keys", true)?;
+
+    // Serialize the version check with the migration, even when two clients first open the file.
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if !(0..=SCHEMA_VERSION).contains(&version) {
+        return Err(Error::UnsupportedVersion(version));
+    }
+    if version == 0 {
+        let nonempty: bool =
+            tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |row| {
+                row.get(0)
+            })?;
+        if nonempty {
+            return Err(Error::InvalidInput("unversioned database is not empty"));
+        }
+        tx.execute_batch(CREATE_NOTES)?;
+        tx.execute(
+            "INSERT INTO note_groups (name, iconKey, sortOrder) VALUES (NULL, 'user', 1)",
+            [],
+        )?;
+        tx.execute_batch(
+            "CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)",
+        )?;
+    } else {
+        let identity: Option<String> = tx.query_row(
+            "SELECT (SELECT identity_hash FROM room_master_table WHERE id = 42)",
+            [],
+            |row| row.get(0),
+        )?;
+        if identity.as_deref() != Some(ROOM_HASHES[version as usize - 1])
+            && !(version == SCHEMA_VERSION && identity.as_deref() == Some(LEGACY_V4_HASH))
+        {
+            return Err(Error::InvalidInput("unexpected Room schema identity"));
+        }
+    }
+
+    if version < 2 {
+        tx.execute_batch(ADD_SEARCH)?;
+    }
+    if version < 3 {
+        tx.execute_batch(ADD_AUDIO)?;
+    }
+    if version < 4 {
+        tx.execute_batch("ALTER TABLE audio ADD COLUMN waveform BLOB")?;
+        tx.execute(
+            "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, ?1)",
+            [ROOM_HASHES[SCHEMA_VERSION as usize - 1]],
+        )?;
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+const CREATE_NOTES: &str = "
+    CREATE TABLE note_groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        name TEXT,
+        iconKey TEXT NOT NULL,
+        sortOrder INTEGER NOT NULL
+    );
+    CREATE TABLE notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        text TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        createdZoneId TEXT NOT NULL,
+        updatedAt TEXT,
+        updatedZoneId TEXT,
+        groupId INTEGER REFERENCES note_groups(id) ON DELETE RESTRICT,
+        parentId INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+        day TEXT,
+        sortOrder INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX index_notes_groupId_day_sortOrder ON notes (groupId, day, sortOrder);
+    CREATE UNIQUE INDEX index_notes_parentId_sortOrder ON notes (parentId, sortOrder);
+";
+
+// Keep the FTS options and trigger names compatible with Room's FtsTableInfo and dropFtsSyncTriggers.
+const ADD_SEARCH: &str = "
+    CREATE VIRTUAL TABLE notes_fts USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`notes`);
+    INSERT INTO notes_fts(notes_fts) VALUES ('rebuild');
+    CREATE TRIGGER room_fts_content_sync_notes_fts_BEFORE_UPDATE BEFORE UPDATE ON notes BEGIN
+        DELETE FROM notes_fts WHERE docid = OLD.rowid;
+    END;
+    CREATE TRIGGER room_fts_content_sync_notes_fts_BEFORE_DELETE BEFORE DELETE ON notes BEGIN
+        DELETE FROM notes_fts WHERE docid = OLD.rowid;
+    END;
+    CREATE TRIGGER room_fts_content_sync_notes_fts_AFTER_UPDATE AFTER UPDATE ON notes BEGIN
+        INSERT INTO notes_fts (docid, text) VALUES (NEW.rowid, NEW.text);
+    END;
+    CREATE TRIGGER room_fts_content_sync_notes_fts_AFTER_INSERT AFTER INSERT ON notes BEGIN
+        INSERT INTO notes_fts (docid, text) VALUES (NEW.rowid, NEW.text);
+    END;
+";
+
+const ADD_AUDIO: &str = "
+    CREATE TABLE audio (
+        uuid TEXT PRIMARY KEY NOT NULL,
+        noteId INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        durationMs INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX index_audio_noteId ON audio (noteId);
+    CREATE TABLE voice_drafts (
+        uuid TEXT PRIMARY KEY NOT NULL,
+        groupId INTEGER NOT NULL REFERENCES note_groups(id) ON DELETE RESTRICT,
+        day TEXT NOT NULL,
+        parentId INTEGER REFERENCES notes(id) ON DELETE RESTRICT,
+        createdAt TEXT NOT NULL,
+        createdZoneId TEXT NOT NULL,
+        intent TEXT NOT NULL
+    );
+    CREATE INDEX index_voice_drafts_groupId ON voice_drafts (groupId);
+    CREATE INDEX index_voice_drafts_parentId ON voice_drafts (parentId);
+";
