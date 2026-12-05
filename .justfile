@@ -4,6 +4,7 @@
 
 # run all tests
 test:
+    cargo test
     ./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest
 
 # build release and copy artifact to ./build/rolling-notes-${version-suffix}.apk

@@ -1,0 +1,12 @@
+[package]
+name = "rolling-notes-ffi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rolling-notes-core = { path = "../rolling-notes-core" }
+uniffi = "0.33"

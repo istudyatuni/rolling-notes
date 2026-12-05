@@ -13,6 +13,7 @@
       packages = with pkgs; [
         jdk17
         android-tools
+        cargo-ndk
       ];
 
       JAVA_HOME = pkgs.jdk17.home;
