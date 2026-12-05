@@ -1,11 +1,29 @@
 mod store;
 
+use rolling_notes_core::audio;
 use rolling_notes_core::markdown::{
     self, MarkdownEntry, MarkdownNote, MarkdownOptions, MarkdownPreview,
 };
 use rolling_notes_core::waveform::{self, RecordingPeak};
+use std::path::Path;
 
 uniffi::setup_scaffolding!();
+
+#[uniffi::export]
+pub fn adts_duration_ms(path: String) -> Result<i64, store::StoreError> {
+    audio::adts_duration_ms(Path::new(&path)).map_err(|e| store::StoreError::Failed {
+        reason: e.to_string(),
+    })
+}
+
+#[uniffi::export]
+pub fn mux_adts_to_m4a(raw_path: String, prepared_path: String) -> Result<i64, store::StoreError> {
+    audio::mux_adts_to_m4a(Path::new(&raw_path), Path::new(&prepared_path)).map_err(|e| {
+        store::StoreError::Failed {
+            reason: e.to_string(),
+        }
+    })
+}
 
 #[uniffi::remote(Record)]
 pub struct RecordingPeak {

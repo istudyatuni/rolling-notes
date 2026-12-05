@@ -1,14 +1,15 @@
 package io.github.istudyatuni.notes.voice
 
-import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import java.io.File
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.util.UUID
+import uniffi.rolling_notes_ffi.adtsDurationMs
+import uniffi.rolling_notes_ffi.muxAdtsToM4a
+
+private val aacSampleRates = intArrayOf(96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
 
 internal class VoiceFiles(val directory: File) {
   fun file(uuid: String, extension: String): File {
@@ -17,40 +18,16 @@ internal class VoiceFiles(val directory: File) {
     return File(directory, "$uuid.$extension")
   }
 
-  fun recordedMs(uuid: String): Long {
-    val raw = file(uuid, "adts")
-    return if (raw.exists()) raw.inputStream().buffered().use { it.readAdts { _, _, _, _ -> } } / 1000 else 0
-  }
+  fun recordedMs(uuid: String): Long = adtsDurationMs(file(uuid, "adts").path)
 
   // Rust publishes the validated .part and commits its attachment to the note.
   fun prepare(uuid: String): Long {
     val finished = file(uuid, "m4a")
     if (finished.exists()) return audioDuration(finished)
     val temporary = file(uuid, "part")
-    val muxer = MediaMuxer(temporary.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    var track = -1
-    val info = MediaCodec.BufferInfo()
-    try {
-      val duration = file(uuid, "adts").inputStream().buffered().use { input ->
-        input.readAdts { config, bytes, size, timeUs ->
-          if (track == -1) {
-            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, config.sampleRate, 1)
-            format.setByteBuffer("csd-0", ByteBuffer.wrap(config.codecConfig))
-            track = muxer.addTrack(format)
-            muxer.start()
-          }
-          info.set(0, size, timeUs, MediaCodec.BUFFER_FLAG_KEY_FRAME)
-          muxer.writeSampleData(track, ByteBuffer.wrap(bytes, 0, size), info)
-        }
-      }
-      if (track == -1) throw IOException("No complete AAC frames")
-      info.set(0, 0, duration, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-      muxer.writeSampleData(track, ByteBuffer.allocate(0), info)
-      muxer.stop()
-    } finally {
-      muxer.release()
-    }
-    return audioDuration(temporary)
+    val duration = muxAdtsToM4a(file(uuid, "adts").path, temporary.path)
+    check(audioDuration(temporary) == duration) { "Prepared recording duration differs from capture" }
+    return duration
   }
 }
 
@@ -66,7 +43,7 @@ internal fun audioDuration(file: File): Long {
     val config = requireNotNull(format.getByteBuffer("csd-0"))
     require((config.get(0).toInt() and 255) shr 3 == 2)
     val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-    require(rate in AacConfig.rates)
+    require(rate in aacSampleRates)
     extractor.selectTrack(0)
     val buffer = ByteBuffer.allocate(8192)
     var count = 0L

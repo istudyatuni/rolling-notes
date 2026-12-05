@@ -13,3 +13,4 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 thiserror = "2"
 tempfile = "3"
 uuid = { version = "1", default-features = false, features = ["v4"] }
+mp4 = "0.14"
