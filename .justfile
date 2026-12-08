@@ -9,6 +9,7 @@ test:
 
 # build release and copy artifacts to ./build/rolling-notes-${version}-{arch}.apk
 release version:
+    RUSTFLAGS="--remap-path-prefix=$HOME=/build" \
     ./gradlew assembleRelease
     mkdir -p build
     for apk in app/build/outputs/apk/release/app-*-release*.apk; do \

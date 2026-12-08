@@ -94,13 +94,24 @@ abstract class GenerateRustFiles : Exec() {
 }
 
 val workspace = rootProject.layout.projectDirectory
+val inheritedRustFlags = providers.environmentVariable("RUSTFLAGS").orElse("")
+
+fun Exec.configureRustBuild() {
+  workingDir(workspace)
+  val rustFlags = inheritedRustFlags.get()
+  if (rustFlags != "") {
+    environment("RUSTFLAGS", rustFlags)
+    inputs.property("RUSTFLAGS", rustFlags)
+  }
+}
+
 val rustInputs = fileTree(workspace) {
   include("Cargo.toml", "Cargo.lock", "crates/**/Cargo.toml", "crates/**/src/**", "crates/**/uniffi.toml")
 }
 val rustTarget = workspace.dir("target")
 val hostLibrary = rustTarget.file("debug/${System.mapLibraryName("rolling_notes_ffi")}")
 val buildHostRust = tasks.register<Exec>("buildHostRust") {
-  workingDir(workspace)
+  configureRustBuild()
   commandLine("cargo", "build", "--locked", "--target-dir", rustTarget, "-p", "rolling-notes-ffi", "--lib")
   inputs.files(rustInputs)
   outputs.file(hostLibrary)
@@ -112,7 +123,7 @@ androidComponents.onVariants { variant ->
   val targetDir = rustTarget.asFile
   val bindings = tasks.register<GenerateRustFiles>("generate${suffix}RustBindings") {
     dependsOn(buildHostRust)
-    workingDir(workspace)
+    configureRustBuild()
     inputs.files(rustInputs, hostLibrary)
     commandLine("cargo", "run", "--locked", "--target-dir", rustTarget, "-p", "rolling-notes-ffi",
       "--features", "bindgen", "--bin", "uniffi-bindgen", "--", "generate", "--metadata-no-deps",
@@ -123,7 +134,7 @@ androidComponents.onVariants { variant ->
 
   val sdkNdk = androidComponents.sdkComponents.ndkDirectory
   val nativeLibs = tasks.register<GenerateRustFiles>("build${suffix}RustLibraries") {
-    workingDir(workspace)
+    configureRustBuild()
     inputs.files(rustInputs)
     inputs.property("ndk", sdkNdk.map { it.asFile.absolutePath })
     val release = variant.buildType == "release"
