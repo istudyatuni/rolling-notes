@@ -11,11 +11,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import uniffi.rolling_notes_ffi.GroupDeletionResult as StoreDeletionResult
+import uniffi.rolling_notes_ffi.NewTag as StoreNewTag
 import uniffi.rolling_notes_ffi.PromotionToken
 import uniffi.rolling_notes_ffi.StoreGroup
 import uniffi.rolling_notes_ffi.StoreNote
 import uniffi.rolling_notes_ffi.StoreNoteTree
 import uniffi.rolling_notes_ffi.StoreRootNoteSource
+import uniffi.rolling_notes_ffi.StoreTag
 import uniffi.rolling_notes_ffi.StoreTimestamp
 
 interface NotesRepository {
@@ -25,6 +27,11 @@ interface NotesRepository {
   fun setPrivateMode(enabled: Boolean)
   val markdownExportOptions: StateFlow<MarkdownExportOptions>
   fun updateMarkdownExportOptions(update: (MarkdownExportOptions) -> MarkdownExportOptions)
+  fun observeTags(): Flow<List<TagUsage>>
+  suspend fun addTag(name: String, color: Int): Long
+  suspend fun updateTag(id: Long, name: String, color: Int)
+  suspend fun deleteTag(id: Long)
+  suspend fun setNoteTags(noteId: Long, existing: Set<Long>, newTags: List<NewTag>)
   fun observeGroups(): Flow<List<Group>>
   fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>>
   suspend fun addGroup(name: String, iconKey: String): Long
@@ -132,6 +139,19 @@ internal class RustNotesRepository(
     mutableMarkdownExportOptions.value = options
   }
 
+  override fun observeTags(): Flow<List<TagUsage>> =
+    session.observe { tags().map { TagUsage(it.tag.toTag(), it.noteCount) } }
+
+  override suspend fun addTag(name: String, color: Int): Long = session.write { addTag(name, color) }
+
+  override suspend fun updateTag(id: Long, name: String, color: Int) = session.write { updateTag(id, name, color) }
+
+  override suspend fun deleteTag(id: Long) = session.write { deleteTag(id) }
+
+  override suspend fun setNoteTags(noteId: Long, existing: Set<Long>, newTags: List<NewTag>) = session.write {
+    setNoteTags(noteId, existing.toList(), newTags.map { StoreNewTag(it.name, it.color) })
+  }
+
   override fun observeGroups(): Flow<List<Group>> = session.observe { groups().map(StoreGroup::toGroup) }
 
   override fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>> =
@@ -220,6 +240,8 @@ internal fun NoteTimestamp.toStoreTimestamp() = StoreTimestamp(dateTime.format(I
 
 private fun StoreGroup.toGroup() = Group(id, name, iconKey, sortOrder)
 
+private fun StoreTag.toTag() = Tag(id, name, color)
+
 private fun StoreNote.toNote() = Note(
   id = id,
   text = text,
@@ -231,6 +253,7 @@ private fun StoreNote.toNote() = Note(
   parentId = parentId,
   day = day?.let(LocalDate::parse),
   sortOrder = sortOrder,
+  tags = tags.map(StoreTag::toTag),
 )
 
 private fun StoreNoteTree.toNotes() = NoteWithChildren(note.toNote(), children.map(StoreNote::toNote), buildMap {

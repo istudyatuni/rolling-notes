@@ -4,12 +4,13 @@ use rusqlite::{Connection, TransactionBehavior};
 
 use super::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 4;
-const ROOM_HASHES: [&str; 4] = [
+const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_IDENTITIES: [&str; 5] = [
     "e9921e1c464333c66bf38e5f0fd5b9b9",
     "1de953eb18ed699fa1016f59d91651df",
     "584b7af34bf2abd4e25c9533a3c7f007",
     "dfa83b0c5635fa6ab0b1b596f8e75cac",
+    "rolling-notes-v5",
 ];
 // The second identity accepted by the v4 RoomOpenDelegate.
 const LEGACY_V4_HASH: &str = "2707c34dca808f65dffddfe8a7acbcc8";
@@ -46,10 +47,10 @@ pub(super) fn initialize(connection: &mut Connection) -> Result<()> {
             [],
             |row| row.get(0),
         )?;
-        if identity.as_deref() != Some(ROOM_HASHES[version as usize - 1])
-            && !(version == SCHEMA_VERSION && identity.as_deref() == Some(LEGACY_V4_HASH))
+        if identity.as_deref() != Some(SCHEMA_IDENTITIES[version as usize - 1])
+            && !(version == 4 && identity.as_deref() == Some(LEGACY_V4_HASH))
         {
-            return Err(Error::InvalidInput("unexpected Room schema identity"));
+            return Err(Error::InvalidInput("unexpected schema identity"));
         }
     }
 
@@ -61,9 +62,12 @@ pub(super) fn initialize(connection: &mut Connection) -> Result<()> {
     }
     if version < 4 {
         tx.execute_batch("ALTER TABLE audio ADD COLUMN waveform BLOB")?;
+    }
+    if version < 5 {
+        tx.execute_batch(ADD_TAGS)?;
         tx.execute(
             "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, ?1)",
-            [ROOM_HASHES[SCHEMA_VERSION as usize - 1]],
+            [SCHEMA_IDENTITIES[SCHEMA_VERSION as usize - 1]],
         )?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
@@ -130,4 +134,19 @@ const ADD_AUDIO: &str = "
     );
     CREATE INDEX index_voice_drafts_groupId ON voice_drafts (groupId);
     CREATE INDEX index_voice_drafts_parentId ON voice_drafts (parentId);
+";
+
+const ADD_TAGS: &str = "
+    CREATE TABLE tags (
+        id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id > 0),
+        name TEXT NOT NULL,
+        normalizedName TEXT NOT NULL UNIQUE,
+        color INTEGER NOT NULL CHECK(color BETWEEN 0 AND 16777215)
+    );
+    CREATE TABLE note_tags (
+        noteId INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        tagId INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (noteId, tagId)
+    ) WITHOUT ROWID;
+    CREATE INDEX index_note_tags_tagId ON note_tags(tagId);
 ";

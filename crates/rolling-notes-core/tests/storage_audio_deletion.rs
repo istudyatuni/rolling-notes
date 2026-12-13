@@ -89,6 +89,8 @@ fn undo_reclaims_a_reused_leaf_slot_and_survives_failed_file_publication() {
     let parent = store.add_note(1, DAY, "root", CREATED).unwrap();
     let child = store.add_child_note(parent, "child", CREATED).unwrap();
     let path = attach(dir.path(), child, CHILD, "");
+    let tag = store.add_tag("Voice", 123).unwrap();
+    store.set_note_tags(child, &[tag], &[]).unwrap();
     let mut token = store
         .delete_audio(child, CHILD, PLACEHOLDER, UPDATED)
         .unwrap()
@@ -106,6 +108,7 @@ fn undo_reclaims_a_reused_leaf_slot_and_survives_failed_file_publication() {
     fs::remove_dir(&path).unwrap();
     store.undo_audio_deletion(&mut token).unwrap();
     let children = &store.notes(1, None).unwrap()[0].children;
+    assert_eq!(children[1].tags[0].id, tag);
     assert_eq!(
         children
             .iter()

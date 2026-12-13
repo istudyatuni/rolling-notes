@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Translate
@@ -40,6 +41,7 @@ import io.github.istudyatuni.notes.UpdateSettingsToolbar
 internal fun SettingsScreen(
   onBack: () -> Unit,
   onOpenGroups: () -> Unit,
+  onOpenTags: () -> Unit,
   onOpenBackup: () -> Unit,
   onOpenAppearance: (() -> Unit)?,
 ) {
@@ -58,6 +60,12 @@ internal fun SettingsScreen(
       description = R.string.groups_settings_description,
       icon = Icons.Filled.Group,
       onClick = onOpenGroups,
+    )
+    SettingsItem(
+      title = R.string.tags,
+      description = R.string.tags_settings_description,
+      icon = Icons.Filled.Sell,
+      onClick = onOpenTags,
     )
     SettingsItem(
       title = R.string.backup_settings,

@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use rusqlite::{Params, Row, params};
 
-use super::{NotesStore, Result};
+use super::{NotesStore, Result, Tag};
 use crate::markdown::{MarkdownEntry, MarkdownNote};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +36,7 @@ pub struct Note {
     pub day: Option<String>,
     pub sort_order: i64,
     pub audio: Option<VoiceAttachment>,
+    pub tags: Vec<Tag>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,28 +152,42 @@ impl NotesStore {
                 SELECT id, day, sortOrder FROM notes WHERE groupId = ?1 AND (?2 IS NULL OR day = ?2)
             ),
             {visible_rows}
-            SELECT visible.rootId, n.*, a.uuid, a.durationMs, a.waveform
+            SELECT visible.rootId, n.*, a.uuid, a.durationMs, a.waveform,
+                   t.id AS tagId, t.name AS tagName, t.color AS tagColor
             FROM visible JOIN roots ON roots.id = visible.rootId
             JOIN notes AS n ON n.id = visible.id
             LEFT JOIN audio AS a ON a.noteId = n.id
-            ORDER BY roots.day DESC, roots.sortOrder DESC, roots.id, (n.id = roots.id) DESC, n.sortOrder DESC"
+            LEFT JOIN note_tags AS nt ON nt.noteId = n.id
+            LEFT JOIN tags AS t ON t.id = nt.tagId
+            ORDER BY roots.day DESC, roots.sortOrder DESC, roots.id, (n.id = roots.id) DESC, n.sortOrder DESC, n.id, t.normalizedName"
         );
         let mut stmt = self.connection.prepare(&sql)?;
         let mut rows = stmt.query(params)?;
-        let mut trees = Vec::new();
+        let mut trees: Vec<NoteTree> = Vec::new();
+        // Rows for one note are adjacent, one per tag (or one NULL row).
+        let mut current: Option<&mut Note> = None;
         while let Some(row) = rows.next()? {
-            let note = read_note(row)?;
-            if row.get::<_, i64>("rootId")? == note.id {
-                trees.push(NoteTree {
-                    note,
-                    children: vec![],
+            let id: i64 = row.get("id")?;
+            if current.as_ref().is_none_or(|n| n.id != id) {
+                let note = read_note(row)?;
+                current = Some(if row.get::<_, i64>("rootId")? == id {
+                    trees.push(NoteTree {
+                        note,
+                        children: vec![],
+                    });
+                    &mut trees.last_mut().unwrap().note
+                } else {
+                    let tree = trees.last_mut().expect("query orders root before children");
+                    tree.children.push(note);
+                    tree.children.last_mut().unwrap()
                 });
-            } else {
-                trees
-                    .last_mut()
-                    .expect("query orders root before children")
-                    .children
-                    .push(note);
+            }
+            if let Some(id) = row.get("tagId")? {
+                current.as_mut().unwrap().tags.push(Tag {
+                    id,
+                    name: row.get("tagName")?,
+                    color: row.get("tagColor")?,
+                });
             }
         }
         Ok(trees)
@@ -200,5 +215,6 @@ pub(super) fn read_note(row: &Row<'_>) -> rusqlite::Result<Note> {
         day: row.get("day")?,
         sort_order: row.get("sortOrder")?,
         audio,
+        tags: vec![],
     })
 }

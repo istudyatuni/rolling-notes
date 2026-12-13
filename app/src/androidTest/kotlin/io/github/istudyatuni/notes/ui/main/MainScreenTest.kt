@@ -31,9 +31,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -41,9 +43,11 @@ import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
+import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
+import io.github.istudyatuni.notes.data.Tag
 import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.data.durationLabel
 import io.github.istudyatuni.notes.voice.RecordingState
@@ -324,6 +328,77 @@ class MainScreenTest {
     childText.assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_note)).performClick()
     composeTestRule.onNode(hasSetTextAction()).assertIsDisplayed().assert(hasText(root.text))
+  }
+
+  @Test
+  fun firstTagUsesMenuAndExistingTagsUsePencilIndependentlyForSubnotes() {
+    val activity = composeTestRule.activity
+    val tag = Tag(9, "Project", 0x155588)
+    val child = root.copy(id = 2, text = "Child", groupId = null, day = null, parentId = root.id, tags = listOf(tag))
+    var hidden by mutableStateOf(false)
+    val edited = mutableListOf<Long>()
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(
+          listOf(personal), personal, today, today, listOf(NoteWithChildren(root, listOf(child))),
+        ),
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+        privateMode = hidden,
+        onEditorAction = { if (it is NoteEditorAction.EditTags) edited.add(it.note.id) },
+      )
+    }
+    val chip = composeTestRule.onNodeWithText(tag.name)
+    val edit = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_tags))
+    val add = composeTestRule.onNodeWithText(activity.getString(R.string.add_tag))
+    chip.assertIsDisplayed()
+    edit.performClick()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_options)).performClick()
+    add.performClick()
+    composeTestRule.runOnIdle { assertEquals(listOf(child.id, root.id), edited) }
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.subnote_options)).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.promote_subnote)).assertIsDisplayed()
+    add.assertDoesNotExist()
+    androidx.test.espresso.Espresso.pressBack()
+    val pencilBounds = edit.fetchSemanticsNode().boundsInRoot
+    composeTestRule.runOnIdle { hidden = true }
+    chip.assertDoesNotExist()
+    edit.assertDoesNotExist()
+    val concealed = composeTestRule.onNodeWithContentDescription(
+      activity.getString(R.string.tags_hidden), useUnmergedTree = true,
+    )
+    concealed.assertIsDisplayed()
+    val row = concealed.fetchSemanticsNode().boundsInRoot
+    assertTrue(row.contains(pencilBounds.center))
+    concealed.performTouchInput { click(pencilBounds.center - row.topLeft) }
+    chip.assertIsDisplayed()
+    edit.assertIsDisplayed()
+    composeTestRule.runOnIdle { assertEquals(listOf(child.id, root.id), edited) }
+  }
+
+  @Test
+  fun tagPickerStagesCustomColorUntilDone() {
+    val activity = composeTestRule.activity
+    val tag = Tag(9, "Project", 0x155588)
+    var saved: Pair<Set<Long>, List<NewTag>>? = null
+    composeTestRule.setContent {
+      TagPickerSheet(
+        TagPickerState(root.id, setOf(tag.id), tags = listOf(tag)),
+        onSave = { existing, newTags -> saved = existing to newTags },
+        onDismiss = {},
+      )
+    }
+    composeTestRule.onNodeWithText(tag.name).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.create_tag)).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.tag_name)).performTextInput("Travel")
+    composeTestRule.onNodeWithText(activity.getString(R.string.tag_custom_color)).performScrollTo().performClick()
+    composeTestRule.onNodeWithText("HEX").performScrollTo().performTextReplacement("#0D12EF")
+    composeTestRule.onNodeWithText(activity.getString(R.string.save_note)).performClick()
+    composeTestRule.runOnIdle { assertEquals(null, saved) }
+    composeTestRule.onNodeWithText("Travel").assertIsOn().performClick().assertIsOff().performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.tags_done)).performClick()
+    composeTestRule.runOnIdle {
+      assertEquals(emptySet<Long>() to listOf(NewTag("Travel", 0x0d12ef)), saved)
+    }
   }
 
   @Test

@@ -125,6 +125,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   val editorState by viewModel.editorState.collectAsStateWithLifecycle()
   val reorderState by viewModel.reorderState.collectAsStateWithLifecycle()
   val selectionState by viewModel.selectionState.collectAsStateWithLifecycle()
+  val tagPicker by viewModel.tagPicker.collectAsStateWithLifecycle()
   val transferState by viewModel.transferState.collectAsStateWithLifecycle()
   val exportState by viewModel.exportState.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -184,6 +185,9 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     onPrivateModeChange = viewModel::setPrivateMode,
     observeNoteDays = viewModel::observeNoteDays,
   )
+  tagPicker?.let { state ->
+    TagPickerSheet(state, onSave = viewModel::saveTags, onDismiss = viewModel::dismissTagPicker)
+  }
   transferState?.let { state ->
     val content = uiState as? MainScreenUiState.Content ?: return@let
     if (state.sources.isEmpty()) {

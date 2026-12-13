@@ -4,7 +4,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use super::BackupValidator;
-use crate::storage::{Error, Result, Timestamp, validate_day};
+use crate::storage::{Error, Result, Tag, Timestamp, tags::insert_tag, validate_day};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +14,17 @@ pub(super) struct Manifest {
     notes: Vec<Note>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio: Vec<Audio>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<Tag>,
+    #[serde(default, rename = "noteTags", skip_serializing_if = "Vec::is_empty")]
+    note_tags: Vec<NoteTag>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NoteTag {
+    note_id: i64,
+    tag_id: i64,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -100,8 +111,29 @@ impl Manifest {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        let tags: Vec<Tag> = db
+            .prepare("SELECT id,name,color FROM tags ORDER BY id")?
+            .query_map([], |r| {
+                Ok(Tag {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    color: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let note_tags = db
+            .prepare("SELECT noteId,tagId FROM note_tags ORDER BY noteId,tagId")?
+            .query_map([], |r| {
+                Ok(NoteTag {
+                    note_id: r.get(0)?,
+                    tag_id: r.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(Self {
-            version: 1,
+            version: if tags.is_empty() { 1 } else { 2 },
+            tags,
+            note_tags,
             groups,
             notes,
             audio,
@@ -109,14 +141,16 @@ impl Manifest {
     }
 
     pub fn replace(&self, db: &Connection, validator: &impl BackupValidator) -> Result<()> {
-        if self.version != 1 {
+        if self.version != 2
+            && !(self.version == 1 && self.tags.is_empty() && self.note_tags.is_empty())
+        {
             return Err(Error::InvalidInput("unsupported backup version"));
         }
         if self.groups.is_empty() || self.groups.iter().any(|g| g.id <= 0) {
             return Err(Error::InvalidInput("expected groups with positive IDs"));
         }
         // SQLite checks unique IDs, foreign keys, sibling positions and attachment ownership.
-        db.execute_batch("DELETE FROM notes; DELETE FROM note_groups;")?;
+        db.execute_batch("DELETE FROM notes; DELETE FROM tags; DELETE FROM note_groups;")?;
         let mut group =
             db.prepare("INSERT INTO note_groups(id,name,iconKey,sortOrder) VALUES (?1,?2,?3,?4)")?;
         for g in &self.groups {
@@ -178,6 +212,13 @@ impl Manifest {
         }
         if !by_parent.is_empty() {
             return Err(Error::InvalidInput("missing or cyclic parent references"));
+        }
+        for tag in &self.tags {
+            insert_tag(db, Some(tag.id), &tag.name, tag.color)?;
+        }
+        let mut link = db.prepare("INSERT INTO note_tags(noteId,tagId) VALUES (?1,?2)")?;
+        for entry in &self.note_tags {
+            link.execute([entry.note_id, entry.tag_id])?;
         }
         let mut audio =
             db.prepare("INSERT INTO audio(uuid,noteId,durationMs,waveform) VALUES (?1,?2,?3,?4)")?;

@@ -1,14 +1,22 @@
 package io.github.istudyatuni.notes
 
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +45,11 @@ class SettingsNavigationTest {
     waitForSettings(settingsTitle)
     settingsRoot.assertIsDisplayed()
 
+    composeTestRule.onNodeWithText(main.getString(R.string.tags_settings_description)).performClick()
+    waitForSection(main.getString(R.string.create_tag), settingsTitle)
+    pressBack()
+    waitForSettings(settingsTitle)
+
     composeTestRule.onNodeWithText(main.getString(R.string.backup_settings)).performClick()
     waitForSection(main.getString(R.string.backup_create), settingsTitle)
     composeTestRule.onNodeWithContentDescription(main.getString(R.string.back)).performClick()
@@ -45,6 +58,40 @@ class SettingsNavigationTest {
 
     pressBack()
     menu.assertIsDisplayed()
+  }
+
+  @Test
+  fun deletingATagStartsInEditorAndCancelPreservesChanges() {
+    val main = composeTestRule.activity
+    val repository = (main.application as NotesApplication).notesRepository
+    val name = "Test-${UUID.randomUUID()}"
+    val id = runBlocking { repository.addTag(name, 0x123456) }
+    try {
+      composeTestRule.onNodeWithContentDescription(main.getString(R.string.more_options)).performClick()
+      composeTestRule.onNodeWithText(main.getString(R.string.settings)).performClick()
+      composeTestRule.onNodeWithText(main.getString(R.string.tags_settings_description)).performClick()
+      waitForSection(main.getString(R.string.create_tag), main.getString(R.string.settings))
+      composeTestRule.onNodeWithText(main.getString(R.string.search_tags)).performTextReplacement(name)
+      val deleteLabel = main.getString(R.string.delete_note)
+      val delete = composeTestRule.onNodeWithText(deleteLabel)
+      delete.assertDoesNotExist()
+      composeTestRule.onNodeWithText(main.getString(R.string.tag_usage, 0)).performClick()
+      val cancel = composeTestRule.onNodeWithText(main.getString(R.string.cancel))
+      assertTrue(delete.fetchSemanticsNode().boundsInRoot.right <= cancel.fetchSemanticsNode().boundsInRoot.left)
+      composeTestRule.onNodeWithText(main.getString(R.string.tag_name)).performTextReplacement("Draft")
+      delete.performClick()
+      composeTestRule.onNodeWithText(main.getString(R.string.delete_tag_message, 0)).assertIsDisplayed()
+      pressBack()
+      composeTestRule.onNodeWithText(main.getString(R.string.tag_name)).assert(hasText("Draft"))
+      delete.performClick()
+      val confirmation = isDialog() and hasAnyDescendant(hasText(main.getString(R.string.delete_tag_title, name)))
+      composeTestRule.onNode(hasText(deleteLabel) and hasAnyAncestor(confirmation)).performClick()
+      composeTestRule.waitUntil(5_000) {
+        composeTestRule.onAllNodesWithText(main.getString(R.string.tag_usage, 0)).fetchSemanticsNodes().isEmpty()
+      }
+    } finally {
+      runBlocking { repository.deleteTag(id) }
+    }
   }
 
   private fun waitForSection(content: String, settingsTitle: String) {

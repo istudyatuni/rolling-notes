@@ -15,6 +15,7 @@ data class Note(
   val parentId: Long? = null,
   val day: LocalDate? = null,
   val sortOrder: Long,
+  val tags: List<Tag> = emptyList(),
 )
 
 data class NoteWithChildren(

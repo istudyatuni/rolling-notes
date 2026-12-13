@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
@@ -39,6 +40,9 @@ class MainScreenViewModel(
   private val currentDate: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
   internal val privateMode = notesRepository.privateMode
+
+  private val mutableTagPicker = MutableStateFlow<TagPickerState?>(null)
+  internal val tagPicker = mutableTagPicker.asStateFlow()
 
   private val mutableEditorState = MutableStateFlow(NoteEditorState(draft = savedStateHandle[DRAFT_KEY]))
   internal val editorState: StateFlow<NoteEditorState> = mutableEditorState.asStateFlow()
@@ -434,6 +438,41 @@ class MainScreenViewModel(
     }
   }
 
+  private fun openTagPicker(note: Note) {
+    val initial = TagPickerState(note.id, note.tags.mapTo(mutableSetOf()) { it.id })
+    mutableTagPicker.value = initial
+    viewModelScope.launch {
+      val loaded = try {
+        initial.copy(tags = notesRepository.observeTags().first().map { it.tag })
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        initial.copy(failed = true)
+      }
+      mutableTagPicker.compareAndSet(initial, loaded)
+    }
+  }
+
+  internal fun dismissTagPicker() {
+    if (tagPicker.value?.saving != true) mutableTagPicker.value = null
+  }
+
+  internal fun saveTags(existing: Set<Long>, newTags: List<NewTag>) {
+    val state = tagPicker.value ?: return
+    if (state.saving || state.tags == null) return
+    mutableTagPicker.value = state.copy(saving = true, failed = false)
+    viewModelScope.launch {
+      try {
+        notesRepository.setNoteTags(state.noteId, existing, newTags)
+        mutableTagPicker.value = null
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        mutableTagPicker.value = state.copy(failed = true)
+      }
+    }
+  }
+
   internal fun onEditorAction(action: NoteEditorAction) {
     val state = editorState.value
     if (state.isWriting || reorderBlocksOtherModes || selectionState.value != null) return
@@ -455,6 +494,10 @@ class MainScreenViewModel(
           }
           promotion?.noteId
         }
+      }
+      is NoteEditorAction.EditTags -> requestEditorExit {
+        finishSubnoteReordering()
+        openTagPicker(action.note)
       }
       is NoteEditorAction.Edit -> openEditor(note = action.note)
       is NoteEditorAction.DeleteAudio -> requestEditorExit {

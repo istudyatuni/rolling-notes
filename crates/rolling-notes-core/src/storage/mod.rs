@@ -7,6 +7,7 @@ mod media;
 mod notes;
 mod read;
 mod schema;
+mod tags;
 mod timestamp;
 mod voice;
 
@@ -20,6 +21,7 @@ pub use groups::GroupDeletionResult;
 use media::{AudioDirectory, audio_path, sync_audio_dir};
 pub use notes::NotePromotion;
 pub use read::{Group, Note, NoteTree, VoiceAttachment};
+pub use tags::{NewTag, Tag, TagUsage};
 pub use timestamp::Timestamp;
 use timestamp::validate_day;
 pub use voice::{DraftIntent, InterruptedRecording, VoiceDraft, VoicePaths};

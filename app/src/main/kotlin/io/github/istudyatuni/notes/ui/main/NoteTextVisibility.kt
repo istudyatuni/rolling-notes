@@ -1,6 +1,7 @@
 package io.github.istudyatuni.notes.ui.main
 
 import android.os.Build
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
@@ -31,10 +32,12 @@ internal fun Modifier.tapToToggleNoteText(hidden: Boolean, onClick: (() -> Unit)
 @Composable
 internal fun NoteTextVisibility(
   hidden: Boolean,
+  modifier: Modifier = Modifier,
+  @StringRes hiddenLabel: Int = R.string.note_text_hidden,
   content: @Composable () -> Unit,
 ) {
   val textModifier = if (hidden) {
-    val label = stringResource(R.string.note_text_hidden)
+    val label = stringResource(hiddenLabel)
     val concealment = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && LocalView.current.isHardwareAccelerated) {
       Modifier.blur(radius = 16.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
     } else {
@@ -48,5 +51,5 @@ internal fun NoteTextVisibility(
   } else {
     Modifier
   }
-  Box(textModifier) { content() }
+  Box(modifier.then(textModifier)) { content() }
 }

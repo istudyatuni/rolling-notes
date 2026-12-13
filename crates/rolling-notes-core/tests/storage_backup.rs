@@ -310,3 +310,42 @@ fn active_voice_draft_blocks_replacement_before_staging() {
     ));
     assert_eq!(f.recordings(), [format!("{OLD}.m4a")]);
 }
+
+#[test]
+fn tag_catalog_and_links_round_trip_and_legacy_restore_clears_them() {
+    for format in [BackupFormat::Json, BackupFormat::Zip] {
+        let mut fixture = Fixture::new();
+        if format == BackupFormat::Zip {
+            fixture.attach();
+        }
+        let store = &mut fixture.store;
+        let id = store.add_tag("Планы", 0x0506ab).unwrap();
+        store.add_tag("Unused", 0xffffff).unwrap();
+        store.set_note_tags(12, &[id], &[]).unwrap();
+        let original = store.notes(7, None).unwrap();
+        let mut bytes = vec![];
+        store.export_backup(&mut bytes, format).unwrap();
+        store.import_backup(LEGACY.as_bytes(), &Validator).unwrap();
+        assert!(store.tags().unwrap().is_empty());
+        store.import_backup(bytes.as_slice(), &Validator).unwrap();
+        let restored = store.notes(7, None).unwrap();
+        assert_eq!(restored[0].note, original[0].note);
+        let child = &restored[0].children[0];
+        assert_eq!(child.id, 12);
+        assert_eq!(child.tags, original[0].children[0].tags);
+        assert_eq!(child.audio.is_some(), format == BackupFormat::Zip);
+        let tags = store.tags().unwrap();
+        assert_eq!(tags.len(), 2);
+        assert_eq!(tags[0].note_count, 0);
+        assert_eq!(tags[1].note_count, 1);
+        assert_eq!(tags[1].tag.color, 0x0506ab);
+        if format == BackupFormat::Json {
+            let mut json: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["version"], 2);
+            json["noteTags"][0]["tagId"] = json!(999);
+            let broken = serde_json::to_vec(&json).unwrap();
+            assert!(store.import_backup(broken.as_slice(), &Validator).is_err());
+            assert_eq!(store.notes(7, None).unwrap(), original);
+        }
+    }
+}

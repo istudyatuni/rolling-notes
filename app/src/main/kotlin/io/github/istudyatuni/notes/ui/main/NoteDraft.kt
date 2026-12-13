@@ -38,6 +38,7 @@ internal sealed interface NoteEditorAction {
   data class AddChild(val parentId: Long) : NoteEditorAction
   data class PromoteChild(val id: Long) : NoteEditorAction
   data class DeleteAudio(val audio: VoiceAttachment, val placeholder: String) : NoteEditorAction
+  data class EditTags(val note: Note) : NoteEditorAction
   data class Edit(val note: Note) : NoteEditorAction
   data class ChangeText(val text: String) : NoteEditorAction
   data object Save : NoteEditorAction

@@ -77,6 +77,7 @@ import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.ReorderableListState
+import io.github.istudyatuni.notes.ui.TagChip
 import io.github.istudyatuni.notes.voice.shareAudio
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -144,6 +145,9 @@ internal fun NoteCard(
           } else {
             NoteBody(note, entry.audio[note.id], hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
           }
+          if (!editing && !reorderingChildren && note.tags.isNotEmpty()) {
+            NoteTagRow(note, textHidden, Modifier.padding(top = 8.dp), onEditorAction)
+          }
           if (reorderingChildren) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
               Box(Modifier.weight(1f)) { NoteTime(note) }
@@ -171,10 +175,10 @@ internal fun NoteCard(
                 }
               }
               val audio = entry.audio[note.id]
-              if (onReorderChildren != null || onTransfer != null || audio != null) {
+              if (onReorderChildren != null || onTransfer != null || audio != null || (!textHidden && note.tags.isEmpty())) {
                 RootNoteMenu(
                   actionColors, entry.children.size > 1, onReorderChildren, canTransferGroup,
-                  onTransfer, note, audio, onEditorAction,
+                  onTransfer, note, audio, onEditorAction, textHidden,
                 )
               }
             }
@@ -226,9 +230,12 @@ internal fun NoteCard(
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   }
+                  if (!editingChild && child.tags.isNotEmpty()) {
+                    NoteTagRow(child, childTextHidden, Modifier.padding(top = 16.dp, bottom = 8.dp), onEditorAction)
+                  }
                   NoteActions(child, editingChild, onEditorAction) { colors ->
                     NoteMenu(
-                      colors, child, entry.audio[child.id], onEditorAction,
+                      colors, child, entry.audio[child.id], onEditorAction, childTextHidden,
                     ) { dismiss ->
                       DropdownMenuItem(
                         text = { Text(stringResource(R.string.promote_subnote)) },
@@ -389,6 +396,7 @@ private fun NoteMenu(
   note: Note,
   audio: VoiceAttachment?,
   onEditorAction: (NoteEditorAction) -> Unit,
+  textHidden: Boolean,
   items: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
@@ -398,6 +406,15 @@ private fun NoteMenu(
       Icon(Icons.Filled.MoreVert, stringResource(label))
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      if (!textHidden && note.tags.isEmpty()) {
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.add_tag)) },
+          onClick = {
+            expanded = false
+            onEditorAction(NoteEditorAction.EditTags(note))
+          },
+        )
+      }
       items { expanded = false }
       if (audio != null) {
         val placeholder = stringResource(R.string.audio_deleted_placeholder)
@@ -433,8 +450,9 @@ private fun RootNoteMenu(
   note: Note,
   audio: VoiceAttachment?,
   onEditorAction: (NoteEditorAction) -> Unit,
+  textHidden: Boolean,
 ) {
-  NoteMenu(colors, note, audio, onEditorAction) { dismiss ->
+  NoteMenu(colors, note, audio, onEditorAction, textHidden) { dismiss ->
     if (onReorderChildren != null) {
       DropdownMenuItem(
         text = { Text(stringResource(R.string.reorder_notes)) },
@@ -461,6 +479,35 @@ private fun RootNoteMenu(
         onTransfer?.invoke(NoteTransferKind.Date)
       },
     )
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NoteTagRow(
+  note: Note,
+  hidden: Boolean,
+  modifier: Modifier,
+  onEditorAction: (NoteEditorAction) -> Unit,
+) {
+  NoteTextVisibility(hidden, modifier, hiddenLabel = R.string.tags_hidden) {
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+      itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+      note.tags.forEach { TagChip(it.name, it.color) }
+      // A tap anywhere on a concealed row, including the pencil, should reveal the note.
+      val edit = if (hidden) Modifier else Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button) {
+        onEditorAction(NoteEditorAction.EditTags(note))
+      }
+      Icon(
+        Icons.Filled.Edit,
+        contentDescription = if (hidden) null else stringResource(R.string.edit_tags),
+        modifier = Modifier.size(32.dp).then(edit).padding(7.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
   }
 }
 

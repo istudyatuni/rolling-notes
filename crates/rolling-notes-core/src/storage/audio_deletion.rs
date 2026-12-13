@@ -18,6 +18,7 @@ pub struct AudioDeletion {
     epoch: Arc<()>,
     note: Note,
     audio: VoiceAttachment,
+    tag_ids: Vec<i64>,
     remaining: Option<RemainingCaption>,
     recording: Option<File>,
 }
@@ -80,7 +81,12 @@ impl NotesStore {
             |r| r.get(0),
         )?;
         let blank = trim_text(&note.text).is_empty();
+        let mut tag_ids = Vec::new();
         let remaining = if blank && !has_children {
+            tag_ids = tx
+                .prepare("SELECT tagId FROM note_tags WHERE noteId = ?1")?
+                .query_map([note_id], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
             tx.execute("DELETE FROM notes WHERE id = ?1", [note_id])?;
             None
         } else {
@@ -101,6 +107,7 @@ impl NotesStore {
             epoch: self.epoch.clone(),
             note,
             audio,
+            tag_ids,
             remaining,
             recording: Some(file),
         }))
@@ -149,6 +156,12 @@ impl NotesStore {
             )?;
         } else {
             restore_leaf(&tx, note)?;
+            for id in &deletion.tag_ids {
+                tx.execute(
+                    "INSERT INTO note_tags(noteId,tagId) SELECT ?1,id FROM tags WHERE id = ?2",
+                    params![note.id, id],
+                )?;
+            }
         }
         let audio = &deletion.audio;
         tx.execute(

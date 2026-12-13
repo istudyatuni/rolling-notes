@@ -103,7 +103,7 @@ fn rows(db: &Connection, sql: &str) -> Vec<Vec<rusqlite::types::Value>> {
 }
 
 #[test]
-fn creates_and_reopens_a_room_v4_database_with_one_default_group() {
+fn creates_and_reopens_a_v5_database_preserving_room_tables() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("notes.db");
     drop(NotesStore::open(&file).unwrap());
@@ -117,7 +117,7 @@ fn creates_and_reopens_a_room_v4_database_with_one_default_group() {
         }
     }
     let indices = "SELECT m.name, i.seqno, i.name FROM sqlite_schema m, pragma_index_info(m.name) i
-        WHERE m.type='index' ORDER BY m.name, i.seqno";
+        WHERE m.type='index' AND m.tbl_name NOT IN ('tags','note_tags') ORDER BY m.name, i.seqno";
     assert_eq!(rows(&db, indices), rows(&reference, indices));
     let groups: i64 = db
         .query_row(
@@ -130,7 +130,7 @@ fn creates_and_reopens_a_room_v4_database_with_one_default_group() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     let hash: String = db
         .query_row(
             "SELECT identity_hash FROM room_master_table WHERE id=42",
@@ -138,7 +138,7 @@ fn creates_and_reopens_a_room_v4_database_with_one_default_group() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(hash, "dfa83b0c5635fa6ab0b1b596f8e75cac");
+    assert_eq!(hash, "rolling-notes-v5");
 }
 
 #[test]
@@ -166,7 +166,9 @@ fn upgrades_all_room_versions_preserving_subnotes_audio_and_search() {
                 .unwrap();
         }
         drop(db);
-        drop(NotesStore::open(&file).unwrap());
+        let store = NotesStore::open(&file).unwrap();
+        assert!(store.tags().unwrap().is_empty());
+        drop(store);
 
         let db = Connection::open(file).unwrap();
         db.pragma_update(None, "foreign_keys", true).unwrap();
@@ -217,12 +219,12 @@ fn rejects_future_or_unrecognized_databases_and_rolls_back_partial_migrations() 
     let dir = tempdir().unwrap();
     let future = dir.path().join("future.db");
     let db = room_database(&future, 4);
-    db.pragma_update(None, "user_version", 5).unwrap();
+    db.pragma_update(None, "user_version", 6).unwrap();
     assert!(NotesStore::open(&future).is_err());
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
             .unwrap(),
-        5
+        6
     );
 
     let invalid = dir.path().join("unrecognized.db");

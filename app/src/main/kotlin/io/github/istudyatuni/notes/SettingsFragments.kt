@@ -34,6 +34,8 @@ import io.github.istudyatuni.notes.ui.settings.BackupSettingsViewModel
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsViewModel
 import io.github.istudyatuni.notes.ui.settings.SettingsScreen
+import io.github.istudyatuni.notes.ui.settings.TagSettingsScreen
+import io.github.istudyatuni.notes.ui.settings.TagSettingsViewModel
 import io.github.istudyatuni.notes.ui.theme.RollingNotesTheme
 
 class SettingsRootFragment : Fragment() {
@@ -42,6 +44,7 @@ class SettingsRootFragment : Fragment() {
     return settingsContent(R.id.settings_root_body) {
       SettingsScreen(
         onBack = activity::closeSettings,
+        onOpenTags = { activity.openSection(TagSettingsFragment::class.java) },
         onOpenGroups = { activity.openSection(GroupSettingsFragment::class.java) },
         onOpenBackup = { activity.openSection(BackupSettingsFragment::class.java) },
         onOpenAppearance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -49,6 +52,19 @@ class SettingsRootFragment : Fragment() {
         } else {
           null
         },
+      )
+    }
+  }
+}
+
+class TagSettingsFragment : Fragment() {
+  override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+    val activity = requireActivity() as SettingsActivity
+    val repository = (activity.application as NotesApplication).notesRepository
+    return settingsContent(R.id.settings_tag_body) {
+      TagSettingsScreen(
+        viewModel = viewModel { TagSettingsViewModel(repository) },
+        onBack = activity::closeSection,
       )
     }
   }

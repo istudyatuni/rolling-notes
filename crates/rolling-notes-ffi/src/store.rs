@@ -4,7 +4,8 @@ use std::io::BufWriter;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
-    self, DraftIntent, Group as StoreGroup, GroupDeletionResult, InterruptedRecording, VoiceDraft,
+    self, DraftIntent, Group as StoreGroup, GroupDeletionResult, InterruptedRecording, NewTag,
+    Tag as StoreTag, TagUsage, VoiceDraft,
 };
 
 #[derive(Debug, uniffi::Error)]
@@ -39,6 +40,25 @@ pub struct StoreGroup {
     pub icon_key: String,
     pub sort_order: i64,
     pub has_notes: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct StoreTag {
+    pub id: i64,
+    pub name: String,
+    pub color: i32,
+}
+
+#[uniffi::remote(Record)]
+pub struct TagUsage {
+    pub tag: StoreTag,
+    pub note_count: i64,
+}
+
+#[uniffi::remote(Record)]
+pub struct NewTag {
+    pub name: String,
+    pub color: i32,
 }
 
 #[uniffi::remote(Enum)]
@@ -125,6 +145,7 @@ pub struct StoreNote {
     pub parent_id: Option<i64>,
     pub day: Option<String>,
     pub sort_order: i64,
+    pub tags: Vec<StoreTag>,
     pub audio: Option<StoreAttachment>,
 }
 
@@ -141,6 +162,7 @@ impl From<storage::Note> for StoreNote {
             parent_id: note.parent_id,
             day: note.day,
             sort_order: note.sort_order,
+            tags: note.tags,
             audio: note.audio.map(|audio| StoreAttachment {
                 uuid: audio.uuid,
                 duration_ms: audio.duration_ms,
@@ -228,6 +250,31 @@ impl NotesStore {
             database_path,
             audio_directory,
         )?)))
+    }
+
+    pub fn tags(&self) -> Result<Vec<TagUsage>> {
+        Ok(lock(&self.0)?.tags()?)
+    }
+
+    pub fn add_tag(&self, name: String, color: i32) -> Result<i64> {
+        Ok(lock(&self.0)?.add_tag(&name, color)?)
+    }
+
+    pub fn update_tag(&self, id: i64, name: String, color: i32) -> Result<()> {
+        Ok(lock(&self.0)?.update_tag(id, &name, color)?)
+    }
+
+    pub fn delete_tag(&self, id: i64) -> Result<()> {
+        Ok(lock(&self.0)?.delete_tag(id)?)
+    }
+
+    pub fn set_note_tags(
+        &self,
+        note_id: i64,
+        existing: Vec<i64>,
+        new_tags: Vec<NewTag>,
+    ) -> Result<()> {
+        Ok(lock(&self.0)?.set_note_tags(note_id, &existing, &new_tags)?)
     }
 
     pub fn groups(&self) -> Result<Vec<StoreGroup>> {

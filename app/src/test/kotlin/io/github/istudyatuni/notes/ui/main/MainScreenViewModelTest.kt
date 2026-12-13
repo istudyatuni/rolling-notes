@@ -7,12 +7,15 @@ import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.GroupDeletionResult
 import io.github.istudyatuni.notes.data.GroupWithNoteStatus
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
+import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NotePromotion
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
 import io.github.istudyatuni.notes.data.RootNoteSource
+import io.github.istudyatuni.notes.data.Tag
+import io.github.istudyatuni.notes.data.TagUsage
 import io.github.istudyatuni.notes.data.VoiceAttachment
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -62,6 +65,37 @@ class MainScreenViewModelTest {
   @After
   fun tearDown() {
     Dispatchers.resetMain()
+  }
+
+  @Test
+  fun pickerDoesNotWriteUntilConfirmedAndTargetsOnlyTheSelectedSubnote() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    val tag = Tag(23, "One", 0x123456)
+    repository.catalog = listOf(TagUsage(tag, 1))
+    val child = Note(
+      id = 12, text = "Child", parentId = 11, sortOrder = 1, tags = listOf(tag),
+      createdAt = created.dateTime, createdZoneId = created.zoneId,
+    )
+    try {
+      viewModel.onEditorAction(NoteEditorAction.EditTags(child))
+      runCurrent()
+      assertEquals(listOf(tag), viewModel.tagPicker.value?.tags)
+      assertEquals(setOf(tag.id), viewModel.tagPicker.value?.selected)
+      viewModel.dismissTagPicker()
+      assertNull(repository.tagWrite)
+      assertNull(viewModel.tagPicker.value)
+
+      viewModel.onEditorAction(NoteEditorAction.EditTags(child))
+      runCurrent()
+      val pending = listOf(NewTag("Two", 0))
+      viewModel.saveTags(emptySet(), pending)
+      viewModel.saveTags(setOf(tag.id), emptyList())
+      runCurrent()
+      assertEquals(Triple(child.id, emptySet<Long>(), pending), repository.tagWrite)
+      assertNull(viewModel.tagPicker.value)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
   }
 
   @Test
@@ -615,6 +649,16 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
 
   override fun selectGroup(id: Long) {
     selectedGroupId.value = id
+  }
+
+  var catalog = emptyList<TagUsage>()
+  override fun observeTags(): Flow<List<TagUsage>> = flowOf(catalog)
+  override suspend fun addTag(name: String, color: Int): Long = error("Not used by this screen")
+  override suspend fun updateTag(id: Long, name: String, color: Int): Unit = error("Not used by this screen")
+  override suspend fun deleteTag(id: Long): Unit = error("Not used by this screen")
+  var tagWrite: Triple<Long, Set<Long>, List<NewTag>>? = null
+  override suspend fun setNoteTags(noteId: Long, existing: Set<Long>, newTags: List<NewTag>) {
+    tagWrite = Triple(noteId, existing, newTags)
   }
 
   override fun observeGroups(): Flow<List<Group>> = flowOf(groups)

@@ -1,4 +1,4 @@
-//! Version 1 backups shared with Android's NotesBackup and VoiceBackup.
+//! Legacy v1 backups and v2 backups with a shared tag catalog.
 mod manifest;
 
 use std::collections::HashSet;
