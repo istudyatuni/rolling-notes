@@ -1,5 +1,10 @@
 package io.github.istudyatuni.notes.ui.main
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,13 +62,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -78,11 +88,13 @@ import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.ReorderableListState
 import io.github.istudyatuni.notes.ui.TagChip
+import io.github.istudyatuni.notes.voice.RecordingState
 import io.github.istudyatuni.notes.voice.shareAudio
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.flow.first
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val offsetFormat = DateTimeFormatter.ofPattern("xxx")
@@ -92,6 +104,7 @@ internal val subnoteSpacing = 8.dp
 internal fun NoteCard(
   entry: NoteWithChildren,
   onRecordChild: (() -> Unit)? = null,
+  childRecording: RecordingState.Live?,
   draft: NoteDraft?,
   onEditorAction: (NoteEditorAction) -> Unit,
   editor: @Composable () -> Unit,
@@ -111,7 +124,7 @@ internal fun NoteCard(
   val privateMode = onToggleVisibility != null
   val textHidden = privateMode && note.id !in revealedNoteIds
   val editing = draft?.noteId == note.id
-  val editingSubnote = draft?.parentId == note.id
+  val editingSubnote = draft?.parentId == note.id || childRecording != null
   val reorderingChildren = childReorder != null
   val toggleNoteText = onToggleVisibility?.let { toggle -> { toggle(note.id) } }
   val addingChild = draft != null && draft.noteId == null
@@ -121,7 +134,7 @@ internal fun NoteCard(
   }
   val showChildren = childrenExpanded || editingSubnote || selection != null || showMatchingChildren || reorderingChildren
   val visibleChildren = if (showChildren) entry.children else emptyList()
-  val bottomPadding = if (addingChild || visibleChildren.isNotEmpty()) 16.dp else 0.dp
+  val bottomPadding = if (addingChild || childRecording != null || visibleChildren.isNotEmpty()) 16.dp else 0.dp
   val childPadding = Modifier.padding(horizontal = 16.dp)
   val childContentPadding = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)
   NoteCardSurface {
@@ -189,6 +202,9 @@ internal fun NoteCard(
         ChildSurface(modifier = childPadding) {
           Box(childContentPadding.padding(bottom = 8.dp)) { editor() }
         }
+      }
+      if (childRecording != null) {
+        RecordingCard(childRecording, childPadding)
       }
       for (child in visibleChildren) {
         key(child.id) {
@@ -259,6 +275,34 @@ internal fun NoteCard(
           color = MaterialTheme.colorScheme.error,
         )
       }
+    }
+  }
+}
+
+@Composable
+internal fun RecordingCard(live: RecordingState.Live, modifier: Modifier = Modifier) {
+  val id = live.draft.uuid
+  var shown by rememberSaveable(id) { mutableStateOf(false) }
+  val visibility = remember(id) { MutableTransitionState(shown).apply { targetState = true } }
+  val requester = remember { BringIntoViewRequester() }
+  val density = LocalDensity.current
+  LaunchedEffect(id) {
+    if (shown) return@LaunchedEffect
+    shown = true
+    snapshotFlow { visibility.isIdle }.first { it }
+    // Leave room below the waveform for the floating pause and save buttons.
+    val bottom = with(density) { (48.dp + 88.dp).toPx() }
+    requester.bringIntoView(Rect(0f, 0f, 1f, bottom))
+  }
+  AnimatedVisibility(
+    visibleState = visibility,
+    enter = expandVertically(tween(220), expandFrom = Alignment.Top) + fadeIn(tween(150)),
+  ) {
+    val row = Modifier.bringIntoViewRequester(requester)
+    if (live.draft.parentId == null) {
+      NoteCardSurface { LiveRecordingRow(live, Modifier.padding(16.dp).then(row)) }
+    } else {
+      ChildSurface(modifier) { LiveRecordingRow(live, Modifier.padding(12.dp).then(row)) }
     }
   }
 }

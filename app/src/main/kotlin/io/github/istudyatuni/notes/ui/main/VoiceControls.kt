@@ -6,6 +6,9 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.material.icons.Icons
@@ -57,6 +59,7 @@ import java.io.Serializable
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -87,7 +90,9 @@ internal fun recordAction(controller: RecordingController, content: MainScreenUi
 @Composable
 internal fun RecordingDialogs(state: RecordingState, controller: RecordingController) {
   var confirm by rememberSaveable { mutableStateOf(false) }
-  BackHandler(state is RecordingState.Live || state == RecordingState.Busy) { confirm = true }
+  BackHandler(state is RecordingState.Live || state == RecordingState.Busy || state is RecordingState.Saving) {
+    if (state !is RecordingState.Saving) confirm = true
+  }
   when (state) {
     is RecordingState.Live -> if (confirm) {
       AlertDialog(onDismissRequest = { confirm = false }, title = { Text(stringResource(R.string.voice_recording)) },
@@ -117,12 +122,26 @@ internal fun RecordingDialogs(state: RecordingState, controller: RecordingContro
     is RecordingState.Failed -> AlertDialog(onDismissRequest = {}, text = { Text(state.reason) },
       confirmButton = { TextButton(onClick = controller::recover) { Text(stringResource(R.string.voice_retry)) } })
     RecordingState.Idle -> LaunchedEffect(Unit) { confirm = false }
-    RecordingState.Busy -> Unit
+    RecordingState.Busy, is RecordingState.Saving -> Unit
   }
 }
 
 @Composable
 internal fun LiveControls(live: RecordingState.Live, controller: RecordingController) {
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FloatingActionButton(onClick = controller::togglePause) {
+      if (live.runningSince == null) Icon(Icons.Filled.Mic, stringResource(R.string.voice_resume))
+      else Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
+    }
+    FloatingActionButton(onClick = { controller.finish(true) }) {
+      Icon(Icons.Filled.Check, stringResource(R.string.save_note))
+    }
+  }
+}
+
+@Composable
+internal fun LiveRecordingRow(live: RecordingState.Live, modifier: Modifier = Modifier) {
+  val label = stringResource(R.string.voice_recording)
   val duration by produceState(live.duration(), live) {
     do {
       value = live.duration()
@@ -130,16 +149,47 @@ internal fun LiveControls(live: RecordingState.Live, controller: RecordingContro
       delay(1000L - value % 1000)
     } while (true)
   }
-  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Surface(shape = MaterialTheme.shapes.small, tonalElevation = 4.dp) {
-      Text(durationLabel(duration), modifier = Modifier.padding(8.dp))
-    }
-    FloatingActionButton(onClick = controller::togglePause) {
-      if (live.runningSince == null) Icon(Icons.Filled.Mic, stringResource(R.string.voice_resume))
-      else Icon(Icons.Filled.Pause, stringResource(R.string.voice_pause))
-    }
-    FloatingActionButton(onClick = { controller.finish(true) }) {
-      Icon(Icons.Filled.Check, stringResource(R.string.save_note))
+  Row(
+    modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = label },
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(durationLabel(duration), style = MaterialTheme.typography.labelLarge)
+    LiveWaveform(live, Modifier.weight(1f).height(48.dp))
+  }
+}
+
+private val waveformMaxHalfHeight = 20.dp
+
+@Composable
+private fun LiveWaveform(live: RecordingState.Live, modifier: Modifier) {
+  val peak by live.peak.collectAsStateWithLifecycle()
+  val paused = live.runningSince == null
+  // Give the live meter 6 dB of visual gain so speech can reach full height.
+  val amplitude = (peak * 2f / Short.MAX_VALUE).coerceIn(0f, 1f)
+  val level by animateFloatAsState(
+    targetValue = if (paused) 0f else sqrt(amplitude),
+    animationSpec = tween(if (paused) 150 else 100),
+    label = "Microphone level",
+  )
+  val tint = MaterialTheme.colorScheme.primary
+  Canvas(modifier) {
+    val radius = (size.width / 10.dp.toPx()).toInt()
+    val spacing = size.width / (2 * radius + 1)
+    val stroke = 2.5.dp.toPx()
+    val height = waveformMaxHalfHeight.toPx() * level
+    val phase = level * 12f
+    for (offset in -radius..radius) {
+      val x = center.x + offset * spacing
+      val falloff = 1f - abs(offset).toFloat() / (radius + 1)
+      // Vary the side bars with the current peak, keeping the center at full height.
+      val variation = if (offset == 0) 1f else 0.78f + 0.22f * sin(offset * 2.4f + phase)
+      val half = height * falloff * falloff * variation
+      if (half < 0.5f) {
+        drawCircle(tint, stroke / 2, Offset(x, center.y))
+      } else {
+        drawLine(tint, Offset(x, center.y - half), Offset(x, center.y + half), stroke, StrokeCap.Round)
+      }
     }
   }
 }
@@ -239,7 +289,7 @@ private fun VoiceWaveform(levels: List<Int>?, progress: Float?, tint: Color, mod
   Spacer(modifier.drawWithCache {
     val count = (size.width / 5.dp.toPx()).toInt().coerceIn(1, levels?.size ?: Int.MAX_VALUE)
     val spacing = size.width / count
-    val maxHalfHeight = (if (levels == null) 12.dp else 20.dp).toPx()
+    val maxHalfHeight = (if (levels == null) 12.dp else waveformMaxHalfHeight).toPx()
     val heights = FloatArray(count) { index ->
       val level = if (levels == null) placeholderBars[index % placeholderBars.size] else {
         val from = index * levels.size / count

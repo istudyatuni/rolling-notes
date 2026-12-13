@@ -2,6 +2,7 @@ package io.github.istudyatuni.notes.ui.main
 
 import android.Manifest
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -12,6 +13,7 @@ import io.github.istudyatuni.notes.MainActivity
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.NoteTimestamp
+import io.github.istudyatuni.notes.data.durationLabel
 import io.github.istudyatuni.notes.voice.RecordingState
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
@@ -48,6 +50,7 @@ class RecordingSessionTest {
       ui.waitUntil(10_000) { controller.state.value is RecordingState.Live }
       val live = controller.state.value as RecordingState.Live
       assertNotNull(live.runningSince)
+      button(R.string.voice_recording).assertIsDisplayed()
       val draft = runBlocking { app.voice.drafts().single() }
       pressBack()
       action(R.string.voice_return).assertIsDisplayed()
@@ -57,17 +60,21 @@ class RecordingSessionTest {
       button(R.string.voice_pause).performClick()
       val paused = controller.state.value as RecordingState.Live
       assertNull(paused.runningSince)
+      assertEquals(0, paused.peak.value)
+      button(R.string.voice_recording).assertTextEquals(durationLabel(paused.accumulated))
       pressBack()
       ui.activityRule.scenario.recreate()
       action(R.string.voice_return).assertIsDisplayed()
       assertEquals(paused.accumulated, (controller.state.value as RecordingState.Live).duration())
       assertEquals(draft, runBlocking { app.voice.drafts().single() })
       action(R.string.voice_return).performClick()
+      button(R.string.voice_recording).assertTextEquals(durationLabel(paused.accumulated))
       button(R.string.voice_resume).performClick()
       button(R.string.voice_pause).assertIsDisplayed()
       pressBack()
       action(R.string.voice_delete).performClick()
       ui.waitUntil(5_000) { controller.state.value == RecordingState.Idle }
+      button(R.string.voice_recording).assertDoesNotExist()
       runBlocking {
         assertTrue(app.voice.drafts().isEmpty())
         val roots = app.notesRepository.observeNotes(draft.groupId, draft.day).first()

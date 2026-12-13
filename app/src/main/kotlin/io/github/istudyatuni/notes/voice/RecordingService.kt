@@ -19,12 +19,16 @@ import io.github.istudyatuni.notes.MainActivity
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class RecordingService : Service() {
   private val controller get() = (application as NotesApplication).recording
   private var recorder: MediaRecorder? = null
   internal var waveform = RecordingWaveform()
     private set
+  private val mutablePeak = MutableStateFlow(0)
+  internal val peak = mutablePeak.asStateFlow()
   private val handler = Handler(Looper.getMainLooper())
   private var lastSampleAt: Long? = null
   private val sample = object : Runnable {
@@ -108,7 +112,10 @@ class RecordingService : Service() {
   private fun readPeak() {
     val previous = lastSampleAt ?: return
     val now = SystemClock.elapsedRealtime()
-    peakAmplitude()?.let { waveform.add(now - previous, it) }
+    peakAmplitude()?.let { amplitude ->
+      waveform.add(now - previous, amplitude)
+      mutablePeak.value = amplitude
+    }
     lastSampleAt = now
   }
 
@@ -116,6 +123,7 @@ class RecordingService : Service() {
     handler.removeCallbacks(sample)
     readPeak()
     lastSampleAt = null
+    mutablePeak.value = 0
   }
 
   internal fun pause() {

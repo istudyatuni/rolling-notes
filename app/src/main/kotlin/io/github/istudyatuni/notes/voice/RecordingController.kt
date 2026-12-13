@@ -15,15 +15,23 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 internal sealed interface RecordingState {
   data object Busy : RecordingState
   data object Idle : RecordingState
-  data class Live(val accumulated: Long, val runningSince: Long?) : RecordingState {
+  data class Live(
+    val draft: VoiceDraft,
+    val peak: StateFlow<Int>,
+    val accumulated: Long,
+    val runningSince: Long?,
+  ) : RecordingState {
     fun duration() = accumulated + (runningSince?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+    fun paused() = copy(accumulated = duration(), runningSince = null)
   }
+  data class Saving(val recording: Live) : RecordingState
   data class Interrupted(val duration: Long, val reason: String?) : RecordingState
   data class Failed(val reason: String) : RecordingState
 }
@@ -43,15 +51,17 @@ internal class RecordingController(private val context: Context, private val sto
 
   fun recover() {
     mutableState.value = RecordingState.Busy
-    scope.launch {
-      try {
-        val interrupted = storage.recover(current?.uuid, waveform)
-        if (interrupted == null || interrupted.draft.uuid != current?.uuid) waveform = null
-        current = interrupted?.draft
-        mutableState.value = interrupted?.let { RecordingState.Interrupted(it.durationMs, it.reason) }
-          ?: RecordingState.Idle
-      } catch (e: Exception) { failed(e) }
-    }
+    scope.launch { recoverDraft() }
+  }
+
+  private suspend fun recoverDraft() {
+    try {
+      val interrupted = storage.recover(current?.uuid, waveform)
+      if (interrupted == null || interrupted.draft.uuid != current?.uuid) waveform = null
+      current = interrupted?.draft
+      mutableState.value = interrupted?.let { RecordingState.Interrupted(it.durationMs, it.reason) }
+        ?: RecordingState.Idle
+    } catch (e: Exception) { failed(e) }
   }
 
   fun start(groupId: Long, day: LocalDate, parentId: Long?) {
@@ -89,7 +99,7 @@ internal class RecordingController(private val context: Context, private val sto
       try {
         owner.open(raw)
         waveform = owner.waveform
-        mutableState.value = RecordingState.Live(0, SystemClock.elapsedRealtime())
+        mutableState.value = RecordingState.Live(draft, owner.peak, 0, SystemClock.elapsedRealtime())
       } catch (e: Exception) {
         closeService()
         showInterrupted(draft, reason(e))
@@ -111,7 +121,7 @@ internal class RecordingController(private val context: Context, private val sto
         live.copy(runningSince = SystemClock.elapsedRealtime())
       } else {
         owner.pause()
-        RecordingState.Live(live.duration(), null)
+        live.paused()
       }
     } catch (e: Exception) { interrupt(reason(e)) }
   }
@@ -134,13 +144,15 @@ internal class RecordingController(private val context: Context, private val sto
     val draft = current ?: return
     val previous = mutableState.value
     if (previous !is RecordingState.Live && previous !is RecordingState.Interrupted) return
-    mutableState.value = RecordingState.Busy
+    mutableState.value = if (save && previous is RecordingState.Live) {
+      RecordingState.Saving(previous.paused())
+    } else RecordingState.Busy
     scope.launch {
       try {
         storage.mark(draft.uuid, if (save) DraftIntent.Save else DraftIntent.Discard)
         closeService()
         if (!save) waveform = null
-        recover()
+        recoverDraft()
       } catch (e: Exception) {
         closeService()
         showInterrupted(draft, reason(e))

@@ -90,6 +90,7 @@ import io.github.istudyatuni.notes.voice.RecordingController
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.displayName
 import io.github.istudyatuni.notes.ui.rememberReorderableListState
@@ -426,6 +427,11 @@ internal fun MainScreen(
         NotesList(
           uiState = contentState,
           record = record,
+          recording = when (recordingState) {
+            is RecordingState.Live -> recordingState
+            is RecordingState.Saving -> recordingState.recording
+            else -> null
+          },
           editorState = editorState,
           onEditorAction = onEditorAction,
           modifier = content,
@@ -544,6 +550,7 @@ private fun NotesMenu(
 @Composable
 private fun NotesList(
   record: ((Note?) -> Unit)?,
+  recording: RecordingState.Live?,
   uiState: MainScreenUiState.Content,
   editorState: NoteEditorState,
   onEditorAction: (NoteEditorAction) -> Unit,
@@ -575,6 +582,23 @@ private fun NotesList(
   val reordering = reorderState != null
   val reorderParentId = reorderState?.parentId
   val reorderingRoots = reordering && reorderParentId == null
+  val published = remember(entries, recording?.draft?.uuid) {
+    recording != null && entries.any { entry -> entry.audio.values.any { it.uuid == recording.draft.uuid } }
+  }
+  val preview = recording?.takeIf {
+    notes != null && uiState.searchQuery == null && selectionState == null && !reorderingRoots && !published
+  }
+  val recordingDay = preview?.draft?.takeIf {
+    it.parentId == null && it.groupId == uiState.group.id && (uiState.day == null || uiState.day == it.day)
+  }?.day
+  // The pending root takes the first slot of its day, including in the all-days list.
+  val rows = remember(entries, recordingDay) {
+    if (recordingDay == null) entries else buildList<NoteWithChildren?> {
+      addAll(entries)
+      val index = entries.indexOfFirst { it.note.day?.isAfter(recordingDay) != true }
+      add(if (index < 0) size else index, null)
+    }
+  }
   val reorderNotes = when {
     reorderParentId != null -> entries.firstOrNull { it.note.id == reorderParentId }?.children.orEmpty()
     reorderingRoots -> entries.map { it.note }
@@ -584,14 +608,25 @@ private fun NotesList(
     selectionState == null && it.groupId == uiState.group.id && (uiState.day == null || it.day == uiState.day)
   }
   val rootIndex = draft?.rootId?.let { rootId ->
-    notes?.indexOfFirst { entry ->
-      entry.note.id == rootId &&
+    if (notes == null) null else rows.indexOfFirst { entry ->
+      entry?.note?.id == rootId &&
         (draft.noteId == null || draft.noteId == rootId || entry.children.any { it.id == draft.noteId })
     }
   }
   val showTopEditor = draft != null && (draft.rootId == null || rootIndex == -1)
   val editorIndex = if (showTopEditor) 1 else rootIndex?.plus(1)
   val listState = rememberLazyListState()
+  LaunchedEffect(preview?.draft?.uuid) {
+    if (preview == null) return@LaunchedEffect
+    val parentId = preview.draft.parentId
+    if (recordingDay != null) {
+      val index = rows.indexOf(null)
+      listState.scrollToItem(if (index == 0) 0 else index + 1)
+    } else if (parentId != null && listState.layoutInfo.visibleItemsInfo.none { it.key == parentId }) {
+      val index = entries.indexOfFirst { it.note.id == parentId }
+      if (index >= 0) listState.scrollToItem(index + 1)
+    }
+  }
   val reorder = rememberReorderableListState(
     listState = listState,
     order = reorderNotes.map(Note::id),
@@ -607,7 +642,7 @@ private fun NotesList(
     }
   }
   val savedRootNoteId = editorState.savedRootNoteId
-  val savedRootIndex = savedRootNoteId?.let { id -> entries.indexOfFirst { it.note.id == id } } ?: -1
+  val savedRootIndex = savedRootNoteId?.let { id -> rows.indexOfFirst { it?.note?.id == id } } ?: -1
   LaunchedEffect(savedRootNoteId, savedRootIndex) {
     if (savedRootNoteId != null && savedRootIndex >= 0) {
       // Room can publish the new card after the editor closes. Override the previous card's scroll anchor.
@@ -657,7 +692,7 @@ private fun NotesList(
           CircularProgressIndicator()
         }
       }
-    } else if (notes.isEmpty() && !showTopEditor) {
+    } else if (rows.isEmpty() && !showTopEditor) {
       item {
         Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
           Text(
@@ -688,19 +723,25 @@ private fun NotesList(
         }
       }
     } else {
-      itemsIndexed(entries, key = { _, entry -> entry.note.id }) { index, entry ->
-        val day = entry.note.day
-        if (uiState.day == null && day != null && entries.getOrNull(index - 1)?.note?.day != day) {
+      itemsIndexed(rows, key = { _, entry -> entry?.note?.id ?: "recording" }) { index, entry ->
+        val day = entry?.note?.day ?: recordingDay
+        val previousDay = if (index == 0) null else rows[index - 1]?.note?.day ?: recordingDay
+        if (uiState.day == null && day != null && previousDay != day) {
           Text(
             day.format(dayFormatter),
             modifier = Modifier.padding(bottom = 8.dp),
             style = MaterialTheme.typography.titleSmall,
           )
         }
+        if (entry == null) {
+          RecordingCard(requireNotNull(preview))
+          return@itemsIndexed
+        }
         val id = entry.note.id
         NoteCard(
           entry = entry,
           onRecordChild = record?.let { start -> { start(entry.note) } },
+          childRecording = preview?.takeIf { it.draft.parentId == id },
           draft = draft?.takeIf { it.rootId == id },
           onEditorAction = onEditorAction,
           editor = editor,
