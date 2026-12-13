@@ -35,6 +35,7 @@ internal sealed interface NoteSelectionAction {
   data class Toggle(val id: Long) : NoteSelectionAction
   data object SelectAll : NoteSelectionAction
   data object Export : NoteSelectionAction
+  data class Transfer(val kind: NoteTransferKind) : NoteSelectionAction
   data object RequestDelete : NoteSelectionAction
   data object ConfirmDelete : NoteSelectionAction
   data object DismissDelete : NoteSelectionAction
@@ -51,6 +52,7 @@ internal fun List<NoteWithChildren>.noteIds(): Set<Long> = buildSet {
 internal fun NoteSelectionActions(
   state: NoteSelectionState,
   noteIds: Set<Long>,
+  canTransferGroup: Boolean,
   onAction: (NoteSelectionAction) -> Unit,
 ) {
   IconButton(
@@ -72,6 +74,21 @@ internal fun NoteSelectionActions(
           expanded = false
           onAction(NoteSelectionAction.Export)
         },
+      )
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.move_to_group)) },
+        enabled = canTransferGroup,
+        onClick = {
+          expanded = false
+          onAction(NoteSelectionAction.Transfer(NoteTransferKind.Group))
+        }
+      )
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.move_to_date)) },
+        onClick = {
+          expanded = false
+          onAction(NoteSelectionAction.Transfer(NoteTransferKind.Date))
+        }
       )
       DropdownMenuItem(
         text = { Text(stringResource(R.string.delete_note)) },

@@ -140,6 +140,42 @@ fn transfer_to_another_group_and_day_checks_source_and_preserves_children_and_ed
 }
 
 #[test]
+fn bulk_transfer_preserves_display_order_and_rolls_back_if_a_source_has_changed() {
+    let mut store = NotesStore::in_memory().unwrap();
+    let work = store.add_group("Work", "star").unwrap();
+    let existing = store.add_note(work, DAY, "Existing", CREATED).unwrap();
+    let older = store.add_note(1, DAY, "Older", CREATED).unwrap();
+    let newer = store.add_note(1, DAY, "Newer", CREATED).unwrap();
+    let child = store.add_child_note(newer, "Child", CREATED).unwrap();
+    let archive = store.add_note(1, OTHER, "Archive", CREATED).unwrap();
+
+    assert!(matches!(
+        store.transfer_root_notes(&[(newer, OTHER), (older, DAY)], 1, work, None),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(root_order(&store), vec![(newer, 2), (older, 1)]);
+    assert_eq!(store.notes(work, None).unwrap().len(), 1);
+
+    let sources = [(newer, DAY), (older, DAY), (archive, OTHER)];
+    store.transfer_root_notes(&sources, 1, work, None).unwrap();
+    assert!(store.notes(1, None).unwrap().is_empty());
+    let roots = store.notes(work, Some(DAY)).unwrap();
+    let order: Vec<_> = roots.iter().map(|tree| tree.note.id).collect();
+    assert_eq!(order, [newer, older, existing]);
+    assert_eq!(roots[0].children[0].id, child);
+    assert_eq!(store.notes(work, Some(OTHER)).unwrap()[0].note.id, archive);
+
+    store
+        .transfer_root_notes(&sources, work, work, Some(OTHER))
+        .unwrap();
+    let roots = store.notes(work, Some(OTHER)).unwrap();
+    let order: Vec<_> = roots.iter().map(|tree| tree.note.id).collect();
+    assert_eq!(order, [newer, older, archive]);
+    assert_eq!(roots[2].note.sort_order, 1);
+    assert_eq!(store.notes(work, Some(DAY)).unwrap()[0].note.id, existing);
+}
+
+#[test]
 fn imported_maximum_positions_allow_promotion_and_undo_but_reject_overflow_on_append() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("notes.db");

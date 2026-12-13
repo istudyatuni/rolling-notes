@@ -2,13 +2,17 @@ package io.github.istudyatuni.notes.ui.main
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -21,8 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerFormatter
 import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import io.github.istudyatuni.notes.R
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -72,10 +77,11 @@ internal fun NotesCalendarDialog(
   noteDays: Set<LocalDate>,
   onDismiss: () -> Unit,
   onSelectDay: (LocalDate) -> Unit,
-  confirmLabel: String = stringResource(R.string.confirm_day),
+  confirmLabel: @Composable (LocalDate) -> String = { stringResource(R.string.confirm_day) },
   canConfirmDay: (LocalDate) -> Boolean = { true },
   busy: Boolean = false,
   errorMessage: String? = null,
+  message: String? = null,
 ) {
   val locale = LocalConfiguration.current.locales[0]
   val dateFormatter = remember { DatePickerDefaults.dateFormatter() }
@@ -93,19 +99,19 @@ internal fun NotesCalendarDialog(
   val selectedDay = LocalDate.ofEpochDay(selection)
   var choosingYear by rememberSaveable { mutableStateOf(false) }
 
-  DatePickerDialog(
-    onDismissRequest = onDismiss,
-    confirmButton = {
+  CalendarDialog(
+    onDismiss = onDismiss,
+    actions = {
+      TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
       TextButton(
         onClick = { onSelectDay(selectedDay) },
         enabled = !busy && selectedDay <= today && canConfirmDay(selectedDay),
       ) {
-        Text(confirmLabel)
+        Text(confirmLabel(selectedDay))
       }
     },
-    dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
   ) {
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
       DatePickerDefaults.DatePickerTitle(
         displayMode = DisplayMode.Picker,
         modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 24.dp),
@@ -116,6 +122,9 @@ internal fun NotesCalendarDialog(
         dateFormatter = dateFormatter,
         modifier = Modifier.padding(start = 24.dp, top = 12.dp, end = 24.dp, bottom = 16.dp),
       )
+      if (message != null) {
+        Text(message, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp))
+      }
       if (errorMessage != null) {
         Text(errorMessage, modifier = Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.error)
       }
@@ -175,6 +184,38 @@ internal fun NotesCalendarDialog(
             numberFormatter = numberFormatter,
             onSelect = { selection = it.toEpochDay() },
           )
+        }
+      }
+    }
+  }
+}
+
+// DatePickerDialog caps the height at 568 dp, leaving no room for transfer warnings.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CalendarDialog(
+  onDismiss: () -> Unit,
+  actions: @Composable () -> Unit,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  BasicAlertDialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
+    Surface(
+      modifier = Modifier.width(360.dp),
+      shape = DatePickerDefaults.shape,
+      color = DatePickerDefaults.colors().containerColor,
+      tonalElevation = DatePickerDefaults.TonalElevation,
+    ) {
+      Column {
+        content()
+        FlowRow(
+          modifier = Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          actions()
         }
       }
     }

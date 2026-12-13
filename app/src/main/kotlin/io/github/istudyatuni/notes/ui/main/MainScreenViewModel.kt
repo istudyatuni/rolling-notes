@@ -10,6 +10,7 @@ import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
+import io.github.istudyatuni.notes.data.RootNoteSource
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -204,7 +205,7 @@ class MainScreenViewModel(
     val sourceDay = currentNotes().firstOrNull { it.note.id == id }?.note?.day ?: return
     requestEditorExit {
       finishSubnoteReordering()
-      mutableTransferState.value = NoteTransferState(id, content.group.id, sourceDay, kind)
+      mutableTransferState.value = NoteTransferState(listOf(RootNoteSource(id, sourceDay)), content.group.id, kind)
     }
   }
 
@@ -212,16 +213,22 @@ class MainScreenViewModel(
     mutableTransferState.update { it?.takeIf { state -> state.isMoving } }
   }
 
-  internal fun confirmTransfer(targetGroupId: Long, targetDay: LocalDate) {
+  internal fun confirmTransfer(targetGroupId: Long, targetDay: LocalDate? = null) {
     val state = transferState.value ?: return
-    if (state.isMoving || (state.sourceGroupId == targetGroupId && state.sourceDay == targetDay)) return
-    if (state.kind == NoteTransferKind.Date && (targetDay > dates.value.today || targetGroupId != state.sourceGroupId)) return
-    if (state.kind == NoteTransferKind.Group && targetDay != state.sourceDay) return
+    if (state.isMoving || state.sources.isEmpty()) return
+    when (state.kind) {
+      NoteTransferKind.Date -> if (
+        targetDay == null || targetDay > dates.value.today || targetGroupId != state.sourceGroupId ||
+        state.sources.none { it.day != targetDay }
+      ) return
+      NoteTransferKind.Group -> if (targetDay != null || targetGroupId == state.sourceGroupId) return
+    }
     val moving = state.copy(isMoving = true, failed = false)
     mutableTransferState.value = moving
     viewModelScope.launch {
       val result = try {
-        notesRepository.transferRootNote(state.noteId, state.sourceGroupId, state.sourceDay, targetGroupId, targetDay)
+        notesRepository.transferRootNotes(state.sources, state.sourceGroupId, targetGroupId, targetDay)
+        mutableSelectionState.value = null
         null
       } catch (exception: CancellationException) {
         throw exception
@@ -289,6 +296,7 @@ class MainScreenViewModel(
   }
 
   internal fun onSelectionAction(action: NoteSelectionAction) {
+    if (transferState.value != null) return
     val state = selectionState.value
     val notes = currentNotes()
     if (action == NoteSelectionAction.Start) {
@@ -328,6 +336,19 @@ class MainScreenViewModel(
           mutableExportState.value = DayExportState.Ready(content.day, content.group, notes, ids)
         }
       }
+      is NoteSelectionAction.Transfer -> {
+        val content = uiState.value as? MainScreenUiState.Content ?: return
+        if (action.kind == NoteTransferKind.Group && content.groups.size < 2) return
+        val sources = notes.mapNotNull { (note, _) ->
+          note.day?.takeIf { note.id in state.ids }?.let { RootNoteSource(note.id, it) }
+        }
+        val hasUnselectedParents = notes.any { (note, children) ->
+          note.id !in state.ids && children.any { it.id in state.ids }
+        }
+        if (sources.isNotEmpty() || hasUnselectedParents) {
+          mutableTransferState.value = NoteTransferState(sources, content.group.id, action.kind, hasUnselectedParents)
+        }
+      }
       NoteSelectionAction.RequestDelete -> {
         val ids = state.ids intersect notes.noteIds()
         if (ids.isNotEmpty()) {
@@ -359,10 +380,11 @@ class MainScreenViewModel(
   }
 
   private fun changeNotesContext(action: () -> Unit) {
-    if (selectionState.value?.isDeleting == true ||
+    if (selectionState.value?.isDeleting == true || transferState.value?.isMoving == true ||
       reorderState.value?.let { it.parentId != null && it.status == NoteReorderStatus.Moving } == true
     ) return
     requestEditorExit {
+      dismissTransfer()
       mutableSelectionState.value = null
       finishSubnoteReordering()
       action()
@@ -611,10 +633,10 @@ internal class UndoSnackbar(
 internal enum class NoteTransferKind { Group, Date }
 
 internal data class NoteTransferState(
-  val noteId: Long,
+  val sources: List<RootNoteSource>,
   val sourceGroupId: Long,
-  val sourceDay: LocalDate,
   val kind: NoteTransferKind,
+  val hasUnselectedParents: Boolean = false,
   val isMoving: Boolean = false,
   val failed: Boolean = false,
 )

@@ -186,26 +186,31 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   )
   transferState?.let { state ->
     val content = uiState as? MainScreenUiState.Content ?: return@let
+    if (state.sources.isEmpty()) {
+      SelectParentForTransferDialog(onDismiss = viewModel::dismissTransfer)
+      return@let
+    }
     when (state.kind) {
       NoteTransferKind.Group -> NoteTransferDialog(
         state = state,
         groups = content.groups.filter { it.id != state.sourceGroupId },
-        onConfirm = { viewModel.confirmTransfer(it, state.sourceDay) },
+        onConfirm = { viewModel.confirmTransfer(it) },
         onDismiss = viewModel::dismissTransfer,
       )
       NoteTransferKind.Date -> {
         val noteDays by remember(viewModel, state.sourceGroupId) { viewModel.observeNoteDays(state.sourceGroupId) }
           .collectAsStateWithLifecycle(initialValue = emptySet())
         NotesCalendarDialog(
-          day = state.sourceDay,
+          day = state.sources.first().day,
           today = content.today,
           noteDays = noteDays,
           onDismiss = viewModel::dismissTransfer,
           onSelectDay = { viewModel.confirmTransfer(state.sourceGroupId, it) },
-          confirmLabel = stringResource(R.string.confirm_note_transfer),
-          canConfirmDay = { it != state.sourceDay },
+          confirmLabel = { state.confirmLabel(it) },
+          canConfirmDay = { day -> state.sources.any { it.day != day } },
           busy = state.isMoving,
-          errorMessage = if (state.failed) stringResource(R.string.note_reorder_error) else null,
+          errorMessage = if (state.failed) stringResource(R.string.note_transfer_error) else null,
+          message = if (state.hasUnselectedParents) stringResource(R.string.transfer_unselected_parents) else null,
         )
       }
     }
@@ -319,7 +324,12 @@ internal fun MainScreen(
                   Icon(Icons.Filled.Clear, stringResource(R.string.clear_note_search))
                 }
               }
-              selectionState != null -> NoteSelectionActions(selectionState, noteIds, onSelectionAction)
+              selectionState != null -> NoteSelectionActions(
+                selectionState,
+                noteIds,
+                canTransferGroup = (uiState as? MainScreenUiState.Content)?.groups.orEmpty().size > 1,
+                onAction = onSelectionAction,
+              )
               rootReorder != null -> {
                 TextButton(onClick = onFinishReordering, enabled = rootReorder.status != NoteReorderStatus.Moving) {
                   Text(stringResource(R.string.finish_reordering))

@@ -327,31 +327,55 @@ impl NotesStore {
         target_group: i64,
         target_day: &str,
     ) -> Result<()> {
-        validate_day(source_day)?;
-        validate_day(target_day)?;
-        if source_group == target_group && source_day == target_day {
-            return Ok(());
+        self.transfer_root_notes(
+            &[(id, source_day)],
+            source_group,
+            target_group,
+            Some(target_day),
+        )
+    }
+
+    /// Moves roots in display order. When no target day is provided, each root keeps its day.
+    pub fn transfer_root_notes(
+        &mut self,
+        sources: &[(i64, &str)],
+        source_group: i64,
+        target_group: i64,
+        target_day: Option<&str>,
+    ) -> Result<()> {
+        if let Some(day) = target_day {
+            validate_day(day)?;
         }
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let order = Siblings::Roots(target_group, target_day).next_order(&tx)?;
-        let changed = tx.execute(
-            "UPDATE notes SET groupId = ?1, day = ?2, sortOrder = ?3
-            WHERE id = ?4 AND parentId IS NULL AND groupId = ?5 AND day = ?6",
-            params![
-                target_group,
-                target_day,
-                order,
-                id,
-                source_group,
-                source_day
-            ],
-        )?;
-        if changed != 1 {
-            return Err(Error::Conflict(
-                "Note no longer belongs to its original group and day",
-            ));
+        {
+            let mut update = tx.prepare_cached(
+                "UPDATE notes SET groupId = ?1, day = ?2, sortOrder = ?3
+                WHERE id = ?4 AND parentId IS NULL AND groupId = ?5 AND day = ?6",
+            )?;
+            // Each move inserts at the top, so start with the last note in display order.
+            for &(id, source_day) in sources.iter().rev() {
+                validate_day(source_day)?;
+                let day = target_day.unwrap_or(source_day);
+                if source_group == target_group && source_day == day {
+                    continue;
+                }
+                let order = Siblings::Roots(target_group, day).next_order(&tx)?;
+                let changed = update.execute(params![
+                    target_group,
+                    day,
+                    order,
+                    id,
+                    source_group,
+                    source_day
+                ])?;
+                if changed != 1 {
+                    return Err(Error::Conflict(
+                        "Note no longer belongs to its original group and day",
+                    ));
+                }
+            }
         }
         tx.commit()?;
         Ok(())

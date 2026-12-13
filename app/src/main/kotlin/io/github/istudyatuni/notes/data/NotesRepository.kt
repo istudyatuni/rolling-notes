@@ -15,6 +15,7 @@ import uniffi.rolling_notes_ffi.PromotionToken
 import uniffi.rolling_notes_ffi.StoreGroup
 import uniffi.rolling_notes_ffi.StoreNote
 import uniffi.rolling_notes_ffi.StoreNoteTree
+import uniffi.rolling_notes_ffi.StoreRootNoteSource
 import uniffi.rolling_notes_ffi.StoreTimestamp
 
 interface NotesRepository {
@@ -43,6 +44,12 @@ interface NotesRepository {
     sourceDay: LocalDate,
     targetGroupId: Long,
     targetDay: LocalDate,
+  ) = transferRootNotes(listOf(RootNoteSource(id, sourceDay)), sourceGroupId, targetGroupId, targetDay)
+  suspend fun transferRootNotes(
+    sources: List<RootNoteSource>,
+    sourceGroupId: Long,
+    targetGroupId: Long,
+    targetDay: LocalDate?,
   )
   suspend fun moveChildNote(parentId: Long, id: Long, offset: Int)
   suspend fun promoteChildNote(id: Long): NotePromotion?
@@ -51,6 +58,8 @@ interface NotesRepository {
   suspend fun deleteAudio(audio: VoiceAttachment, placeholder: String, updated: NoteTimestamp): AudioDeletion?
   suspend fun deleteNotes(ids: Set<Long>)
 }
+
+data class RootNoteSource(val id: Long, val day: LocalDate)
 
 interface AudioDeletion : Closeable {
   suspend fun undo()
@@ -170,13 +179,19 @@ internal class RustNotesRepository(
 
   override suspend fun moveRootNote(id: Long, offset: Int) = session.write { moveRootNote(id, offset) }
 
-  override suspend fun transferRootNote(
-    id: Long,
+  override suspend fun transferRootNotes(
+    sources: List<RootNoteSource>,
     sourceGroupId: Long,
-    sourceDay: LocalDate,
     targetGroupId: Long,
-    targetDay: LocalDate,
-  ) = session.write { transferRootNote(id, sourceGroupId, sourceDay.toString(), targetGroupId, targetDay.toString()) }
+    targetDay: LocalDate?,
+  ) = session.write {
+    transferRootNotes(
+      sources.map { StoreRootNoteSource(it.id, it.day.toString()) },
+      sourceGroupId,
+      targetGroupId,
+      targetDay?.toString(),
+    )
+  }
 
   override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) =
     session.write { moveChildNote(parentId, id, offset) }

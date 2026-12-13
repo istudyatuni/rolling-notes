@@ -12,6 +12,7 @@ import io.github.istudyatuni.notes.data.NotePromotion
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
+import io.github.istudyatuni.notes.data.RootNoteSource
 import io.github.istudyatuni.notes.data.VoiceAttachment
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -494,6 +495,65 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun transfersSelectedRootsAcrossDaysAndKeepsSelectionUntilSuccess() = runTest(mainDispatcher) {
+    val yesterday = today.minusDays(1)
+    val root = Note(
+      id = 10, text = "Root", createdAt = created.dateTime, createdZoneId = created.zoneId,
+      groupId = personal.id, day = today, sortOrder = 1,
+    )
+    val child = root.copy(id = 11, text = "Child", groupId = null, day = null, parentId = root.id)
+    val selectedToday = root.copy(id = 12)
+    val selectedYesterday = root.copy(id = 13, day = yesterday)
+    val sources = listOf(RootNoteSource(selectedToday.id, today), RootNoteSource(selectedYesterday.id, yesterday))
+    repository.notesForDay = { _, _ ->
+      listOf(
+        NoteWithChildren(selectedToday, emptyList()),
+        NoteWithChildren(root, listOf(child)),
+        NoteWithChildren(selectedYesterday, emptyList()),
+      )
+    }
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.showAllDays()
+      runCurrent()
+      viewModel.onSelectionAction(NoteSelectionAction.Start)
+      viewModel.onSelectionAction(NoteSelectionAction.Toggle(child.id))
+      viewModel.onSelectionAction(NoteSelectionAction.Transfer(NoteTransferKind.Date))
+      assertEquals(NoteTransferState(emptyList(), personal.id, NoteTransferKind.Date, true), viewModel.transferState.value)
+      viewModel.dismissTransfer()
+      assertEquals(setOf(child.id), viewModel.selectionState.value?.ids)
+
+      viewModel.onSelectionAction(NoteSelectionAction.Toggle(selectedYesterday.id))
+      viewModel.onSelectionAction(NoteSelectionAction.Toggle(selectedToday.id))
+      viewModel.onSelectionAction(NoteSelectionAction.Transfer(NoteTransferKind.Group))
+      assertEquals(NoteTransferState(sources, personal.id, NoteTransferKind.Group, true), viewModel.transferState.value)
+      repository.failNextWrite = true
+      viewModel.confirmTransfer(work.id)
+      runCurrent()
+      assertEquals(true, viewModel.transferState.value?.failed)
+      assertEquals(setOf(child.id, selectedToday.id, selectedYesterday.id), viewModel.selectionState.value?.ids)
+
+      repository.transfer = { moved, from, to, day ->
+        assertEquals(sources, moved)
+        assertEquals(personal.id, from)
+        assertEquals(work.id, to)
+        assertNull(day)
+      }
+      viewModel.confirmTransfer(work.id)
+      runCurrent()
+      assertNull(viewModel.transferState.value)
+      assertNull(viewModel.selectionState.value)
+      val content = viewModel.uiState.value as MainScreenUiState.Content
+      assertEquals(personal, content.group)
+      assertNull(content.day)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun onlyTheCurrentAudioSnackbarCanUndoItsDeletion() = runTest(mainDispatcher) {
     val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
     try {
@@ -535,6 +595,9 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   var deletedIds: Set<Long>? = null
     private set
   var failNextWrite = false
+  var transfer: (List<RootNoteSource>, Long, Long, LocalDate?) -> Unit = { _, _, _, _ ->
+    error("Transfer not configured")
+  }
   val restoredAudio = mutableListOf<Long>()
   val releasedAudio = mutableListOf<Long>()
   var notesForDay: (Long, LocalDate?) -> List<NoteWithChildren> = { _, _ -> emptyList() }
@@ -598,13 +661,18 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   override suspend fun moveRootNote(id: Long, offset: Int) = error("Move not configured")
   override suspend fun promoteChildNote(id: Long) = error("Promotion not configured")
   override suspend fun undoPromotion(promotion: NotePromotion) = error("Undo not configured")
-  override suspend fun transferRootNote(
-    id: Long,
+  override suspend fun transferRootNotes(
+    sources: List<RootNoteSource>,
     sourceGroupId: Long,
-    sourceDay: LocalDate,
     targetGroupId: Long,
-    targetDay: LocalDate,
-  ) = error("Transfer not configured")
+    targetDay: LocalDate?,
+  ) {
+    if (failNextWrite) {
+      failNextWrite = false
+      error("Transfer failed")
+    }
+    transfer(sources, sourceGroupId, targetGroupId, targetDay)
+  }
   override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) = error("Move not configured")
 
   override suspend fun deleteNote(id: Long) {

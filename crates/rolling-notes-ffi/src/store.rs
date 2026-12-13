@@ -91,6 +91,12 @@ pub struct StoreTimestamp {
     pub zone_id: String,
 }
 
+#[derive(uniffi::Record)]
+pub struct StoreRootNoteSource {
+    pub id: i64,
+    pub day: String,
+}
+
 impl StoreTimestamp {
     fn borrowed(&self) -> storage::Timestamp<'_> {
         storage::Timestamp {
@@ -312,6 +318,25 @@ impl NotesStore {
             &source_day,
             target_group,
             &target_day,
+        )?)
+    }
+
+    pub fn transfer_root_notes(
+        &self,
+        sources: Vec<StoreRootNoteSource>,
+        source_group: i64,
+        target_group: i64,
+        target_day: Option<String>,
+    ) -> Result<()> {
+        let sources: Vec<_> = sources
+            .iter()
+            .map(|source| (source.id, source.day.as_str()))
+            .collect();
+        Ok(lock(&self.0)?.transfer_root_notes(
+            &sources,
+            source_group,
+            target_group,
+            target_day.as_deref(),
         )?)
     }
 

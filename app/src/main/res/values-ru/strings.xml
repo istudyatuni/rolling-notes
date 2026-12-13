@@ -80,6 +80,16 @@
     <string name="move_to_group">Перенести в другую группу</string>
     <string name="move_to_date">Перенести на другую дату</string>
     <string name="confirm_note_transfer">Перенести</string>
+    <plurals name="confirm_selected_note_transfer">
+        <item quantity="one">Перенести %d заметку</item>
+        <item quantity="few">Перенести %d заметки</item>
+        <item quantity="many">Перенести %d заметок</item>
+        <item quantity="other">Перенести %d заметки</item>
+    </plurals>
+    <string name="transfer_unselected_parents">Подзаметки, выбранные без родительской заметки, останутся на месте.</string>
+    <string name="transfer_select_parent">Выберите родительские заметки для переноса</string>
+    <string name="back_to_selection">К выделению</string>
+    <string name="note_transfer_error">Не удалось выполнить перенос. Попробуйте ещё раз.</string>
     <string name="note_options">Действия с заметкой</string>
     <string name="subnote_options">Действия с подзаметкой</string>
     <string name="promote_subnote">Сделать обычной заметкой</string>

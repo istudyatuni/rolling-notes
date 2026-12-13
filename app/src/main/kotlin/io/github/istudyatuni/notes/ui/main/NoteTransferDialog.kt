@@ -22,12 +22,32 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.ui.displayName
+import java.time.LocalDate
+
+@Composable
+internal fun SelectParentForTransferDialog(onDismiss: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.transfer_select_parent)) },
+    confirmButton = {
+      TextButton(onClick = onDismiss) { Text(stringResource(R.string.back_to_selection)) }
+    },
+  )
+}
+
+@Composable
+internal fun NoteTransferState.confirmLabel(targetDay: LocalDate? = null): String {
+  if (!hasUnselectedParents) return stringResource(R.string.confirm_note_transfer)
+  val count = sources.count { it.day != targetDay }
+  return pluralStringResource(R.plurals.confirm_selected_note_transfer, count, count)
+}
 
 @Composable
 internal fun NoteTransferDialog(
@@ -36,13 +56,14 @@ internal fun NoteTransferDialog(
   onConfirm: (Long) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var selectedId by rememberSaveable(state.noteId) { mutableStateOf<Long?>(null) }
+  var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
   val destination = groups.firstOrNull { it.id == selectedId }
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(R.string.move_to_group)) },
     text = {
-      Column {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.hasUnselectedParents) Text(stringResource(R.string.transfer_unselected_parents))
         LazyColumn(Modifier.weight(1f, fill = false).selectableGroup()) {
           items(groups, key = Group::id) { group ->
             val selected = group.id == selectedId
@@ -60,7 +81,7 @@ internal fun NoteTransferDialog(
           }
         }
         if (state.failed) {
-          Text(stringResource(R.string.note_reorder_error), color = MaterialTheme.colorScheme.error)
+          Text(stringResource(R.string.note_transfer_error), color = MaterialTheme.colorScheme.error)
         }
       }
     },
@@ -69,7 +90,7 @@ internal fun NoteTransferDialog(
     },
     confirmButton = {
       TextButton(onClick = { destination?.let { onConfirm(it.id) } }, enabled = destination != null && !state.isMoving) {
-        Text(stringResource(R.string.confirm_note_transfer))
+        Text(state.confirmLabel())
       }
     },
   )
