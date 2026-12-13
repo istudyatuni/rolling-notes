@@ -277,8 +277,10 @@ internal fun MainScreen(
   val rootReorder = reorderState?.takeIf { it.parentId == null }
   val selecting = selectionState != null
   val searching = searchQuery != null
-  val daySelected = (uiState as? MainScreenUiState.Content)?.day != null
-  val notes = (uiState as? MainScreenUiState.Content)?.notes
+  val contentState = uiState as? MainScreenUiState.Content
+  val daySelected = contentState?.day != null
+  val notes = contentState?.notes
+  val browsing = !searching && contentState?.searchQuery?.active != true
   val noteIds = remember(notes, selecting) { if (selecting) notes.orEmpty().noteIds() else emptySet() }
   val keyboard = LocalSoftwareKeyboardController.current
   val focus = LocalFocusManager.current
@@ -396,8 +398,8 @@ internal fun MainScreen(
                   onStartSelection = { onSelectionAction(NoteSelectionAction.Start) },
                   onShowAllDays = onShowAllDays,
                   dayActionsEnabled = daySelected && !editorState.isWriting,
-                  canReorder = notes != null && daySelected,
-                  canSelect = !notes.isNullOrEmpty() && !editorState.isWriting,
+                  canReorder = browsing && notes != null && daySelected,
+                  canSelect = browsing && !notes.isNullOrEmpty() && !editorState.isWriting,
                 )
               }
             }
@@ -460,11 +462,8 @@ internal fun MainScreen(
         Text(stringResource(R.string.notes_load_error), textAlign = TextAlign.Center)
       }
       is MainScreenUiState.Content -> key(uiState.group.id, uiState.day) {
-        val contentState = if (uiState.searchQuery == searchQuery) uiState else {
-          uiState.copy(notes = null, searchQuery = searchQuery, matchedIds = emptySet(), searchFailed = false)
-        }
         NotesList(
-          uiState = contentState,
+          uiState = uiState,
           record = record,
           recording = when (recordingState) {
             is RecordingState.Live -> recordingState
@@ -475,7 +474,7 @@ internal fun MainScreen(
           onEditorAction = onEditorAction,
           modifier = content,
           reorderState = reorderState,
-          onStartSubnoteReordering = onStartSubnoteReordering.takeUnless { searching || editorState.isWriting },
+          onStartSubnoteReordering = onStartSubnoteReordering.takeIf { browsing && !editorState.isWriting },
           onRequestTransfer = onRequestTransfer.takeIf {
             !editorState.isWriting && reorderState?.status != NoteReorderStatus.Moving
           },
@@ -486,7 +485,7 @@ internal fun MainScreen(
           privateMode = privateMode,
           onTagTap = if (searching || searchOnTagTap) onTagTap else null,
         ) {
-          DayHeader(contentState, onSelectDay, onShiftDay, onShowToday, onShowAllDays, observeNoteDays)
+          DayHeader(uiState, onSelectDay, onShiftDay, onShowToday, onShowAllDays, observeNoteDays)
         }
       }
     }

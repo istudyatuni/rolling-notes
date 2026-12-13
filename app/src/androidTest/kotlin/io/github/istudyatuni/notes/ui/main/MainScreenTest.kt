@@ -443,6 +443,27 @@ class MainScreenTest {
   }
 
   @Test
+  fun changingTagFilterKeepsCardAndMatchCountWhileAwaitingResults() {
+    val tag = Tag(9, "Project", 0x155588)
+    val entries = listOf(NoteWithChildren(root.copy(tags = listOf(tag)), emptyList()))
+    val result = NoteSearch(filter = TagFilter.Selected(setOf(tag.id)))
+    var input by mutableStateOf(result)
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries, result, setOf(root.id)),
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+        searchQuery = input,
+        searchTags = SearchTags(listOf(TagUsage(tag, 1))),
+        onSearchFilterChange = { input = input.copy(filter = it) },
+      )
+    }
+    composeTestRule.onNode(hasText(tag.name) and !isSelected()).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch(), input) }
+    composeTestRule.onNodeWithText(root.text).assertIsDisplayed()
+    composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.search_match_count, 1)).assertIsDisplayed()
+  }
+
+  @Test
   fun tagSheetStagesSelectionAcrossNameSearchAndCancel() {
     val activity = composeTestRule.activity
     val catalog = SearchTags(listOf(TagUsage(Tag(1, "First", 0), 2), TagUsage(Tag(2, "Second", 0xffffff), 1)))

@@ -99,16 +99,19 @@ class MainScreenViewModel(
       )
     }
       .distinctUntilChanged()
-      .combine(searchQuery) { content, query -> content.copy(searchQuery = query) }
       .flatMapLatest { content ->
-        val query = content.searchQuery
-        if (query?.active != true) {
-          notesRepository.observeNotes(content.group.id, content.day).map { content.copy(notes = it) }
-        } else {
-          notesRepository.searchNotes(content.group.id, content.day, query)
-            .map { content.copy(notes = it.notes, matchedIds = it.matchedIds) }
-            .catch { emit(content.copy(searchFailed = true)) }
-        }.onStart { emit(content) }
+        // Clear the list only when entering a new notes context. Within it, replace
+        // the notes, matched IDs and their query together once the read completes.
+        searchQuery.flatMapLatest { query ->
+          val result = content.copy(searchQuery = query)
+          if (query?.active != true) {
+            notesRepository.observeNotes(content.group.id, content.day).map { result.copy(notes = it) }
+          } else {
+            notesRepository.searchNotes(content.group.id, content.day, query)
+              .map { result.copy(notes = it.notes, matchedIds = it.matchedIds) }
+              .catch { emit(result.copy(searchFailed = true)) }
+          }
+        }.onStart { emit(content.copy(searchQuery = searchQuery.value)) }
       }
       .combine<MainScreenUiState.Content, LocalDate, MainScreenUiState>(
         dates.map { it.today }.distinctUntilChanged(),

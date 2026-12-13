@@ -27,6 +27,7 @@ import java.io.ObjectOutputStream
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -109,6 +111,55 @@ class MainScreenViewModelTest {
       runCurrent()
       assertNull(viewModel.searchQuery.value)
       assertLoaded(viewModel, work, null, today)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun changingFiltersKeepsLastResultUntilReadyButChangingDayClearsIt() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    val tags = listOf(Tag(1, "First", 0), Tag(2, "Second", 0xffffff))
+    val note = Note(
+      id = 42, text = "Both", groupId = personal.id, day = today, sortOrder = 1, tags = tags,
+      createdAt = created.dateTime, createdZoneId = created.zoneId,
+    )
+    val entries = listOf(NoteWithChildren(note, emptyList()))
+    repository.catalog.value = tags.map { TagUsage(it, 1) }
+    repository.notesForDay = { _, day -> if (day == today) entries else emptyList() }
+    fun content() = viewModel.uiState.value as MainScreenUiState.Content
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.onTagTap(1)
+      runCurrent()
+      assertEquals(entries, content().notes)
+      assertEquals(setOf(note.id), content().matchedIds)
+
+      for (id in listOf(2L, 1L, 2L)) {
+        val previous = content()
+        val pending = CompletableDeferred<Unit>()
+        repository.beforeRead = { pending.await() }
+        viewModel.onTagTap(id)
+        runCurrent()
+        assertEquals(previous, content())
+        pending.complete(Unit)
+        runCurrent()
+        assertEquals(viewModel.searchQuery.value, content().searchQuery)
+        assertEquals(entries, content().notes)
+      }
+      assertEquals(NoteSearch(), content().searchQuery)
+      assertEquals(emptySet<Long>(), content().matchedIds)
+
+      val pending = CompletableDeferred<Unit>()
+      repository.beforeRead = { pending.await() }
+      viewModel.shiftDay(-1)
+      runCurrent()
+      assertEquals(today.minusDays(1), content().day)
+      assertNull(content().notes)
+      pending.complete(Unit)
+      runCurrent()
+      assertEquals(emptyList<NoteWithChildren>(), content().notes)
     } finally {
       viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
     }
@@ -737,6 +788,7 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   }
   val restoredAudio = mutableListOf<Long>()
   val releasedAudio = mutableListOf<Long>()
+  var beforeRead: suspend () -> Unit = {}
   var notesForDay: (Long, LocalDate?) -> List<NoteWithChildren> = { _, _ -> emptyList() }
   override val selectedGroupId = MutableStateFlow<Long?>(null)
   override val searchOnTagTap = MutableStateFlow(true)
@@ -778,7 +830,7 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
 
   override fun observeNotes(groupId: Long, day: LocalDate?): Flow<List<NoteWithChildren>> {
     requestedDay = groupId to day
-    return flowOf(notesForDay(groupId, day))
+    return flowOf(notesForDay(groupId, day)).onStart { beforeRead() }
   }
 
   override fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>> = flowOf(emptySet())
@@ -787,7 +839,8 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   override fun searchNotes(groupId: Long, day: LocalDate?, query: NoteSearch): Flow<NoteSearchResult> {
     requestedDay = groupId to day
     requestedSearch = query
-    return flowOf(NoteSearchResult(notesForDay(groupId, day), emptySet()))
+    val notes = notesForDay(groupId, day)
+    return flowOf(NoteSearchResult(notes, notes.mapTo(mutableSetOf()) { it.note.id })).onStart { beforeRead() }
   }
 
   override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long {
