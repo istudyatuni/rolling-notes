@@ -25,7 +25,7 @@ fn desktop_client_can_promote_undo_and_export_a_room_subnote() {
 
     let mut store = NotesStore::open(&file).unwrap();
     let before = store.notes(9, None).unwrap();
-    let hit = store.search_notes(9, None, "распис").unwrap();
+    let hit = store.search_notes(9, None, "распис", None).unwrap().trees;
     let id = hit[0].children[0].id;
     let promotion = store.promote_child_note(id).unwrap().unwrap();
     assert_eq!(store.notes(9, None).unwrap()[0].note.id, id);

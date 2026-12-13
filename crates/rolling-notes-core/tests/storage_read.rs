@@ -81,9 +81,11 @@ fn groups_days_and_trees_preserve_archive_order_and_recorded_metadata() {
 }
 
 #[test]
-fn search_filters_children_and_keeps_roots_in_archive_order() {
+fn search_keeps_context_and_marks_hits_in_archive_order() {
     let (_dir, store) = fixture();
-    let matches = store.search_notes(1, None, "КаС").unwrap();
+    let result = store.search_notes(1, None, "КаС", None).unwrap();
+    assert_eq!(result.matched_ids, [12, 10, 17, 15, 13]);
+    let matches = result.trees;
     assert_eq!(
         matches.iter().map(|t| t.note.id).collect::<Vec<_>>(),
         [12, 10, 11]
@@ -94,19 +96,136 @@ fn search_filters_children_and_keeps_roots_in_archive_order() {
     );
     assert_eq!(
         matches[2].children.iter().map(|n| n.id).collect::<Vec<_>>(),
-        [15, 13]
+        [15, 14, 13]
     );
     assert_eq!(
-        store.search_notes(1, Some(DAY), "кас").unwrap(),
+        store.search_notes(1, Some(DAY), "кас", None).unwrap().trees,
         matches[..2]
     );
     assert_eq!(
-        store.search_notes(1, None, "\"кас\":чек*").unwrap(),
+        store
+            .search_notes(1, None, "\"кас\":чек*", None)
+            .unwrap()
+            .trees,
         matches[2..]
     );
     assert!(matches[2].note.audio.is_some());
-    assert!(matches[2].children[1].audio.is_some());
-    assert!(store.search_notes(1, Some(DAY), "чек").unwrap().is_empty());
-    assert!(store.search_notes(1, None, "?!-*").unwrap().is_empty());
-    assert_eq!(store.search_notes(1, None, "OR").unwrap(), matches[1..2]);
+    assert!(matches[2].children[2].audio.is_some());
+    assert!(
+        store
+            .search_notes(1, Some(DAY), "чек", None)
+            .unwrap()
+            .trees
+            .is_empty()
+    );
+    assert!(
+        store
+            .search_notes(1, None, "?!-*", None)
+            .unwrap()
+            .trees
+            .is_empty()
+    );
+    assert_eq!(
+        store.search_notes(1, None, "OR", None).unwrap().trees,
+        matches[1..2]
+    );
+}
+
+#[test]
+fn filters_apply_to_one_record_and_return_full_context() {
+    use rolling_notes_core::storage::{TagFilter::*, Timestamp};
+    let mut store = NotesStore::in_memory().unwrap();
+    let created = Timestamp {
+        date_time: CREATED,
+        zone_id: "Asia/Tokyo",
+    };
+    let root = store.add_note(1, DAY, "Купить монитор", created).unwrap();
+    let delivery = store
+        .add_child_note(root, "Уточнить доставку", created)
+        .unwrap();
+    let size = store
+        .add_child_note(root, "Сравнить размеры", created)
+        .unwrap();
+    let oled = store
+        .add_child_note(root, "Посмотреть цены на OLED", created)
+        .unwrap();
+    let buy = store.add_tag("Покупки", 0).unwrap();
+    let tech = store.add_tag("Техника", 1).unwrap();
+    let urgent = store.add_tag("Важно", 2).unwrap();
+    store.set_note_tags(root, &[buy], &[]).unwrap();
+    store.set_note_tags(oled, &[tech, urgent], &[]).unwrap();
+    store.set_note_tags(size, &[tech], &[]).unwrap();
+    let trees = store.notes(1, None).unwrap();
+    for (text, filter, hits) in [
+        ("", All { ids: vec![buy] }, vec![root]),
+        (" ", All { ids: vec![tech] }, vec![oled, size]),
+        (
+            "",
+            All {
+                ids: vec![tech, urgent, tech],
+            },
+            vec![oled],
+        ),
+        (
+            "",
+            All {
+                ids: vec![buy, tech],
+            },
+            vec![],
+        ),
+        (
+            "",
+            Any {
+                ids: vec![buy, tech],
+            },
+            vec![root, oled, size],
+        ),
+        ("ole", All { ids: vec![urgent] }, vec![oled]),
+        ("монитор", All { ids: vec![urgent] }, vec![]),
+        ("?!", Any { ids: vec![urgent] }, vec![]),
+        ("", Untagged, vec![delivery]),
+        ("дост", Untagged, vec![delivery]),
+        ("цен", Untagged, vec![]),
+    ] {
+        let result = store.search_notes(1, None, text, Some(filter)).unwrap();
+        assert_eq!(result.matched_ids, hits);
+        if hits.is_empty() {
+            assert!(result.trees.is_empty());
+        } else {
+            assert_eq!(result.trees, trees);
+        }
+    }
+    assert!(
+        store
+            .search_notes(1, None, "", None)
+            .unwrap()
+            .trees
+            .is_empty()
+    );
+}
+
+#[test]
+fn tag_only_search_includes_audio_without_text_in_the_selected_group_and_period() {
+    use rolling_notes_core::storage::TagFilter;
+    let (dir, mut store) = fixture();
+    Connection::open(dir.path().join("notes.db"))
+        .unwrap()
+        .execute("UPDATE notes SET text = '' WHERE id = 13", [])
+        .unwrap();
+    let tag = store.add_tag("A", 0).unwrap();
+    for id in [10, 12, 13, 16] {
+        store.set_note_tags(id, &[tag], &[]).unwrap();
+    }
+    let search = |group, day| {
+        store
+            .search_notes(group, day, "", Some(TagFilter::Any { ids: vec![tag] }))
+            .unwrap()
+    };
+    assert_eq!(search(1, None).matched_ids, [12, 10, 13]);
+    assert_eq!(search(1, Some(DAY)).matched_ids, [12, 10]);
+    assert_eq!(search(2, None).matched_ids, [16]);
+    let result = search(1, Some(PREVIOUS_DAY));
+    assert_eq!(result.matched_ids, [13]);
+    let child = result.trees[0].children.last().unwrap();
+    assert!(child.text.is_empty() && child.audio.is_some());
 }

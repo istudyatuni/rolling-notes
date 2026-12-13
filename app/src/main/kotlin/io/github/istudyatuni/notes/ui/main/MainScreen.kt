@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
@@ -69,6 +70,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +78,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -90,6 +93,8 @@ import io.github.istudyatuni.notes.voice.RecordingController
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteSearch
+import io.github.istudyatuni.notes.data.TagFilter
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.ui.ReorderableItem
 import io.github.istudyatuni.notes.ui.displayName
@@ -130,6 +135,8 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   val transferState by viewModel.transferState.collectAsStateWithLifecycle()
   val exportState by viewModel.exportState.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+  val searchTags by viewModel.searchTags.collectAsStateWithLifecycle()
+  val searchOnTagTap by viewModel.searchOnTagTap.collectAsStateWithLifecycle()
   val privateMode by viewModel.privateMode.collectAsStateWithLifecycle()
   val snackbarHost = remember { SnackbarHostState() }
   val undoSnackbar by viewModel.undoSnackbar.collectAsStateWithLifecycle()
@@ -179,6 +186,10 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     selectionState = selectionState,
     onSelectionAction = viewModel::onSelectionAction,
     searchQuery = searchQuery,
+    searchTags = searchTags,
+    searchOnTagTap = searchOnTagTap,
+    onTagTap = viewModel::onTagTap,
+    onSearchFilterChange = viewModel::updateSearchFilter,
     onOpenSearch = viewModel::openSearch,
     onSearchQueryChange = viewModel::updateSearchQuery,
     onCloseSearch = viewModel::closeSearch,
@@ -248,7 +259,11 @@ internal fun MainScreen(
   onMoveNote: (Long, Int) -> Unit = { _, _ -> },
   selectionState: NoteSelectionState? = null,
   onSelectionAction: (NoteSelectionAction) -> Unit = {},
-  searchQuery: String? = null,
+  searchQuery: NoteSearch? = null,
+  searchTags: SearchTags = SearchTags(),
+  searchOnTagTap: Boolean = true,
+  onTagTap: ((Long) -> Unit)? = null,
+  onSearchFilterChange: (TagFilter) -> Unit = {},
   onOpenSearch: () -> Unit = {},
   onSearchQueryChange: (String) -> Unit = {},
   onCloseSearch: () -> Unit = {},
@@ -266,6 +281,19 @@ internal fun MainScreen(
   val notes = (uiState as? MainScreenUiState.Content)?.notes
   val noteIds = remember(notes, selecting) { if (selecting) notes.orEmpty().noteIds() else emptySet() }
   val keyboard = LocalSoftwareKeyboardController.current
+  val focus = LocalFocusManager.current
+  var filtering by rememberSaveable(searching) { mutableStateOf(false) }
+  if (searchQuery != null && filtering) {
+    TagSearchSheet(
+      initial = searchQuery.filter,
+      catalog = searchTags,
+      onApply = {
+        filtering = false
+        onSearchFilterChange(it)
+      },
+      onDismiss = { filtering = false },
+    )
+  }
   BackHandler(enabled = searching && !WindowInsets.isImeVisible, onBack = onCloseSearch)
   BackHandler(enabled = hasDraft && editorState.dialog == null && !WindowInsets.isImeVisible) {
     onEditorAction(NoteEditorAction.Back)
@@ -324,9 +352,17 @@ internal fun MainScreen(
           },
           actions = {
             when {
-              searchQuery != null -> if (searchQuery.isNotEmpty()) {
-                IconButton(onClick = { onSearchQueryChange("") }) {
-                  Icon(Icons.Filled.Clear, stringResource(R.string.clear_note_search))
+              searchQuery != null -> {
+                if (searchQuery.text.isNotEmpty()) {
+                  IconButton(onClick = { onSearchQueryChange("") }) {
+                    Icon(Icons.Filled.Clear, stringResource(R.string.clear_note_search))
+                  }
+                }
+                IconButton(onClick = {
+                  focus.clearFocus()
+                  filtering = true
+                }) {
+                  Icon(Icons.Filled.Sell, stringResource(R.string.filter_by_tags))
                 }
               }
               selectionState != null -> NoteSelectionActions(
@@ -370,6 +406,9 @@ internal fun MainScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
           ),
         )
+        if (searchQuery != null) {
+          ActiveTagFilters(searchQuery.filter, searchTags, onSearchFilterChange)
+        }
         val error = when {
           editorState.error == NoteEditorError.Promote -> R.string.promote_subnote_error
           editorState.error == NoteEditorError.UndoPromotion -> R.string.undo_promotion_error
@@ -422,7 +461,7 @@ internal fun MainScreen(
       }
       is MainScreenUiState.Content -> key(uiState.group.id, uiState.day) {
         val contentState = if (uiState.searchQuery == searchQuery) uiState else {
-          uiState.copy(notes = null, searchQuery = searchQuery, searchFailed = false)
+          uiState.copy(notes = null, searchQuery = searchQuery, matchedIds = emptySet(), searchFailed = false)
         }
         NotesList(
           uiState = contentState,
@@ -445,8 +484,9 @@ internal fun MainScreen(
           selectionState = selectionState,
           onToggleSelection = { onSelectionAction(NoteSelectionAction.Toggle(it)) },
           privateMode = privateMode,
+          onTagTap = if (searching || searchOnTagTap) onTagTap else null,
         ) {
-          DayHeader(contentState, onSelectDay, onShiftDay, onShowToday, observeNoteDays)
+          DayHeader(contentState, onSelectDay, onShiftDay, onShowToday, onShowAllDays, observeNoteDays)
         }
       }
     }
@@ -454,15 +494,19 @@ internal fun MainScreen(
 }
 
 @Composable
-private fun NotesSearchField(query: String, onQueryChange: (String) -> Unit) {
+private fun NotesSearchField(query: NoteSearch, onQueryChange: (String) -> Unit) {
   val focusRequester = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
   LaunchedEffect(focusRequester) {
-    focusRequester.requestFocus()
-    keyboard?.show()
+    if (query.filter == TagFilter.None) {
+      focusRequester.requestFocus()
+      keyboard?.show()
+    } else {
+      keyboard?.hide()
+    }
   }
   TextField(
-    value = query,
+    value = query.text,
     onValueChange = onQueryChange,
     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
     placeholder = { Text(stringResource(R.string.search_notes)) },
@@ -563,6 +607,7 @@ private fun NotesList(
   selectionState: NoteSelectionState?,
   onToggleSelection: (Long) -> Unit,
   privateMode: Boolean,
+  onTagTap: ((Long) -> Unit)?,
   header: @Composable () -> Unit,
 ) {
   val notes = uiState.notes
@@ -696,7 +741,7 @@ private fun NotesList(
       item {
         Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
           Text(
-            text = if (uiState.searchQuery.isNullOrBlank()) {
+            text = if (uiState.searchQuery?.active != true) {
               val message = if (uiState.day == null) R.string.empty_group else R.string.empty_notes
               stringResource(message, uiState.group.displayName())
             } else {
@@ -747,7 +792,9 @@ private fun NotesList(
           editor = editor,
           selection = selectionState,
           onToggleSelection = onToggleSelection,
-          showMatchingChildren = !uiState.searchQuery.isNullOrBlank(),
+          query = uiState.searchQuery,
+          matchedIds = uiState.matchedIds,
+          onTagTap = onTagTap,
           revealedNoteIds = revealedNoteIds,
           onToggleVisibility = toggleNoteVisibility,
           onReorderChildren = onStartSubnoteReordering?.let { start -> { start(id) } },

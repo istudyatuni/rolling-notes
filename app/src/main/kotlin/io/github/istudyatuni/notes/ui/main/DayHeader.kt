@@ -44,6 +44,7 @@ internal fun DayHeader(
   onSelectDay: (LocalDate) -> Unit,
   onShiftDay: (Long) -> Unit,
   onShowToday: () -> Unit,
+  onShowAllDays: () -> Unit,
   observeNoteDays: (Long) -> Flow<Set<LocalDate>>,
 ) {
   val formatter = rememberDayFormatter()
@@ -84,7 +85,20 @@ internal fun DayHeader(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Box(Modifier.weight(1f)) {
-        state.notes?.let { NoteCount(it) }
+        state.notes?.let {
+          if (state.searchQuery?.active == true) {
+            Text(
+              stringResource(R.string.search_match_count, state.matchedIds.size),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            NoteCount(it)
+          }
+        }
+      }
+      if (state.searchQuery != null && state.day != null) {
+        TextButton(onClick = onShowAllDays) { Text(stringResource(R.string.search_all_days)) }
       }
       if (state.day != state.today) {
         TextButton(onClick = onShowToday) { Text(stringResource(R.string.today)) }

@@ -31,7 +31,7 @@ class NotesMigrationTest {
       execSQL("""INSERT INTO notes(id, text, createdAt, createdZoneId, parentId, sortOrder)
         VALUES (12, 'Legacy subnote', '2026-11-26T12:01:00Z', 'UTC', 11, 1)""")
     }) { repository ->
-      val hit = repository.searchNotes(1, day, "Legacy").first().single()
+      val hit = repository.searchNotes(1, day, NoteSearch("Legacy")).first().notes.single()
       assertEquals("Parent", hit.note.text)
       assertEquals(12L, hit.children.single().id)
       assertTrue(repository.voice.drafts().isEmpty())
@@ -72,7 +72,7 @@ class NotesMigrationTest {
     }) { repository ->
       val voice = repository.voice
       voice.collectOrphans()
-      val hit = repository.searchNotes(1, day, "Parent").first().single()
+      val hit = repository.searchNotes(1, day, NoteSearch("Parent")).first().notes.single()
       assertEquals(VoiceAttachment(existing, 11, 232, waveform.map { it.toInt() and 255 }), hit.audio[11L])
       assertArrayEquals(existingFile, voice.files.file(existing, "m4a").readBytes())
 

@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
@@ -23,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -77,6 +80,25 @@ internal fun SettingsScreen(
 }
 
 @Composable
+internal fun TagOptionsScreen(
+  searchOnTagTap: Boolean,
+  onSearchOnTagTapChange: (Boolean) -> Unit,
+  onManageTags: () -> Unit,
+  onBack: () -> Unit,
+) {
+  UpdateSettingsToolbar(R.string.tags, onBack)
+  SettingsList {
+    SettingsItem(
+      title = R.string.search_on_tag_tap,
+      icon = Icons.Filled.Search,
+      checked = searchOnTagTap,
+      onClick = { onSearchOnTagTapChange(!searchOnTagTap) },
+    )
+    SettingsItem(title = R.string.manage_tags, icon = Icons.Filled.Sell, onClick = onManageTags)
+  }
+}
+
+@Composable
 internal fun AppearanceSettingsScreen(onBack: () -> Unit, onOpenLanguage: () -> Unit) {
   UpdateSettingsToolbar(R.string.appearance_settings, onBack)
   SettingsList {
@@ -103,15 +125,21 @@ private fun SettingsItem(
   @StringRes title: Int,
   @StringRes description: Int? = null,
   icon: ImageVector,
+  checked: Boolean? = null,
   onClick: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
+  val action = if (checked == null) {
+    Modifier.clickable(role = Role.Button, onClick = onClick)
+  } else {
+    Modifier.toggleable(checked, role = Role.Switch) { onClick() }
+  }
   Row(
     modifier = Modifier.fillMaxWidth()
       .heightIn(min = 88.dp)
       .clip(MaterialTheme.shapes.medium)
       .background(colors.surfaceContainerHigh)
-      .clickable(role = Role.Button, onClick = onClick)
+      .then(action)
       .padding(horizontal = 16.dp, vertical = 12.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -123,6 +151,7 @@ private fun SettingsItem(
         Text(stringResource(description), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
       }
     }
+    if (checked != null) Switch(checked = checked, onCheckedChange = null)
   }
 }
 

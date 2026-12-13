@@ -8,6 +8,9 @@ import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.NoteSearch
+import io.github.istudyatuni.notes.data.TagFilter
+import io.github.istudyatuni.notes.data.TagUsage
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
@@ -59,8 +62,12 @@ class MainScreenViewModel(
   private val mutableExportState = MutableStateFlow<DayExportState?>(null)
   internal val exportState: StateFlow<DayExportState?> = mutableExportState.asStateFlow()
   internal val markdownExportOptions = notesRepository.markdownExportOptions
-  private val mutableSearchQuery = MutableStateFlow<String?>(null)
-  internal val searchQuery: StateFlow<String?> = mutableSearchQuery.asStateFlow()
+  internal val searchOnTagTap = notesRepository.searchOnTagTap
+  private val mutableSearchQuery = MutableStateFlow<NoteSearch?>(null)
+  internal val searchQuery = mutableSearchQuery.asStateFlow()
+  private val mutableSearchTags = MutableStateFlow(SearchTags())
+  internal val searchTags = mutableSearchTags.asStateFlow()
+  private var searchTagsJob: Job? = null
   private var exportJob: Job? = null
   private val dates = MutableStateFlow(currentDate().let { today ->
     val allDays = savedStateHandle.get<Boolean>(ALL_DAYS_KEY) == true
@@ -95,11 +102,11 @@ class MainScreenViewModel(
       .combine(searchQuery) { content, query -> content.copy(searchQuery = query) }
       .flatMapLatest { content ->
         val query = content.searchQuery
-        if (query.isNullOrBlank()) {
+        if (query?.active != true) {
           notesRepository.observeNotes(content.group.id, content.day).map { content.copy(notes = it) }
         } else {
           notesRepository.searchNotes(content.group.id, content.day, query)
-            .map { content.copy(notes = it) }
+            .map { content.copy(notes = it.notes, matchedIds = it.matchedIds) }
             .catch { emit(content.copy(searchFailed = true)) }
         }.onStart { emit(content) }
       }
@@ -153,21 +160,50 @@ class MainScreenViewModel(
     }
   }
 
-  internal fun openSearch() {
+  internal fun openSearch() = openSearch(NoteSearch())
+
+  internal fun onTagTap(id: Long) {
+    val query = searchQuery.value
+    if (query != null) {
+      updateSearchFilter(query.filter.toggle(id))
+    } else if (searchOnTagTap.value) {
+      openSearch(NoteSearch(filter = TagFilter.Selected(setOf(id))))
+    }
+  }
+
+  private fun openSearch(initial: NoteSearch) {
     if (uiState.value !is MainScreenUiState.Content || searchQuery.value != null ||
       selectionState.value != null || reorderBlocksOtherModes
     ) return
     requestEditorExit {
       finishSubnoteReordering()
-      mutableSearchQuery.value = ""
+      mutableSearchQuery.value = initial
+      searchTagsJob = viewModelScope.launch {
+        notesRepository.observeTags()
+          .catch { mutableSearchTags.value = SearchTags(failed = true) }
+          .collect { tags ->
+            val ids = tags.mapTo(mutableSetOf()) { it.tag.id }
+            mutableSearchQuery.update { it?.copy(filter = it.filter.retain(ids)) }
+            mutableSearchTags.value = SearchTags(tags)
+          }
+      }
     }
   }
 
   internal fun updateSearchQuery(query: String) {
-    mutableSearchQuery.update { it?.let { query } }
+    mutableSearchQuery.update { it?.copy(text = query) }
+  }
+
+  internal fun updateSearchFilter(filter: TagFilter) {
+    val tags = searchTags.value.tags
+    val valid = if (tags == null) filter else filter.retain(tags.mapTo(mutableSetOf()) { it.tag.id })
+    mutableSearchQuery.update { it?.copy(filter = valid) }
   }
 
   internal fun closeSearch() {
+    searchTagsJob?.cancel()
+    searchTagsJob = null
+    mutableSearchTags.value = SearchTags()
     mutableSearchQuery.value = null
   }
 
@@ -702,6 +738,8 @@ internal sealed interface DayExportState {
   ) : DayExportState
 }
 
+internal data class SearchTags(val tags: List<TagUsage>? = null, val failed: Boolean = false)
+
 private data class DaySelection(val today: LocalDate, val day: LocalDate? = today)
 
 sealed interface MainScreenUiState {
@@ -715,7 +753,8 @@ sealed interface MainScreenUiState {
     val day: LocalDate?,
     val today: LocalDate,
     val notes: List<NoteWithChildren>? = null,
-    val searchQuery: String? = null,
+    val searchQuery: NoteSearch? = null,
+    val matchedIds: Set<Long> = emptySet(),
     val searchFailed: Boolean = false,
   ) : MainScreenUiState
 }

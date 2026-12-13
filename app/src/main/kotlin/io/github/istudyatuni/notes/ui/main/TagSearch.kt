@@ -1,0 +1,180 @@
+package io.github.istudyatuni.notes.ui.main
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.TagFilter
+import io.github.istudyatuni.notes.ui.TagChip
+
+@StringRes
+private fun modeLabel(any: Boolean, compact: Boolean = false) = when {
+  any -> R.string.match_any_tag
+  compact -> R.string.match_all_tags_short
+  else -> R.string.match_all_tags
+}
+
+@Composable
+internal fun ActiveTagFilters(filter: TagFilter, catalog: SearchTags, onChange: (TagFilter) -> Unit) {
+  if (filter == TagFilter.None) return
+  val remove = stringResource(R.string.remove_tag_filter)
+  Row(
+    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+      .padding(horizontal = 16.dp).padding(bottom = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    if (filter is TagFilter.Selected) {
+      Row(
+        Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (catalog.tags == null && !catalog.failed) CircularProgressIndicator(Modifier.size(24.dp))
+        catalog.tags?.forEach { (tag, _) ->
+          if (tag.id in filter.ids) {
+            TagChip(tag.name, tag.color, Modifier.widthIn(max = 220.dp), onClickLabel = remove) {
+              onChange(filter.toggle(tag.id))
+            }
+          }
+        }
+        if (catalog.failed) {
+          TextButton(onClick = { onChange(TagFilter.None) }) { Text(stringResource(R.string.reset_tags)) }
+        }
+      }
+      if (filter.ids.size > 1) {
+        Text(
+          stringResource(modeLabel(filter.matchAny, compact = true)),
+          modifier = Modifier.clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button) { onChange(filter.copy(matchAny = !filter.matchAny)) }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    } else {
+      TagChip(
+        stringResource(R.string.untagged), MaterialTheme.colorScheme.secondaryContainer.toArgb(),
+        Modifier.padding(vertical = 6.dp), onClickLabel = remove,
+      ) { onChange(TagFilter.None) }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TagSearchSheet(
+  initial: TagFilter,
+  catalog: SearchTags,
+  onApply: (TagFilter) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var draft by rememberSaveable { mutableStateOf(initial) }
+  var query by rememberSaveable { mutableStateOf("") }
+  val tags = catalog.tags
+  val filter = remember(tags, draft) {
+    if (tags == null) draft else draft.retain(tags.mapTo(mutableSetOf()) { it.tag.id })
+  }
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+  ) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.tags), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        TextButton(onClick = { onApply(filter) }) { Text(stringResource(R.string.apply_tags)) }
+      }
+      TagSearchField(query, R.string.search_tags) { query = it }
+      Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        FilterChip(
+          selected = filter == TagFilter.Untagged,
+          onClick = { draft = if (filter == TagFilter.Untagged) TagFilter.None else TagFilter.Untagged },
+          label = { Text(stringResource(R.string.untagged)) },
+        )
+        TextButton(onClick = { draft = TagFilter.None }, enabled = filter != TagFilter.None) {
+          Text(stringResource(R.string.reset_tags))
+        }
+      }
+      if (filter is TagFilter.Selected && filter.ids.size > 1) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+          for (index in 0..1) {
+            val any = index == 1
+            SegmentedButton(
+              selected = filter.matchAny == any,
+              onClick = { draft = filter.copy(matchAny = any) },
+              shape = SegmentedButtonDefaults.itemShape(index, 2),
+            ) { Text(stringResource(modeLabel(any))) }
+          }
+        }
+      }
+      if (tags == null) {
+        if (catalog.failed) Text(stringResource(R.string.tag_load_error), color = MaterialTheme.colorScheme.error)
+        else CircularProgressIndicator(Modifier.padding(16.dp))
+        return@Column
+      }
+      val options = remember(tags, query) {
+        val term = query.trim()
+        tags.filter { it.tag.name.contains(term, ignoreCase = true) }
+      }
+      LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(vertical = 8.dp)) {
+        if (options.isEmpty()) item { Text(stringResource(R.string.no_matching_tags)) }
+        items(options, key = { it.tag.id }) { (tag, count) ->
+          val selected = filter is TagFilter.Selected && tag.id in filter.ids
+          Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+              .toggleable(selected, role = Role.Checkbox) { draft = filter.toggle(tag.id) }
+              .padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(Modifier.weight(1f)) { TagChip(tag.name, tag.color, filled = selected) }
+            Text(
+              stringResource(R.string.tag_usage, count),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+  }
+}

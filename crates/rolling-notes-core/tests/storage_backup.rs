@@ -122,8 +122,9 @@ fn imports_legacy_children_first_and_exports_compact_v1() {
     let mut f = Fixture::new();
     let tree = f
         .store
-        .search_notes(7, None, "распис")
+        .search_notes(7, None, "распис", None)
         .unwrap()
+        .trees
         .pop()
         .unwrap();
     assert_eq!(tree.note.id, 11);
@@ -280,7 +281,7 @@ fn invalid_archives_rollback_tables_fts_and_files() {
         );
         assert_eq!(f.store.notes(7, None).unwrap(), snapshot, "{name}");
         assert_eq!(
-            f.store.search_notes(7, None, "распис").unwrap(),
+            f.store.search_notes(7, None, "распис", None).unwrap().trees,
             snapshot,
             "{name}"
         );

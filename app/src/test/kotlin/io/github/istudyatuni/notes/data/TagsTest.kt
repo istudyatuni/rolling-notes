@@ -14,9 +14,33 @@ import uniffi.rolling_notes_ffi.NewTag as StoreNewTag
 import uniffi.rolling_notes_ffi.NotesStore
 import uniffi.rolling_notes_ffi.StoreTag
 import uniffi.rolling_notes_ffi.StoreTimestamp
+import uniffi.rolling_notes_ffi.TagFilter as StoreTagFilter
 
 class TagsTest {
   @get:Rule val folder = TemporaryFolder()
+
+  @Test
+  fun searchPassesTagConditionsAndDirectHitsAcrossUniFFI() {
+    val created = StoreTimestamp("2026-12-01T10:00Z", "UTC")
+    NotesStore(folder.newFile().path, folder.newFolder().path).use { store ->
+      val root = store.addNote(1, "2026-12-01", "Root", created)
+      val child = store.addChildNote(root, "Child", created)
+      val sibling = store.addChildNote(root, "Other", created)
+      val one = store.addTag("One", 0x001234)
+      val two = store.addTag("Two", 0xffffff)
+      store.setNoteTags(root, listOf(one), emptyList())
+      store.setNoteTags(child, listOf(one, two), emptyList())
+      val both = StoreTagFilter.All(listOf(one, two))
+      val result = store.searchNotes(1, null, "", both)
+      assertEquals(listOf(child), result.matchedIds)
+      assertEquals(store.notes(1, null), result.trees)
+      assertTrue(store.searchNotes(1, null, "Root", both).trees.isEmpty())
+      val either = StoreTagFilter.Any(listOf(one, two))
+      assertEquals(listOf(root, child), store.searchNotes(1, null, "", either).matchedIds)
+      assertEquals(listOf(sibling), store.searchNotes(1, null, "oth", StoreTagFilter.Untagged).matchedIds)
+      assertEquals(listOf(root), store.searchNotes(1, null, "ro", null).matchedIds)
+    }
+  }
 
   @Test
   fun readsSharedTagsAfterReopeningAndUpdatesOnlyAssignedNotes() {

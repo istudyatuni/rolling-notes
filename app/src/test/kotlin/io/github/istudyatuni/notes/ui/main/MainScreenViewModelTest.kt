@@ -10,6 +10,9 @@ import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NotePromotion
+import io.github.istudyatuni.notes.data.NoteSearch
+import io.github.istudyatuni.notes.data.NoteSearchResult
+import io.github.istudyatuni.notes.data.TagFilter
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.NotesRepository
@@ -68,10 +71,110 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun tagSearchFollowsGroupDayAndCatalogChangesWithoutLosingTextOrMode() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    val one = TagUsage(Tag(1, "One", 0x001234), 1)
+    val two = TagUsage(Tag(2, "Two", 0xffffff), 1)
+    repository.catalog.value = listOf(one, two)
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.selectDay(today.minusDays(1))
+      runCurrent()
+      viewModel.onTagTap(1)
+      runCurrent()
+      assertEquals(personal.id to today.minusDays(1), repository.requestedDay)
+      assertEquals(NoteSearch(filter = TagFilter.Selected(setOf(1))), repository.requestedSearch)
+      viewModel.updateSearchQuery("монитор")
+      viewModel.onTagTap(2)
+      runCurrent()
+      val all = TagFilter.Selected(setOf(1L, 2L))
+      assertEquals(NoteSearch("монитор", all), repository.requestedSearch)
+      val any = all.copy(matchAny = true)
+      viewModel.updateSearchFilter(any)
+      viewModel.showAllDays()
+      viewModel.selectGroup(work.id)
+      runCurrent()
+      assertEquals(work.id to null, repository.requestedDay)
+      assertEquals(NoteSearch("монитор", any), repository.requestedSearch)
+      val renamed = one.copy(tag = Tag(1, "Renamed", 0xff0000))
+      repository.catalog.value = listOf(renamed)
+      runCurrent()
+      assertEquals(listOf(renamed), viewModel.searchTags.value.tags)
+      assertEquals(NoteSearch("монитор", any.copy(ids = setOf(1))), repository.requestedSearch)
+      repository.catalog.value = emptyList()
+      runCurrent()
+      assertEquals(NoteSearch("монитор"), repository.requestedSearch)
+      viewModel.closeSearch()
+      runCurrent()
+      assertNull(viewModel.searchQuery.value)
+      assertLoaded(viewModel, work, null, today)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun disablingTagSearchShortcutStillAllowsTogglingTagsInOpenSearch() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    repository.catalog.value = listOf(TagUsage(Tag(1, "One", 0x112233), 1))
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      repository.setSearchOnTagTap(false)
+      viewModel.onTagTap(1)
+      assertNull(viewModel.searchQuery.value)
+      viewModel.openSearch()
+      viewModel.updateSearchFilter(TagFilter.Untagged)
+      runCurrent()
+      assertEquals(NoteSearch(filter = TagFilter.Untagged), repository.requestedSearch)
+      viewModel.onTagTap(1)
+      runCurrent()
+      assertEquals(NoteSearch(filter = TagFilter.Selected(setOf(1))), repository.requestedSearch)
+      viewModel.onTagTap(1)
+      runCurrent()
+      assertEquals(NoteSearch(), viewModel.searchQuery.value)
+      assertEquals(NoteSearch(), (viewModel.uiState.value as MainScreenUiState.Content).searchQuery)
+      assertEquals(emptyList<NoteWithChildren>(), (viewModel.uiState.value as MainScreenUiState.Content).notes)
+      viewModel.onTagTap(1)
+      assertEquals(NoteSearch(filter = TagFilter.Selected(setOf(1))), viewModel.searchQuery.value)
+      viewModel.closeSearch()
+      viewModel.onTagTap(1)
+      assertNull(viewModel.searchQuery.value)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun tagTapWaitsForUnsavedDraftDecision() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    repository.catalog.value = listOf(TagUsage(Tag(1, "One", 0), 1))
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Draft"))
+      viewModel.onTagTap(1)
+      assertEquals(NoteEditorDialog.UnsavedChanges, viewModel.editorState.value.dialog)
+      assertNull(viewModel.searchQuery.value)
+      viewModel.onEditorAction(NoteEditorAction.DismissDialog)
+      assertEquals("Draft", viewModel.editorState.value.draft?.text)
+      viewModel.onTagTap(1)
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals("Draft", repository.added?.text)
+      assertEquals(NoteSearch(filter = TagFilter.Selected(setOf(1))), repository.requestedSearch)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun pickerDoesNotWriteUntilConfirmedAndTargetsOnlyTheSelectedSubnote() = runTest(mainDispatcher) {
     val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
     val tag = Tag(23, "One", 0x123456)
-    repository.catalog = listOf(TagUsage(tag, 1))
+    repository.catalog.value = listOf(TagUsage(tag, 1))
     val child = Note(
       id = 12, text = "Child", parentId = 11, sortOrder = 1, tags = listOf(tag),
       createdAt = created.dateTime, createdZoneId = created.zoneId,
@@ -636,6 +739,11 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
   val releasedAudio = mutableListOf<Long>()
   var notesForDay: (Long, LocalDate?) -> List<NoteWithChildren> = { _, _ -> emptyList() }
   override val selectedGroupId = MutableStateFlow<Long?>(null)
+  override val searchOnTagTap = MutableStateFlow(true)
+  override fun setSearchOnTagTap(enabled: Boolean) {
+    searchOnTagTap.value = enabled
+  }
+
   override val privateMode = MutableStateFlow(false)
   override val markdownExportOptions = MutableStateFlow(MarkdownExportOptions())
 
@@ -651,8 +759,8 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
     selectedGroupId.value = id
   }
 
-  var catalog = emptyList<TagUsage>()
-  override fun observeTags(): Flow<List<TagUsage>> = flowOf(catalog)
+  val catalog = MutableStateFlow(emptyList<TagUsage>())
+  override fun observeTags(): Flow<List<TagUsage>> = catalog
   override suspend fun addTag(name: String, color: Int): Long = error("Not used by this screen")
   override suspend fun updateTag(id: Long, name: String, color: Int): Unit = error("Not used by this screen")
   override suspend fun deleteTag(id: Long): Unit = error("Not used by this screen")
@@ -675,8 +783,12 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
 
   override fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>> = flowOf(emptySet())
 
-  override fun searchNotes(groupId: Long, day: LocalDate?, query: String): Flow<List<NoteWithChildren>> =
-    error("Search not configured")
+  var requestedSearch: NoteSearch? = null
+  override fun searchNotes(groupId: Long, day: LocalDate?, query: NoteSearch): Flow<NoteSearchResult> {
+    requestedDay = groupId to day
+    requestedSearch = query
+    return flowOf(NoteSearchResult(notesForDay(groupId, day), emptySet()))
+  }
 
   override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long {
     if (failNextWrite) {

@@ -1,8 +1,9 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
 use regex::Regex;
-use rusqlite::{Params, Row, params};
+use rusqlite::{Params, Row, ToSql, params};
 
 use super::{NotesStore, Result, Tag};
 use crate::markdown::{MarkdownEntry, MarkdownNote};
@@ -43,6 +44,18 @@ pub struct Note {
 pub struct NoteTree {
     pub note: Note,
     pub children: Vec<Note>,
+}
+
+pub enum TagFilter {
+    Untagged,
+    All { ids: Vec<i64> },
+    Any { ids: Vec<i64> },
+}
+
+#[derive(Default, Debug)]
+pub struct SearchResult {
+    pub trees: Vec<NoteTree>,
+    pub matched_ids: Vec<i64>,
 }
 
 impl From<Note> for MarkdownNote {
@@ -101,23 +114,22 @@ impl NotesStore {
 
     /// All roots in the chosen group/day, or across the group when day is absent.
     pub fn notes(&self, group_id: i64, day: Option<&str>) -> Result<Vec<NoteTree>> {
-        self.read_trees(
-            "visible(id, rootId) AS (
-                SELECT id, id FROM roots
-                UNION ALL
-                SELECT child.id, roots.id FROM roots JOIN notes AS child ON child.parentId = roots.id
-            )",
-            params![group_id, day],
-        )
+        Ok(self
+            .read_trees(
+                "visible AS (SELECT id, rootId, 0 AS matched FROM scoped)",
+                params![group_id, day],
+            )?
+            .trees)
     }
 
-    /// A matching child includes its root as context. Only matched children are returned.
+    /// Return full trees for context, with each direct hit listed once in display order.
     pub fn search_notes(
         &self,
         group_id: i64,
         day: Option<&str>,
         query: &str,
-    ) -> Result<Vec<NoteTree>> {
+        filter: Option<TagFilter>,
+    ) -> Result<SearchResult> {
         // Same word and prefix rules as the Android repository. Quoting each token also
         // treats FTS operators in user input as search terms.
         static WORD: LazyLock<Regex> =
@@ -129,30 +141,74 @@ impl NotesStore {
             }
             write!(expression, "\"{}*\"", token.as_str()).unwrap();
         }
-        if expression.is_empty() {
-            return Ok(vec![]);
+        let mut args: Vec<&dyn ToSql> = vec![&group_id, &day];
+        let mut conditions = Vec::new();
+        if !query.trim().is_empty() {
+            if expression.is_empty() {
+                return Ok(SearchResult::default());
+            }
+            args.push(&expression);
+            conditions.push("s.id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)");
+        }
+        let ids_json;
+        let required;
+        match &filter {
+            Some(TagFilter::Untagged) => {
+                conditions.push("NOT EXISTS (SELECT 1 FROM note_tags WHERE noteId = s.id)");
+            }
+            Some(TagFilter::All { ids } | TagFilter::Any { ids }) if !ids.is_empty() => {
+                // One bound parameter keeps large selections below SQLite's variable limit.
+                let ids = ids.iter().collect::<BTreeSet<_>>();
+                ids_json = serde_json::to_string(&ids)?;
+                args.push(&ids_json);
+                if matches!(filter, Some(TagFilter::Any { .. })) || ids.len() == 1 {
+                    conditions.push(
+                        "EXISTS (SELECT 1 FROM note_tags WHERE noteId = s.id
+                                 AND tagId IN (SELECT value FROM json_each(?)))",
+                    );
+                } else {
+                    required = ids.len() as i64;
+                    args.push(&required);
+                    conditions.push(
+                        "(SELECT COUNT(*) FROM note_tags WHERE noteId = s.id
+                          AND tagId IN (SELECT value FROM json_each(?))) = ?",
+                    );
+                }
+            }
+            _ => {}
+        }
+        if conditions.is_empty() {
+            return Ok(SearchResult::default());
         }
         self.read_trees(
-            "hits(id, rootId) AS (
-                SELECT n.id, roots.id FROM notes_fts JOIN notes AS n ON n.id = notes_fts.rowid
-                JOIN roots ON roots.id = COALESCE(n.parentId, n.id)
-                WHERE notes_fts MATCH ?3
+            &format!(
+                "hits AS MATERIALIZED (
+                SELECT s.id, s.rootId FROM scoped s WHERE {}
             ),
-            visible(id, rootId) AS (
-                SELECT id, rootId FROM hits UNION SELECT rootId, rootId FROM hits
+            visible AS (
+                SELECT s.id, s.rootId, hits.id IS NOT NULL AS matched
+                FROM scoped s LEFT JOIN hits ON hits.id = s.id
+                WHERE s.rootId IN (SELECT rootId FROM hits)
             )",
-            params![group_id, day, expression],
+                conditions.join(" AND ")
+            ),
+            args.as_slice(),
         )
     }
 
     // The entire tree (including attachments) is read in one SQLite snapshot.
-    fn read_trees(&self, visible_rows: &str, params: impl Params) -> Result<Vec<NoteTree>> {
+    fn read_trees(&self, visible_rows: &str, params: impl Params) -> Result<SearchResult> {
         let sql = format!(
             "WITH roots AS (
                 SELECT id, day, sortOrder FROM notes WHERE groupId = ?1 AND (?2 IS NULL OR day = ?2)
             ),
+            scoped(id, rootId) AS (
+                SELECT id, id FROM roots
+                UNION ALL
+                SELECT child.id, roots.id FROM roots JOIN notes AS child ON child.parentId = roots.id
+            ),
             {visible_rows}
-            SELECT visible.rootId, n.*, a.uuid, a.durationMs, a.waveform,
+            SELECT visible.rootId, visible.matched, n.*, a.uuid, a.durationMs, a.waveform,
                    t.id AS tagId, t.name AS tagName, t.color AS tagColor
             FROM visible JOIN roots ON roots.id = visible.rootId
             JOIN notes AS n ON n.id = visible.id
@@ -163,12 +219,16 @@ impl NotesStore {
         );
         let mut stmt = self.connection.prepare(&sql)?;
         let mut rows = stmt.query(params)?;
+        let mut matched_ids = vec![];
         let mut trees: Vec<NoteTree> = Vec::new();
         // Rows for one note are adjacent, one per tag (or one NULL row).
         let mut current: Option<&mut Note> = None;
         while let Some(row) = rows.next()? {
             let id: i64 = row.get("id")?;
             if current.as_ref().is_none_or(|n| n.id != id) {
+                if row.get("matched")? {
+                    matched_ids.push(id);
+                }
                 let note = read_note(row)?;
                 current = Some(if row.get::<_, i64>("rootId")? == id {
                     trees.push(NoteTree {
@@ -190,7 +250,7 @@ impl NotesStore {
                 });
             }
         }
-        Ok(trees)
+        Ok(SearchResult { trees, matched_ids })
     }
 }
 

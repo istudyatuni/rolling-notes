@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -34,6 +36,7 @@ import io.github.istudyatuni.notes.ui.settings.BackupSettingsViewModel
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsViewModel
 import io.github.istudyatuni.notes.ui.settings.SettingsScreen
+import io.github.istudyatuni.notes.ui.settings.TagOptionsScreen
 import io.github.istudyatuni.notes.ui.settings.TagSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.TagSettingsViewModel
 import io.github.istudyatuni.notes.ui.theme.RollingNotesTheme
@@ -44,7 +47,7 @@ class SettingsRootFragment : Fragment() {
     return settingsContent(R.id.settings_root_body) {
       SettingsScreen(
         onBack = activity::closeSettings,
-        onOpenTags = { activity.openSection(TagSettingsFragment::class.java) },
+        onOpenTags = { activity.openSection(TagOptionsFragment::class.java) },
         onOpenGroups = { activity.openSection(GroupSettingsFragment::class.java) },
         onOpenBackup = { activity.openSection(BackupSettingsFragment::class.java) },
         onOpenAppearance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -52,6 +55,22 @@ class SettingsRootFragment : Fragment() {
         } else {
           null
         },
+      )
+    }
+  }
+}
+
+class TagOptionsFragment : Fragment() {
+  override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+    val activity = requireActivity() as SettingsActivity
+    val repository = (activity.application as NotesApplication).notesRepository
+    return settingsContent(R.id.settings_tag_options_body) {
+      val enabled by repository.searchOnTagTap.collectAsStateWithLifecycle()
+      TagOptionsScreen(
+        searchOnTagTap = enabled,
+        onSearchOnTagTapChange = repository::setSearchOnTagTap,
+        onManageTags = { activity.openSection(TagSettingsFragment::class.java) },
+        onBack = activity::closeSection,
       )
     }
   }

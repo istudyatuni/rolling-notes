@@ -85,9 +85,12 @@ fn promotion_shift_and_undo_preserve_tree_and_rollback_when_undo_is_stale() {
     assert_eq!(store.notes(1, Some(DAY)).unwrap(), original);
     store.delete_note(nested).unwrap();
     store.undo_promotion(&undo).unwrap();
-    let roots = store.search_notes(1, Some(DAY), "Promot").unwrap();
+    let roots = store
+        .search_notes(1, Some(DAY), "Promot", None)
+        .unwrap()
+        .trees;
     assert_eq!(roots[0].note.id, parent);
-    assert_eq!(roots[0].children[0].id, child);
+    assert_eq!(roots[0].children[1].id, child);
     let trees = store.notes(1, Some(DAY)).unwrap();
     assert_eq!(
         trees[1]

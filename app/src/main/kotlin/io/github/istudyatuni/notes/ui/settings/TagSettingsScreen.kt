@@ -40,7 +40,7 @@ import io.github.istudyatuni.notes.ui.TagEditorDialog
 
 @Composable
 internal fun TagSettingsScreen(viewModel: TagSettingsViewModel, onBack: () -> Unit) {
-  UpdateSettingsToolbar(R.string.tags, onBack)
+  UpdateSettingsToolbar(R.string.manage_tags, onBack)
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val tags = state.tags
   if (tags == null) {

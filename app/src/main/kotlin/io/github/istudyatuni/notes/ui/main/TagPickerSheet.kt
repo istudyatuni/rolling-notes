@@ -1,5 +1,6 @@
 package io.github.istudyatuni.notes.ui.main
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -93,19 +94,7 @@ internal fun TagPickerSheet(
         if (!state.failed) CircularProgressIndicator(Modifier.padding(16.dp))
         return@Column
       }
-      OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        modifier = Modifier.fillMaxWidth(),
-        enabled = !state.saving,
-        label = { Text(stringResource(R.string.find_or_create_tag)) },
-        singleLine = true,
-        trailingIcon = {
-          if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-            Icon(Icons.Filled.Clear, stringResource(R.string.clear_tag_search))
-          }
-        },
-      )
+      TagSearchField(query, R.string.find_or_create_tag, enabled = !state.saving) { query = it }
       LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(vertical = 8.dp)) {
         if (canCreate) item {
           TextButton(onClick = { creating = true }, enabled = !state.saving) {
@@ -155,4 +144,21 @@ private fun TagOption(name: String, color: Int, checked: Boolean, enabled: Boole
     Checkbox(checked, onCheckedChange = null, enabled = enabled)
     TagChip(name, color)
   }
+}
+
+@Composable
+internal fun TagSearchField(query: String, @StringRes label: Int, enabled: Boolean = true, onChange: (String) -> Unit) {
+  OutlinedTextField(
+    value = query,
+    onValueChange = onChange,
+    modifier = Modifier.fillMaxWidth(),
+    enabled = enabled,
+    label = { Text(stringResource(label)) },
+    singleLine = true,
+    trailingIcon = {
+      if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) {
+        Icon(Icons.Filled.Clear, stringResource(R.string.clear_tag_search))
+      }
+    },
+  )
 }

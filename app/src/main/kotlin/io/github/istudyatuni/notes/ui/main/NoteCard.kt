@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteSearch
+import io.github.istudyatuni.notes.data.TagFilter
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.ui.ReorderableItem
@@ -110,7 +112,9 @@ internal fun NoteCard(
   editor: @Composable () -> Unit,
   selection: NoteSelectionState?,
   onToggleSelection: (Long) -> Unit,
-  showMatchingChildren: Boolean,
+  query: NoteSearch?,
+  matchedIds: Set<Long>,
+  onTagTap: ((Long) -> Unit)?,
   revealedNoteIds: Set<Long>,
   onToggleVisibility: ((Long) -> Unit)?,
   onReorderChildren: (() -> Unit)?,
@@ -132,8 +136,16 @@ internal fun NoteCard(
   LaunchedEffect(editingSubnote) {
     if (editingSubnote) childrenExpanded = true
   }
-  val showChildren = childrenExpanded || editingSubnote || selection != null || showMatchingChildren || reorderingChildren
-  val visibleChildren = if (showChildren) entry.children else emptyList()
+  val searching = query?.active == true
+  val activeTags = (query?.filter as? TagFilter.Selected)?.ids.orEmpty()
+  val hasContext = searching && note.id !in matchedIds && entry.children.any { it.id !in matchedIds }
+  var showContext by key(query, hasContext) { rememberSaveable { mutableStateOf(false) } }
+  val showChildren = childrenExpanded || editingSubnote || selection != null || searching || reorderingChildren
+  val visibleChildren = when {
+    !showChildren -> emptyList()
+    hasContext && !showContext -> entry.children.filter { it.id in matchedIds }
+    else -> entry.children
+  }
   val bottomPadding = if (addingChild || childRecording != null || visibleChildren.isNotEmpty()) 16.dp else 0.dp
   val childPadding = Modifier.padding(horizontal = 16.dp)
   val childContentPadding = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)
@@ -159,7 +171,7 @@ internal fun NoteCard(
             NoteBody(note, entry.audio[note.id], hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
           }
           if (!editing && !reorderingChildren && note.tags.isNotEmpty()) {
-            NoteTagRow(note, textHidden, Modifier.padding(top = 8.dp), onEditorAction)
+            NoteTagRow(note, textHidden, Modifier.padding(top = 8.dp), onEditorAction, activeTags, onTagTap)
           }
           if (reorderingChildren) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -174,15 +186,23 @@ internal fun NoteCard(
             }
           } else {
             NoteActions(note, editing, onEditorAction, onRecordChild) { actionColors ->
-              if (entry.children.isNotEmpty() && !showMatchingChildren) {
+              if (entry.children.isNotEmpty() && (!searching || hasContext)) {
+                val expanded = if (hasContext) showContext else showChildren
                 IconButton(
-                  onClick = { childrenExpanded = !childrenExpanded },
+                  onClick = {
+                    if (hasContext) showContext = !showContext else childrenExpanded = !childrenExpanded
+                  },
                   enabled = !editingSubnote,
                   colors = actionColors,
                 ) {
                   Icon(
-                    if (showChildren) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    stringResource(if (showChildren) R.string.collapse_subnotes else R.string.expand_subnotes),
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    stringResource(when {
+                      hasContext && showContext -> R.string.hide_other_subnotes
+                      hasContext -> R.string.show_other_subnotes
+                      showChildren -> R.string.collapse_subnotes
+                      else -> R.string.expand_subnotes
+                    }),
                     modifier = Modifier.size(36.dp),
                   )
                 }
@@ -247,7 +267,10 @@ internal fun NoteCard(
                     )
                   }
                   if (!editingChild && child.tags.isNotEmpty()) {
-                    NoteTagRow(child, childTextHidden, Modifier.padding(top = 16.dp, bottom = 8.dp), onEditorAction)
+                    NoteTagRow(
+                      child, childTextHidden, Modifier.padding(top = 16.dp, bottom = 8.dp),
+                      onEditorAction, activeTags, onTagTap,
+                    )
                   }
                   NoteActions(child, editingChild, onEditorAction) { colors ->
                     NoteMenu(
@@ -533,6 +556,8 @@ private fun NoteTagRow(
   hidden: Boolean,
   modifier: Modifier,
   onEditorAction: (NoteEditorAction) -> Unit,
+  activeTags: Set<Long>,
+  onTagTap: ((Long) -> Unit)?,
 ) {
   NoteTextVisibility(hidden, modifier, hiddenLabel = R.string.tags_hidden) {
     FlowRow(
@@ -540,7 +565,15 @@ private fun NoteTagRow(
       verticalArrangement = Arrangement.spacedBy(4.dp),
       itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-      note.tags.forEach { TagChip(it.name, it.color) }
+      note.tags.forEach { tag ->
+        val active = tag.id in activeTags
+        TagChip(
+          tag.name, tag.color,
+          highlighted = active,
+          onClickLabel = stringResource(if (active) R.string.remove_tag_filter else R.string.search_by_tag),
+          onClick = onTagTap?.takeUnless { hidden }?.let { tap -> { tap(tag.id) } },
+        )
+      }
       // A tap anywhere on a concealed row, including the pencil, should reveal the note.
       val edit = if (hidden) Modifier else Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button) {
         onEditorAction(NoteEditorAction.EditTags(note))

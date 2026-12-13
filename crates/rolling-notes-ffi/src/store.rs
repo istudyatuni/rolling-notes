@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
     self, DraftIntent, Group as StoreGroup, GroupDeletionResult, InterruptedRecording, NewTag,
-    Tag as StoreTag, TagUsage, VoiceDraft,
+    Tag as StoreTag, TagFilter, TagUsage, VoiceDraft,
 };
 
 #[derive(Debug, uniffi::Error)]
@@ -59,6 +59,19 @@ pub struct TagUsage {
 pub struct NewTag {
     pub name: String,
     pub color: i32,
+}
+
+#[uniffi::remote(Enum)]
+pub enum TagFilter {
+    Untagged,
+    All { ids: Vec<i64> },
+    Any { ids: Vec<i64> },
+}
+
+#[derive(uniffi::Record)]
+pub struct StoreSearchResult {
+    pub trees: Vec<StoreNoteTree>,
+    pub matched_ids: Vec<i64>,
 }
 
 #[uniffi::remote(Enum)]
@@ -315,9 +328,13 @@ impl NotesStore {
         group_id: i64,
         day: Option<String>,
         query: String,
-    ) -> Result<Vec<StoreNoteTree>> {
-        let trees = lock(&self.0)?.search_notes(group_id, day.as_deref(), &query)?;
-        Ok(trees.into_iter().map(Into::into).collect())
+        filter: Option<TagFilter>,
+    ) -> Result<StoreSearchResult> {
+        let result = lock(&self.0)?.search_notes(group_id, day.as_deref(), &query, filter)?;
+        Ok(StoreSearchResult {
+            trees: result.trees.into_iter().map(Into::into).collect(),
+            matched_ids: result.matched_ids,
+        })
     }
 
     pub fn add_note(

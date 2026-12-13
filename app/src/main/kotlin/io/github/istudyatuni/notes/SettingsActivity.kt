@@ -66,7 +66,11 @@ class SettingsActivity : FragmentActivity() {
 
   internal fun openSection(section: Class<out Fragment>) {
     val manager = supportFragmentManager
-    if (openingSection || manager.isStateSaved || manager.backStackEntryCount != 0) return
+    if (openingSection || manager.isStateSaved) return
+    val current = manager.findFragmentById(R.id.settings_content)
+    if (current !is SettingsRootFragment &&
+      !(current is TagOptionsFragment && section == TagSettingsFragment::class.java)
+    ) return
 
     openingSection = true
     manager.commit {

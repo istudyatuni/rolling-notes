@@ -15,8 +15,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.getFirstLinkBounds
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -45,9 +48,12 @@ import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteSearch
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.data.Tag
+import io.github.istudyatuni.notes.data.TagFilter
+import io.github.istudyatuni.notes.data.TagUsage
 import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.data.durationLabel
 import io.github.istudyatuni.notes.voice.RecordingState
@@ -166,11 +172,11 @@ class MainScreenTest {
     val child = root.copy(id = 2, text = "Child note", groupId = null, day = null, parentId = root.id)
     val entries = listOf(NoteWithChildren(root, listOf(child)))
     var selection by mutableStateOf<NoteSelectionState?>(null)
-    var searchQuery by mutableStateOf<String?>(null)
+    var searchQuery by mutableStateOf<NoteSearch?>(null)
 
     composeTestRule.setContent {
       MainScreen(
-        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries, searchQuery = searchQuery),
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries, searchQuery = searchQuery, matchedIds = setOf(child.id)),
         onSelectGroup = {},
         onSelectDay = {},
         onShiftDay = {},
@@ -195,7 +201,7 @@ class MainScreenTest {
     composeTestRule.runOnIdle { selection = null }
     childText.assertDoesNotExist()
 
-    composeTestRule.runOnIdle { searchQuery = "Child" }
+    composeTestRule.runOnIdle { searchQuery = NoteSearch("Child") }
     childText.assertIsDisplayed()
     expand.assertDoesNotExist()
     composeTestRule.runOnIdle { searchQuery = null }
@@ -337,8 +343,10 @@ class MainScreenTest {
     val child = root.copy(id = 2, text = "Child", groupId = null, day = null, parentId = root.id, tags = listOf(tag))
     var hidden by mutableStateOf(false)
     val edited = mutableListOf<Long>()
+    val searched = mutableListOf<Long>()
     composeTestRule.setContent {
       MainScreen(
+        onTagTap = { searched.add(it) },
         uiState = MainScreenUiState.Content(
           listOf(personal), personal, today, today, listOf(NoteWithChildren(root, listOf(child))),
         ),
@@ -372,7 +380,141 @@ class MainScreenTest {
     concealed.performTouchInput { click(pencilBounds.center - row.topLeft) }
     chip.assertIsDisplayed()
     edit.assertIsDisplayed()
-    composeTestRule.runOnIdle { assertEquals(listOf(child.id, root.id), edited) }
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(child.id, root.id), edited)
+      assertTrue(searched.isEmpty())
+    }
+    chip.performClick()
+    composeTestRule.runOnIdle { assertEquals(listOf(tag.id), searched) }
+  }
+
+  @Test
+  fun cardSearchDoesNotFocusTextAndHeaderFiltersCanAlwaysBeRemoved() {
+    val activity = composeTestRule.activity
+    val tag = Tag(9, "Project", 0x155588)
+    val note = root.copy(tags = listOf(tag))
+    val entries = listOf(NoteWithChildren(note, emptyList()))
+    var query by mutableStateOf<NoteSearch?>(null)
+    var tapsEnabled by mutableStateOf(true)
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(
+          listOf(personal), personal, today, today, entries, searchQuery = query, matchedIds = setOf(note.id),
+        ),
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+        searchQuery = query,
+        searchTags = SearchTags(listOf(TagUsage(tag, 1))),
+        onOpenSearch = { query = NoteSearch() },
+        onCloseSearch = { query = null },
+        onSearchQueryChange = { query = query?.copy(text = it) },
+        onSearchFilterChange = { query = query?.copy(filter = it) },
+        searchOnTagTap = tapsEnabled,
+        onTagTap = { id ->
+          val current = query ?: NoteSearch()
+          query = current.copy(filter = current.filter.toggle(id))
+        },
+      )
+    }
+    val filters = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.filter_by_tags))
+    filters.assertDoesNotExist()
+    composeTestRule.onNodeWithText(tag.name).performClick()
+    val field = composeTestRule.onNode(hasSetTextAction())
+    field.assertIsNotFocused()
+    filters.assertIsDisplayed()
+    composeTestRule.onNodeWithText(activity.getString(R.string.search_all_days)).assertIsDisplayed()
+    composeTestRule.onNode(hasText(tag.name) and isSelected()).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch(), query) }
+    composeTestRule.onNodeWithText(tag.name).performClick()
+    composeTestRule.runOnIdle {
+      tapsEnabled = false
+      query = query?.copy(text = "Root")
+    }
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.clear_note_search)).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch(filter = TagFilter.Selected(setOf(tag.id))), query) }
+    composeTestRule.onNode(hasText(tag.name) and !isSelected()).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch(), query) }
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.close_note_search)).performClick()
+    composeTestRule.onNodeWithText(tag.name).assertHasNoClickAction()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.search_notes)).performClick()
+    field.assertIsFocused()
+    composeTestRule.onNodeWithText(tag.name).performClick()
+    composeTestRule.onNode(hasText(tag.name) and isSelected()).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch(), query) }
+  }
+
+  @Test
+  fun tagSheetStagesSelectionAcrossNameSearchAndCancel() {
+    val activity = composeTestRule.activity
+    val catalog = SearchTags(listOf(TagUsage(Tag(1, "First", 0), 2), TagUsage(Tag(2, "Second", 0xffffff), 1)))
+    var query by mutableStateOf(NoteSearch(filter = TagFilter.Untagged))
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, emptyList(), query),
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+        searchQuery = query,
+        searchTags = catalog,
+        onSearchFilterChange = { query = query.copy(filter = it) },
+      )
+    }
+    val filters = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.filter_by_tags))
+    composeTestRule.onNodeWithText(activity.getString(R.string.untagged)).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch(), query) }
+    filters.performClick()
+    composeTestRule.onNodeWithText("First").performClick().assertIsOn()
+    composeTestRule.onNodeWithText(activity.getString(R.string.search_tags)).performTextReplacement("Sec")
+    composeTestRule.onNodeWithText("First").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Second").performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.match_all_tags)).assertIsSelected()
+    composeTestRule.onNodeWithText(activity.getString(R.string.match_any_tag)).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch(), query) }
+    composeTestRule.onNodeWithText(activity.getString(R.string.apply_tags)).performClick()
+    val selected = TagFilter.Selected(setOf(1, 2), matchAny = true)
+    composeTestRule.runOnIdle {
+      assertEquals(selected, query.filter)
+      query = query.copy(text = "Root")
+    }
+    composeTestRule.onNodeWithText(activity.getString(R.string.match_any_tag)).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch("Root", selected.copy(matchAny = false)), query) }
+    composeTestRule.onNodeWithText(activity.getString(R.string.match_all_tags_short)).performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch("Root", selected), query) }
+    filters.performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.reset_tags)).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.cancel)).performClick()
+    composeTestRule.runOnIdle { assertEquals(selected, query.filter) }
+    filters.performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.untagged)).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.apply_tags)).performClick()
+    composeTestRule.runOnIdle { assertEquals(TagFilter.Untagged, query.filter) }
+  }
+
+  @Test
+  fun expandsSiblingContextWithoutCountingItAndShowsAllChildrenOnRootHit() {
+    val activity = composeTestRule.activity
+    val child = root.copy(id = 2, parentId = root.id, day = null, groupId = null, text = "Match")
+    val other = child.copy(id = 3, text = "Other")
+    val entries = listOf(NoteWithChildren(root, listOf(child, other)))
+    val query = NoteSearch(filter = TagFilter.Untagged)
+    var hits by mutableStateOf(setOf(child.id))
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries, query, hits),
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+        searchQuery = query,
+      )
+    }
+    val count = composeTestRule.onNodeWithText(activity.getString(R.string.search_match_count, 1))
+    val sibling = composeTestRule.onNodeWithText(other.text)
+    count.assertIsDisplayed()
+    composeTestRule.onNodeWithText(child.text).assertExists()
+    sibling.assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.show_other_subnotes)).performClick()
+    sibling.assertExists()
+    count.assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.hide_other_subnotes)).performClick()
+    sibling.assertDoesNotExist()
+    composeTestRule.runOnIdle { hits = setOf(root.id) }
+    sibling.assertExists()
+    count.assertIsDisplayed()
   }
 
   @Test

@@ -83,6 +83,19 @@ class RustNotesRepositoryTest {
   }
 
   @Test
+  fun searchOnTagTapDefaultsToEnabledAndPersistsAcrossReopens() {
+    assertTrue(repository.searchOnTagTap.value)
+    repository.setSearchOnTagTap(false)
+    session.close()
+    openRepository()
+    assertFalse(repository.searchOnTagTap.value)
+    repository.setSearchOnTagTap(true)
+    session.close()
+    openRepository()
+    assertTrue(repository.searchOnTagTap.value)
+  }
+
+  @Test
   fun persistsPrivateModeWhenReopeningRepository() {
     assertFalse(repository.privateMode.value)
     repository.setPrivateMode(true)
@@ -178,6 +191,24 @@ class RustNotesRepositoryTest {
   }
 
   @Test
+  fun combinesTagAndTextFiltersWithoutCountingContext() = runBlocking {
+    val root = repository.addNote(group.id, day, "Root", created)
+    val child = repository.addChildNote(root, "Child", created)
+    val sibling = repository.addChildNote(root, "Sibling", created)
+    val one = repository.addTag("One", 0)
+    val two = repository.addTag("Two", 0xffffff)
+    repository.setNoteTags(root, setOf(one), emptyList())
+    repository.setNoteTags(child, setOf(one, two), emptyList())
+    val all = TagFilter.Selected(setOf(one, two))
+    suspend fun search(filter: TagFilter, text: String = "") =
+      repository.searchNotes(group.id, day, NoteSearch(text, filter)).first()
+    assertEquals(NoteSearchResult(notes(), setOf(child)), search(all))
+    assertEquals(emptySet<Long>(), search(all, "Root").matchedIds)
+    assertEquals(setOf(root, child), search(all.copy(matchAny = true)).matchedIds)
+    assertEquals(setOf(sibling), search(TagFilter.Untagged).matchedIds)
+  }
+
+  @Test
   fun browsesAndSearchesAllDaysWithinOneGroup() = runBlocking {
     val archive = day.minusDays(1)
     val first = repository.addNote(group.id, day, "Match one", created)
@@ -190,8 +221,8 @@ class RustNotesRepositoryTest {
     val all = repository.observeNotes(group.id, null).first()
     assertEquals(listOf(second, first, older), all.map { it.note.id })
     assertEquals(listOf(child), all.last().children.map(Note::id))
-    assertEquals(all, repository.searchNotes(group.id, null, "match").first())
-    assertEquals(all.take(2), repository.searchNotes(group.id, day, "match").first())
+    assertEquals(all, repository.searchNotes(group.id, null, NoteSearch("match")).first().notes)
+    assertEquals(all.take(2), repository.searchNotes(group.id, day, NoteSearch("match")).first().notes)
   }
 
   @Test
@@ -217,10 +248,10 @@ class RustNotesRepositoryTest {
     repository.importBackup(decoded.toString().byteInputStream())
 
     assertEquals(backup, backupJson())
-    val matches = repository.searchNotes(workId, archiveDay, "крит").first()
+    val matches = repository.searchNotes(workId, archiveDay, NoteSearch("крит")).first().notes
     assertEquals(rootId, matches.single().note.id)
     assertEquals(childId, matches.single().children.single().id)
-    assertTrue(repository.searchNotes(workId, archiveDay, "врем").first().isEmpty())
+    assertTrue(repository.searchNotes(workId, archiveDay, NoteSearch("врем")).first().notes.isEmpty())
   }
 
   @Test
@@ -236,8 +267,8 @@ class RustNotesRepositoryTest {
 
     assertTrue(failure is StoreException)
     assertEquals(backup, backupJson())
-    assertEquals("Original", repository.searchNotes(group.id, day, "Original").first().single().note.text)
-    assertTrue(repository.searchNotes(group.id, day, "Replacement").first().isEmpty())
+    assertEquals("Original", repository.searchNotes(group.id, day, NoteSearch("Original")).first().notes.single().note.text)
+    assertTrue(repository.searchNotes(group.id, day, NoteSearch("Replacement")).first().notes.isEmpty())
   }
 
   @Test
@@ -296,7 +327,7 @@ class RustNotesRepositoryTest {
     assertEquals(listOf(above, child, parent, below), entries.map { it.note.id })
     assertEquals(original.copy(groupId = group.id, day = day, parentId = null, sortOrder = 3L), entries[1].note)
     assertEquals(listOf(sibling), entries[2].children.map(Note::id))
-    assertEquals(listOf(entries[1]), repository.searchNotes(group.id, day, "Promoted").first())
+    assertEquals(listOf(entries[1]), repository.searchNotes(group.id, day, NoteSearch("Promoted")).first().notes)
   }
 
   @Test
@@ -331,8 +362,8 @@ class RustNotesRepositoryTest {
     val moved = original.copy(note = original.note.copy(groupId = destination, sortOrder = 2L))
     assertTrue(notes().isEmpty())
     assertEquals(listOf(moved, existing), notes(groupId = destination))
-    assertTrue(repository.searchNotes(group.id, day, "child").first().isEmpty())
-    assertEquals(listOf(moved), repository.searchNotes(destination, day, "child").first())
+    assertTrue(repository.searchNotes(group.id, day, NoteSearch("child")).first().notes.isEmpty())
+    assertEquals(listOf(moved), repository.searchNotes(destination, day, NoteSearch("child")).first().notes)
   }
 
   @Test
@@ -351,8 +382,8 @@ class RustNotesRepositoryTest {
     assertTrue(notes().isEmpty())
     assertEquals(listOf(moved, existing), notes(selectedDay = targetDay))
     assertEquals(setOf(targetDay), repository.observeNoteDays(group.id).first())
-    assertTrue(repository.searchNotes(group.id, day, "child").first().isEmpty())
-    assertEquals(listOf(moved), repository.searchNotes(group.id, targetDay, "child").first())
+    assertTrue(repository.searchNotes(group.id, day, NoteSearch("child")).first().notes.isEmpty())
+    assertEquals(listOf(moved), repository.searchNotes(group.id, targetDay, NoteSearch("child")).first().notes)
   }
 
   @Test
@@ -620,7 +651,7 @@ class RustNotesRepositoryTest {
     val child = entry.children.single()
     assertEquals(VoiceAttachment(uuid, child.id, duration), entry.audio[child.id])
     repository.updateNote(child.id, " caption ", created)
-    assertEquals(uuid, repository.searchNotes(group.id, day, "capt").first().single().audio[child.id]?.uuid)
+    assertEquals(uuid, repository.searchNotes(group.id, day, NoteSearch("capt")).first().notes.single().audio[child.id]?.uuid)
     repository.updateNote(child.id, " ", created)
     repository.promoteChildNote(child.id)
     repository.transferRootNote(child.id, group.id, day, group.id, day.plusDays(1))
@@ -715,7 +746,7 @@ class RustNotesRepositoryTest {
     assertEquals(42L, entry.note.id)
     assertEquals("Legacy", entry.note.text)
     assertTrue(entry.audio.isEmpty())
-    assertEquals(entry, repository.searchNotes(7, day, "Legacy").first().single())
+    assertEquals(entry, repository.searchNotes(7, day, NoteSearch("Legacy")).first().notes.single())
   }
 
   @Test

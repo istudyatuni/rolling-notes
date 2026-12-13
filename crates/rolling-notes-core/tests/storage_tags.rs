@@ -29,8 +29,20 @@ fn shared_tags_survive_transfers_and_promotion_without_inheritance() {
 
     let trees = store.notes(group, None).unwrap();
     assert_eq!(trees.len(), 1);
-    assert_eq!(trees, store.search_notes(group, None, "child").unwrap());
-    assert!(store.search_notes(group, None, "Важно").unwrap().is_empty());
+    assert_eq!(
+        trees,
+        store
+            .search_notes(group, None, "child", None)
+            .unwrap()
+            .trees
+    );
+    assert!(
+        store
+            .search_notes(group, None, "Важно", None)
+            .unwrap()
+            .trees
+            .is_empty()
+    );
     let tree = &trees[0];
     assert!(tree.note.updated_at.is_none());
     assert_eq!(tree.note.tags.len(), 1);

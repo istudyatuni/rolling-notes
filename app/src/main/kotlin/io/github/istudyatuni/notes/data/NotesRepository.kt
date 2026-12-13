@@ -19,10 +19,13 @@ import uniffi.rolling_notes_ffi.StoreNoteTree
 import uniffi.rolling_notes_ffi.StoreRootNoteSource
 import uniffi.rolling_notes_ffi.StoreTag
 import uniffi.rolling_notes_ffi.StoreTimestamp
+import uniffi.rolling_notes_ffi.TagFilter as StoreTagFilter
 
 interface NotesRepository {
   val selectedGroupId: StateFlow<Long?>
   fun selectGroup(id: Long)
+  val searchOnTagTap: StateFlow<Boolean>
+  fun setSearchOnTagTap(enabled: Boolean)
   val privateMode: StateFlow<Boolean>
   fun setPrivateMode(enabled: Boolean)
   val markdownExportOptions: StateFlow<MarkdownExportOptions>
@@ -40,7 +43,7 @@ interface NotesRepository {
   suspend fun deleteGroup(id: Long): GroupDeletionResult
   fun observeNotes(groupId: Long, day: LocalDate?): Flow<List<NoteWithChildren>>
   fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>>
-  fun searchNotes(groupId: Long, day: LocalDate?, query: String): Flow<List<NoteWithChildren>>
+  fun searchNotes(groupId: Long, day: LocalDate?, query: NoteSearch): Flow<NoteSearchResult>
   suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
   suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
@@ -95,6 +98,8 @@ internal class RustNotesRepository(
 ) : NotesRepository {
   private val selection = MutableStateFlow(preferences.getLong(SELECTED_GROUP_KEY, 0).takeIf { it != 0L })
   override val selectedGroupId: StateFlow<Long?> = selection.asStateFlow()
+  private val mutableSearchOnTagTap = MutableStateFlow(preferences.getBoolean(SEARCH_ON_TAG_TAP_KEY, true))
+  override val searchOnTagTap: StateFlow<Boolean> = mutableSearchOnTagTap.asStateFlow()
   private val mutablePrivateMode = MutableStateFlow(preferences.getBoolean(PRIVATE_MODE_KEY, false))
   override val privateMode: StateFlow<Boolean> = mutablePrivateMode.asStateFlow()
   private val mutableMarkdownExportOptions = MutableStateFlow(
@@ -115,6 +120,13 @@ internal class RustNotesRepository(
     if (id == selection.value) return
     preferences.edit().putLong(SELECTED_GROUP_KEY, id).apply()
     selection.value = id
+  }
+
+  @Synchronized
+  override fun setSearchOnTagTap(enabled: Boolean) {
+    if (enabled == searchOnTagTap.value) return
+    preferences.edit().putBoolean(SEARCH_ON_TAG_TAP_KEY, enabled).apply()
+    mutableSearchOnTagTap.value = enabled
   }
 
   @Synchronized
@@ -185,8 +197,20 @@ internal class RustNotesRepository(
   override fun observeNoteDays(groupId: Long): Flow<Set<LocalDate>> =
     session.observe { noteDays(groupId).mapTo(mutableSetOf(), LocalDate::parse) }
 
-  override fun searchNotes(groupId: Long, day: LocalDate?, query: String): Flow<List<NoteWithChildren>> =
-    session.observe { searchNotes(groupId, day?.toString(), query).map(StoreNoteTree::toNotes) }
+  override fun searchNotes(groupId: Long, day: LocalDate?, query: NoteSearch): Flow<NoteSearchResult> =
+    session.observe {
+      val filter = when (val tags = query.filter) {
+        TagFilter.None -> null
+        TagFilter.Untagged -> StoreTagFilter.Untagged
+        is TagFilter.Selected -> if (tags.matchAny) {
+          StoreTagFilter.Any(tags.ids.toList())
+        } else {
+          StoreTagFilter.All(tags.ids.toList())
+        }
+      }
+      val result = searchNotes(groupId, day?.toString(), query.text, filter)
+      NoteSearchResult(result.trees.map(StoreNoteTree::toNotes), result.matchedIds.toSet())
+    }
 
   override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long =
     session.write { addNote(groupId, day.toString(), text, created.toStoreTimestamp()) }
@@ -272,6 +296,7 @@ private fun StoreNoteTree.toNotes() = NoteWithChildren(note.toNote(), children.m
 })
 
 private const val SELECTED_GROUP_KEY = "selected_group_id"
+private const val SEARCH_ON_TAG_TAP_KEY = "search_on_tag_tap"
 private const val PRIVATE_MODE_KEY = "private_mode"
 private const val EXPORT_INCLUDE_HEADER_KEY = "markdown_export_include_header"
 private const val EXPORT_INCLUDE_SEPARATORS_KEY = "markdown_export_include_separators"
