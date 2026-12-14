@@ -1,5 +1,6 @@
 //! Local SQLite storage compatible with the Android Room database.
 
+mod articles;
 mod audio_deletion;
 mod backup;
 mod groups;
@@ -15,6 +16,7 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::sync::Arc;
 
+pub use articles::ArticlePreview;
 pub use audio_deletion::AudioDeletion;
 pub use backup::{BackupFormat, BackupValidator};
 pub use groups::GroupDeletionResult;
@@ -51,6 +53,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct NotesStore {
     connection: Connection,
     media: Option<AudioDirectory>,
+    articles: Option<std::path::PathBuf>,
     // Undo handles belong to this database snapshot. Restoring a backup can reuse note IDs.
     epoch: Arc<()>,
 }
@@ -70,6 +73,7 @@ impl NotesStore {
         Ok(Self {
             connection,
             media: None,
+            articles: None,
             epoch: Arc::new(()),
         })
     }

@@ -16,6 +16,8 @@ kotlin = "2.3.20"
 lucideCompose = "2.2.1"
 
 [libraries]
+okhttp = { module = "com.squareup.okhttp3:okhttp", version = "5.3.2" }
+okio = { module = "com.squareup.okio:okio", version = "3.17.0" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }
 androidx-fragment-ktx = { module = "androidx.fragment:fragment-ktx", version.ref = "androidxFragment" }

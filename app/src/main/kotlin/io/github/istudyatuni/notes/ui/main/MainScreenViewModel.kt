@@ -3,6 +3,7 @@ package io.github.istudyatuni.notes.ui.main
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.istudyatuni.notes.data.ArticlePreview
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
@@ -43,6 +44,12 @@ class MainScreenViewModel(
   private val currentDate: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
   internal val privateMode = notesRepository.privateMode
+  private val mutableUnlinkedArticles = MutableStateFlow<List<ArticlePreview>>(emptyList())
+  internal val unlinkedArticles = mutableUnlinkedArticles.asStateFlow()
+
+  internal fun dismissUnlinkedArticle() {
+    mutableUnlinkedArticles.update { it.drop(1) }
+  }
 
   private val mutableTagPicker = MutableStateFlow<TagPickerState?>(null)
   internal val tagPicker = mutableTagPicker.asStateFlow()
@@ -659,7 +666,12 @@ class MainScreenViewModel(
     writeNote(NoteEditorError.Save) {
       when {
         draft.noteId != null -> {
-          notesRepository.updateNote(draft.noteId, draft.text, currentTimestamp())
+          val articles = notesRepository.updateNote(draft.noteId, draft.text, currentTimestamp())
+          if (articles.isNotEmpty()) {
+            val before = NoteLinks(draft.originalText, articles).articleUrls
+            val after = NoteLinks(draft.text.trim(), articles).articleUrls
+            mutableUnlinkedArticles.value = articles.filter { it.url in before && it.url !in after }
+          }
           null
         }
         draft.parentId != null -> {

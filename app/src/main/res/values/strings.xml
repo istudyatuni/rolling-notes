@@ -210,4 +210,20 @@
     <string name="undo_audio_error">Couldn’t restore the audio.</string>
     <string name="audio_deleted_placeholder">[audio deleted]</string>
     <string name="voice_retry">Retry</string>
+
+    <string name="cache_article">Cache article</string>
+    <string name="article_choose_link">Choose a link</string>
+    <string name="article_options">Article options</string>
+    <string name="article_size">On disk: %1$s</string>
+    <string name="article_refresh">Refresh article</string>
+    <string name="article_browser">Open in browser</string>
+    <string name="article_delete">Delete article</string>
+    <string name="article_delete_title">Delete the saved article?</string>
+    <string name="article_unlinked">Link removed. Delete the saved article?</string>
+    <string name="article_keep">Keep</string>
+    <string name="article_download_failed">Couldn’t download the article.</string>
+    <string name="article_missing_images">Some images could not be saved.</string>
+    <string name="article_delete_failed">Couldn’t delete the article.</string>
+    <string name="article_read_failed">Couldn’t open the article.</string>
+    <string name="article_browser_failed">Couldn’t open the link.</string>
 </resources>

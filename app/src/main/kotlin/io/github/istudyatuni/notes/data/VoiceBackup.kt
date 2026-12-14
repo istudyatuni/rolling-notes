@@ -36,5 +36,8 @@ internal suspend fun RustNotesRepository.writeBackup(output: OutputStream, zippe
 
 internal suspend fun RustNotesRepository.importBackup(source: InputStream) = withBackupFile { file ->
   file.outputStream().use { source.copyTo(it) }
-  session.write { importBackup(file.absolutePath, AndroidZoneValidator) }
+  session.write {
+    importBackup(file.absolutePath, AndroidZoneValidator)
+    session.restoreGeneration++
+  }
 }

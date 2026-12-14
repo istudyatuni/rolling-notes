@@ -350,3 +350,82 @@ fn tag_catalog_and_links_round_trip_and_legacy_restore_clears_them() {
         }
     }
 }
+
+#[test]
+fn saved_articles_follow_notes_but_are_excluded_from_backups_and_search() {
+    use rolling_notes_core::storage::ArticlePreview;
+    let mut f = Fixture::new();
+    let dir = f.dir.path().join("articles");
+    f.store.attach_articles(&dir).unwrap();
+    let write = || {
+        let uuid = uuid::Uuid::new_v4().to_string();
+        let path = dir.join(&uuid);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("article.html"), b"sample").unwrap();
+        ArticlePreview {
+            uuid,
+            title: "SecretArticle".into(),
+            url: "https://example.org".into(),
+            size_bytes: 6,
+        }
+    };
+    let article = write();
+    f.store
+        .save_article(12, "Расписание", None, &article)
+        .unwrap();
+    let tree = f.store.notes(7, None).unwrap().pop().unwrap();
+    assert_eq!(tree.children[0].articles, std::slice::from_ref(&article));
+    assert!(
+        f.store
+            .search_notes(7, None, "SecretArticle", None)
+            .unwrap()
+            .trees
+            .is_empty()
+    );
+    let updated = write();
+    assert!(
+        f.store
+            .save_article(12, "stale", Some(&article.uuid), &updated)
+            .is_err()
+    );
+    assert!(dir.join(&article.uuid).exists());
+    f.store
+        .save_article(12, "Расписание", Some(&article.uuid), &updated)
+        .unwrap();
+    assert!(!dir.join(&article.uuid).exists());
+    let mut json = vec![];
+    f.store
+        .export_backup(&mut json, BackupFormat::Json)
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&json).contains("SecretArticle"));
+    let mut zip = vec![];
+    f.store.export_backup(&mut zip, BackupFormat::Zip).unwrap();
+    assert_eq!(ZipArchive::new(Cursor::new(zip)).unwrap().len(), 1);
+    let broken = LEGACY.replace("Asia/Tokyo", "Invalid/Zone");
+    assert!(
+        f.store
+            .import_backup(broken.as_bytes(), &Validator)
+            .is_err()
+    );
+    assert_eq!(
+        f.store.article_previews(12).unwrap(),
+        std::slice::from_ref(&updated)
+    );
+    assert!(dir.join(&updated.uuid).exists());
+    f.store.import_backup(&json[..], &Validator).unwrap();
+    assert!(f.store.article_previews(12).unwrap().is_empty());
+    assert!(!dir.join(&updated.uuid).exists());
+    let article = write();
+    f.store
+        .save_article(12, "Расписание", None, &article)
+        .unwrap();
+    let root = write();
+    f.store.save_article(11, "Поездка", None, &root).unwrap();
+    f.store
+        .delete_articles(std::slice::from_ref(&root.uuid))
+        .unwrap();
+    assert!(!dir.join(&root.uuid).exists());
+    assert!(dir.join(&article.uuid).exists());
+    f.store.delete_note(11).unwrap();
+    assert!(!dir.join(&article.uuid).exists());
+}

@@ -14,6 +14,8 @@ internal class StoreSession(open: () -> NotesStore) : Closeable {
   private val store = lazy(LazyThreadSafetyMode.NONE, open)
   private val revision = MutableStateFlow(0L)
   private var closed = false
+  // Restoring a backup can reuse a note ID while an article is downloading.
+  @Volatile internal var restoreGeneration = 0L
 
   suspend fun <T> read(block: NotesStore.() -> T): T = withContext(Dispatchers.IO) {
     synchronized(this@StoreSession) {

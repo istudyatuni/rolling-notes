@@ -52,6 +52,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.ArticlePreview
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.NewTag
@@ -74,6 +75,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.flowOf
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -243,6 +245,40 @@ class MainScreenTest {
     composeTestRule.runOnIdle {
       assertEquals(listOf(LocalDate.of(2024, 2, 29), LocalDate.of(2027, 1, 3)), opened)
     }
+  }
+
+  @Test
+  fun articlePickerOffersDistinctExplicitLinksOnly() {
+    val first = "https://example.com/first"
+    val second = "https://example.com/second"
+    val note = root.copy(text = "example.org $first $second $first")
+    showNotes(listOf(NoteWithChildren(note, emptyList())))
+    val activity = composeTestRule.activity
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_options)).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.cache_article)).performClick()
+    composeTestRule.onNodeWithText(first).assertIsDisplayed()
+    composeTestRule.onNodeWithText(second).assertIsDisplayed()
+    composeTestRule.onNodeWithText("example.org").assertDoesNotExist()
+  }
+
+  @Test
+  fun articleTitlesFollowLinkOrderAndRespectPrivateMode() {
+    val first = ArticlePreview("a", "https://example.com/first".toHttpUrl(), "First", 12L)
+    val last = ArticlePreview("b", "https://example.com/last".toHttpUrl(), "Last", 12L)
+    val kept = ArticlePreview("c", "https://example.com/kept".toHttpUrl(), "Kept", 12L)
+    val note = root.copy(text = "https://EXAMPLE.com:443/first ${last.url}", articles = listOf(kept, last, first))
+    var hidden by mutableStateOf(false)
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, listOf(NoteWithChildren(note, emptyList()))),
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {}, privateMode = hidden,
+      )
+    }
+    val titles = listOf(first, last, kept).map { composeTestRule.onNodeWithText(it.title) }
+    val tops = titles.map { it.fetchSemanticsNode().boundsInRoot.top }
+    assertTrue(tops[0] < tops[1] && tops[1] < tops[2])
+    composeTestRule.runOnIdle { hidden = true }
+    titles.forEach { it.assertDoesNotExist() }
   }
 
   @Test

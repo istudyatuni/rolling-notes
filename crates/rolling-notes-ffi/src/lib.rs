@@ -1,5 +1,6 @@
 mod store;
 
+use rolling_notes_core::article::{self, ExtractedArticle};
 use rolling_notes_core::audio;
 use rolling_notes_core::markdown::{
     self, MarkdownEntry, MarkdownNote, MarkdownOptions, MarkdownPreview,
@@ -8,6 +9,21 @@ use rolling_notes_core::waveform::{self, RecordingPeak};
 use std::path::Path;
 
 uniffi::setup_scaffolding!();
+
+#[uniffi::remote(Record)]
+pub struct ExtractedArticle {
+    pub title: String,
+    pub html: String,
+    pub images: Vec<String>,
+    pub skipped_images: bool,
+}
+
+#[uniffi::export]
+pub fn extract_article(html: String, url: String) -> Result<ExtractedArticle, store::StoreError> {
+    article::extract(html, &url).map_err(|e| store::StoreError::Failed {
+        reason: e.to_string(),
+    })
+}
 
 #[uniffi::export]
 pub fn adts_duration_ms(path: String) -> Result<i64, store::StoreError> {

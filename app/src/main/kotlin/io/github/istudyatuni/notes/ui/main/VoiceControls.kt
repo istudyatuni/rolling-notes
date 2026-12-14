@@ -198,17 +198,18 @@ private fun LiveWaveform(live: RecordingState.Live, modifier: Modifier) {
 internal fun NoteBody(
   note: Note,
   audio: VoiceAttachment?,
-  hidden: Boolean,
+  links: NoteLinks?,
   style: TextStyle,
   onDateLink: (LocalDate) -> Unit,
   color: Color = Color.Unspecified,
 ) {
   if (note.text.isNotEmpty() || audio == null) {
-    NotePreviewText(note.text, hidden, style, color, onDateLink)
+    NotePreviewText(note.text, links, style, color, onDateLink)
   }
+  ArticlePreviews(note, links)
   if (audio == null) return
 
-  if (hidden) {
+  if (links == null) {
     val label = stringResource(R.string.voice_hidden)
     VoicePlayerRow(
       duration = "••:••",

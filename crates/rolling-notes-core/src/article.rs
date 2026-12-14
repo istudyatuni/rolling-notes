@@ -1,0 +1,153 @@
+use dom_smoothie::{Config, Readability, ReadabilityError, dom_query::NodeRef};
+use html_escape::{encode_double_quoted_attribute, encode_text};
+use std::fmt::Write;
+
+#[derive(Debug, Default)]
+pub struct ExtractedArticle {
+    pub title: String,
+    pub html: String,
+    pub images: Vec<String>,
+    pub skipped_images: bool,
+}
+
+pub fn extract(html: String, url: &str) -> Result<ExtractedArticle, ReadabilityError> {
+    let config = Config {
+        strict_visibility: true,
+        max_elements_to_parse: 40_000,
+        ..Config::default()
+    };
+    let article = Readability::new(html, Some(url), Some(config))?.extract()?;
+    let root = article.root();
+    let text = root.text();
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(ReadabilityError::GrabFailed);
+    }
+    let title = article.metadata.title.trim();
+    let mut result = ExtractedArticle {
+        title: if title.is_empty() { text } else { title }
+            .chars()
+            .take(300)
+            .collect(),
+        ..Default::default()
+    };
+    result.render(root, 0);
+    Ok(result)
+}
+
+fn web_url(url: &str) -> bool {
+    url.get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+        || url
+            .get(..7)
+            .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+}
+
+impl ExtractedArticle {
+    // Readability chooses the content, but its DOM still includes untrusted markup.
+    // Rebuild a small set of elements, never copying raw HTML or remote image sources.
+    fn render(&mut self, node: NodeRef<'_>, depth: usize) {
+        if depth > 100 {
+            return;
+        }
+        if node.is_text() {
+            self.html.push_str(&encode_text(&node.text()));
+            return;
+        }
+        let Some(name) = node.node_name() else { return };
+        let tag = match name.as_ref() {
+            "script" | "style" | "noscript" | "iframe" | "object" | "svg" | "template" => return,
+            "img" => {
+                let alt = node.attr_or("alt", "");
+                let src = node.attr_or("src", "");
+                let srcset = node.attr_or("srcset", "");
+                let src = if web_url(&src) {
+                    src.as_ref()
+                } else {
+                    srcset
+                        .split(", ")
+                        .filter_map(|item| item.split_whitespace().next())
+                        .find(|url| web_url(url))
+                        .unwrap_or_default()
+                };
+                let index = self.images.iter().position(|u| u == src).or_else(|| {
+                    if self.images.len() >= 60 || src.len() > 8192 || src.is_empty() {
+                        return None;
+                    }
+                    self.images.push(src.to_string());
+                    Some(self.images.len() - 1)
+                });
+                if let Some(i) = index {
+                    write!(
+                        self.html,
+                        r#"<img src="images/{i}" alt="{}">"#,
+                        encode_double_quoted_attribute(&alt)
+                    )
+                    .unwrap();
+                } else {
+                    self.skipped_images = true;
+                    self.html.push_str(&encode_text(&alt));
+                }
+                return;
+            }
+            "br" | "hr" => {
+                write!(self.html, "<{name}>").unwrap();
+                return;
+            }
+            "a" => {
+                let href = node.attr_or("href", "");
+                if web_url(&href) {
+                    write!(
+                        self.html,
+                        r#"<a href="{}">"#,
+                        encode_double_quoted_attribute(&href)
+                    )
+                    .unwrap();
+                    "a"
+                } else {
+                    ""
+                }
+            }
+            tag @ ("p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre"
+            | "code" | "ul" | "ol" | "li" | "figure" | "figcaption" | "em" | "i" | "b"
+            | "strong" | "u" | "s" | "sub" | "sup" | "table" | "tbody" | "thead" | "tr"
+            | "td" | "th" | "dl" | "dt" | "dd") => {
+                write!(self.html, "<{tag}>").unwrap();
+                tag
+            }
+            _ => "",
+        };
+        for child in node.children_it(false) {
+            self.render(child, depth + 1);
+        }
+        if !tag.is_empty() {
+            write!(self.html, "</{tag}>").unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_content_and_localizes_images_without_inheriting_active_markup() {
+        let html = format!(
+            r#"<title>Example story about databases</title><article>
+            <p onclick="evil()">{}</p><p><strong>Bold</strong> &lt;script&gt;
+            <a href="/news" onfocus="evil()">News</a><a href="javascript:evil()">bad</a>
+            <img src="/photo.jpg" onerror="evil()" alt="&quot; &amp;">
+            <img src="/photo.jpg"><script>evil()</script></p></article>"#,
+            "Real article, with words. ".repeat(45)
+        );
+        let result = extract(html, "https://example.com/post").unwrap();
+        assert_eq!(result.title, "Example story about databases");
+        assert_eq!(result.images, ["https://example.com/photo.jpg"]);
+        assert_eq!(result.html.matches("src=\"images/0\"").count(), 2);
+        assert!(result.html.contains("<strong>Bold</strong>"));
+        assert!(result.html.contains("https://example.com/news"));
+        assert!(result.html.contains("&lt;script&gt;"));
+        assert!(!result.html.contains("evil"));
+        assert!(!result.html.contains("photo.jpg"));
+    }
+}

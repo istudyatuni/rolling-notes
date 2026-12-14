@@ -1,0 +1,146 @@
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+
+use rusqlite::{OptionalExtension, params};
+use uuid::Uuid;
+
+use super::{Error, NotesStore, Result};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArticlePreview {
+    pub uuid: String,
+    pub url: String,
+    pub title: String,
+    pub size_bytes: i64,
+}
+
+impl NotesStore {
+    /// The index and the published article directories live outside Android backups.
+    /// A connection-local trigger participates in the same commit as a delete or restore.
+    pub fn attach_articles(&mut self, directory: &Path) -> Result<()> {
+        fs::create_dir_all(directory)?;
+        let db = directory.join("articles.db");
+        self.connection
+            .execute("ATTACH DATABASE ?1 AS cache", [db.to_string_lossy()])?;
+        self.connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS cache.articles (
+                uuid TEXT NOT NULL PRIMARY KEY, noteId INTEGER NOT NULL,
+                url TEXT NOT NULL, title TEXT NOT NULL, sizeBytes INTEGER NOT NULL,
+                UNIQUE (noteId, url)
+            );
+            CREATE TEMP TRIGGER remove_note_articles AFTER DELETE ON main.notes BEGIN
+                DELETE FROM articles WHERE noteId = OLD.id;
+            END;",
+        )?;
+        self.articles = Some(directory.to_owned());
+        self.collect_orphan_articles();
+        Ok(())
+    }
+
+    pub(super) fn collect_orphan_articles(&self) {
+        let Some(dir) = &self.articles else { return };
+        // Only UUID directories are published. Interrupted downloads stay in staging.
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        let Ok(mut stmt) = self.connection.prepare("SELECT uuid FROM cache.articles") else {
+            return;
+        };
+        let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
+            return;
+        };
+        let Ok(retained) = rows.collect::<rusqlite::Result<HashSet<_>>>() else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if let Ok(name) = entry.file_name().into_string()
+                && Uuid::try_parse(&name).is_ok()
+                && !retained.contains(&name)
+            {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+
+    pub fn save_article(
+        &mut self,
+        note_id: i64,
+        text: &str,
+        previous: Option<&str>,
+        article: &ArticlePreview,
+    ) -> Result<()> {
+        let dir = self
+            .articles
+            .as_ref()
+            .ok_or(Error::Conflict("article cache unavailable"))?;
+        if !Uuid::try_parse(&article.uuid).is_ok_and(|id| id.to_string() == article.uuid)
+            || !dir.join(&article.uuid).join("article.html").is_file()
+        {
+            return Err(Error::InvalidInput("missing article files"));
+        }
+        let tx = self.connection.transaction()?;
+        let current: Option<String> = tx
+            .query_row(
+                "SELECT uuid FROM cache.articles WHERE noteId = ?1 AND url = ?2",
+                params![note_id, article.url],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if current.as_deref() != previous {
+            return Err(Error::Conflict("article changed while downloading"));
+        }
+        let changed = tx.execute(
+            "INSERT INTO cache.articles(uuid, noteId, url, title, sizeBytes)
+             SELECT ?1, id, ?3, ?4, ?5 FROM main.notes WHERE id = ?2 AND text = ?6
+             ON CONFLICT(noteId, url) DO UPDATE SET uuid = excluded.uuid,
+                title = excluded.title, sizeBytes = excluded.sizeBytes",
+            params![
+                article.uuid,
+                note_id,
+                article.url,
+                article.title,
+                article.size_bytes,
+                text
+            ],
+        )?;
+        if changed != 1 {
+            return Err(Error::Conflict("note changed while downloading"));
+        }
+        tx.commit()?;
+        if let Some(uuid) =
+            current.filter(|uuid| uuid != &article.uuid && Uuid::try_parse(uuid).is_ok())
+        {
+            let _ = fs::remove_dir_all(dir.join(uuid));
+        }
+        Ok(())
+    }
+
+    pub fn delete_articles(&mut self, uuids: &[String]) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM cache.articles WHERE uuid IN (SELECT value FROM json_each(?1))",
+            [serde_json::to_string(uuids)?],
+        )?;
+        self.collect_orphan_articles();
+        Ok(())
+    }
+
+    pub fn article_previews(&self, id: i64) -> Result<Vec<ArticlePreview>> {
+        if self.articles.is_none() {
+            return Ok(vec![]);
+        }
+        let mut stmt = self.connection.prepare_cached(
+            "SELECT uuid, url, title, sizeBytes FROM cache.articles WHERE noteId = ?1 ORDER BY rowid",
+        )?;
+        Ok(stmt
+            .query_map([id], |r| {
+                Ok(ArticlePreview {
+                    uuid: r.get(0)?,
+                    url: r.get(1)?,
+                    title: r.get(2)?,
+                    size_bytes: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+}

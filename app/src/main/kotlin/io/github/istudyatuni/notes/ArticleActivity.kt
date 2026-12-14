@@ -1,0 +1,182 @@
+package io.github.istudyatuni.notes
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.text.TextUtils
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
+import io.github.istudyatuni.notes.article.imageMimeType
+import io.github.istudyatuni.notes.data.ArticlePreview
+import io.github.istudyatuni.notes.ui.theme.RollingNotesTheme
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+internal fun openArticleUrl(context: Context, url: HttpUrl) {
+  val uri = Uri.parse(url.toString())
+  try {
+    context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+  } catch (_: ActivityNotFoundException) {
+    Toast.makeText(context, R.string.article_browser_failed, Toast.LENGTH_SHORT).show()
+  }
+}
+
+class ArticleActivity : ComponentActivity() {
+  companion object {
+    fun open(context: Context, article: ArticlePreview) {
+      context.startActivity(Intent(context, ArticleActivity::class.java)
+        .putExtra("uuid", article.uuid).putExtra("url", article.url.toString()).putExtra("title", article.title))
+    }
+  }
+
+  @OptIn(ExperimentalMaterial3Api::class)
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    val uuid = UUID.fromString(intent.getStringExtra("uuid")).toString()
+    val url = requireNotNull(intent.getStringExtra("url")).toHttpUrl()
+    val heading = requireNotNull(intent.getStringExtra("title"))
+    val dir = File((application as NotesApplication).articles.directory, uuid)
+    lifecycleScope.launch {
+      val content = try {
+        withContext(Dispatchers.IO) { File(dir, "article.html").readText() }
+      } catch (_: IOException) {
+        Toast.makeText(this@ArticleActivity, R.string.article_read_failed, Toast.LENGTH_SHORT).show()
+        finish()
+        return@launch
+      }
+      setContent {
+        RollingNotesTheme {
+          Scaffold(topBar = {
+            TopAppBar(
+              navigationIcon = {
+                IconButton(onClick = { finish() }) {
+                  Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close))
+                }
+              },
+              title = { Text(url.host, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+              actions = {
+                IconButton(onClick = { openArticleUrl(this@ArticleActivity, url) }) {
+                  Icon(Icons.Default.OpenInBrowser, stringResource(R.string.article_browser))
+                }
+              },
+            )
+          }) { padding ->
+            val colors = MaterialTheme.colorScheme
+            AndroidView(
+              modifier = Modifier.fillMaxSize().padding(padding),
+              factory = { context ->
+                WebView(context).apply {
+                  setBackgroundColor(colors.background.toArgb())
+                  val html = readerHtml(heading, content, colors.onBackground, colors.primary, colors.surfaceContainerHigh)
+                  loadOfflineArticle(dir, html)
+                }
+              },
+              onRelease = WebView::destroy,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+private const val READER_HOST = "articles.invalid"
+private const val ARTICLE_URL = "https://$READER_HOST/article.html"
+private val localImage = Regex("""/images/([0-9]{1,2})""")
+
+internal fun WebView.loadOfflineArticle(directory: File, html: String) {
+  settings.apply {
+    javaScriptEnabled = false
+    allowFileAccess = false
+    allowContentAccess = false
+    blockNetworkLoads = true
+    cacheMode = WebSettings.LOAD_NO_CACHE
+  }
+  // Serve the document and its relative image URLs through the same offline client.
+  webViewClient = OfflineArticleClient(directory, html)
+  loadUrl(ARTICLE_URL)
+}
+
+private class OfflineArticleClient(private val directory: File, private val html: String) : WebViewClient() {
+  override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+    if (request.isForMainFrame && request.hasGesture()) {
+      request.url.toString().toHttpUrlOrNull()?.let { openArticleUrl(view.context, it) }
+    }
+    return true
+  }
+
+  override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+    val uri = request.url
+    if (request.isForMainFrame && uri.toString() == ARTICLE_URL) {
+      return WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+    }
+    val index = localImage.matchEntire(uri.path.orEmpty())?.groupValues?.get(1)
+    if (index != null && uri.scheme == "https" && uri.authority == READER_HOST) {
+      try {
+        val file = File(directory, index)
+        val header = ByteArray(12)
+        file.inputStream().use { it.read(header) }
+        imageMimeType(header)?.let { return WebResourceResponse(it, null, file.inputStream()) }
+      } catch (_: IOException) {
+        // Images may have been unavailable at download time.
+      }
+    }
+    return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), null)
+  }
+}
+
+private fun Color.css() = "#%06x".format(toArgb() and 0xffffff)
+
+private fun readerHtml(title: String, body: String, text: Color, accent: Color, panel: Color) = """
+  <!doctype html>
+  <html><head><meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { margin: auto; padding: 8px 20px 48px; max-width: 42em; color: ${text.css()};
+           font: 18px/1.6 sans-serif; overflow-wrap: anywhere }
+    h1,h2,h3,h4 { line-height: 1.25 } h1 { font-size: 1.65em; margin-top: .5em }
+    a { color: ${accent.css()} } img { display: block; max-width: 100%; height: auto; margin: auto }
+    figure { margin: 1em 0 } figcaption { font-size: .85em }
+    blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid ${accent.css()} }
+    pre,table { display: block; overflow-x: auto } pre { padding: .8em; border-radius: 12px; background: ${panel.css()} }
+    table { border-collapse: collapse } td,th { padding: .4em; border: 1px solid ${accent.css()} }
+  </style></head>
+  <body dir="auto"><h1>${TextUtils.htmlEncode(title)}</h1>$body</body></html>
+""".trimIndent()

@@ -4,8 +4,8 @@ use std::io::BufWriter;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
-    self, DraftIntent, Group as StoreGroup, GroupDeletionResult, InterruptedRecording, NewTag,
-    Tag as StoreTag, TagFilter, TagUsage, VoiceDraft,
+    self, ArticlePreview, DraftIntent, Group as StoreGroup, GroupDeletionResult,
+    InterruptedRecording, NewTag, Tag as StoreTag, TagFilter, TagUsage, VoiceDraft,
 };
 
 #[derive(Debug, uniffi::Error)]
@@ -146,6 +146,14 @@ pub struct StoreAttachment {
     pub waveform: Option<Vec<u8>>,
 }
 
+#[uniffi::remote(Record)]
+pub struct ArticlePreview {
+    pub uuid: String,
+    pub url: String,
+    pub title: String,
+    pub size_bytes: i64,
+}
+
 #[derive(uniffi::Record)]
 pub struct StoreNote {
     pub id: i64,
@@ -159,6 +167,7 @@ pub struct StoreNote {
     pub day: Option<String>,
     pub sort_order: i64,
     pub tags: Vec<StoreTag>,
+    pub articles: Vec<ArticlePreview>,
     pub audio: Option<StoreAttachment>,
 }
 
@@ -176,6 +185,7 @@ impl From<storage::Note> for StoreNote {
             day: note.day,
             sort_order: note.sort_order,
             tags: note.tags,
+            articles: note.articles,
             audio: note.audio.map(|audio| StoreAttachment {
                 uuid: audio.uuid,
                 duration_ms: audio.duration_ms,
@@ -263,6 +273,24 @@ impl NotesStore {
             database_path,
             audio_directory,
         )?)))
+    }
+
+    pub fn attach_articles(&self, directory: String) -> Result<()> {
+        Ok(lock(&self.0)?.attach_articles(std::path::Path::new(&directory))?)
+    }
+
+    pub fn save_article(
+        &self,
+        note_id: i64,
+        text: String,
+        previous: Option<String>,
+        article: ArticlePreview,
+    ) -> Result<()> {
+        Ok(lock(&self.0)?.save_article(note_id, &text, previous.as_deref(), &article)?)
+    }
+
+    pub fn delete_articles(&self, uuids: Vec<String>) -> Result<()> {
+        Ok(lock(&self.0)?.delete_articles(&uuids)?)
     }
 
     pub fn tags(&self) -> Result<Vec<TagUsage>> {
@@ -356,8 +384,16 @@ impl NotesStore {
         Ok(lock(&self.0)?.add_child_note(parent_id, &text, created.borrowed())?)
     }
 
-    pub fn update_note(&self, id: i64, text: String, updated: StoreTimestamp) -> Result<()> {
-        Ok(lock(&self.0)?.update_note(id, &text, updated.borrowed())?)
+    pub fn update_note(
+        &self,
+        id: i64,
+        text: String,
+        updated: StoreTimestamp,
+    ) -> Result<Vec<ArticlePreview>> {
+        let mut store = lock(&self.0)?;
+        let articles = store.article_previews(id)?;
+        store.update_note(id, &text, updated.borrowed())?;
+        Ok(articles)
     }
 
     pub fn move_root_note(&self, id: i64, offset: i32) -> Result<()> {

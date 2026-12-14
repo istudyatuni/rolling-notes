@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import uniffi.rolling_notes_ffi.ArticlePreview as StoreArticlePreview
 import uniffi.rolling_notes_ffi.GroupDeletionResult as StoreDeletionResult
 import uniffi.rolling_notes_ffi.NewTag as StoreNewTag
 import uniffi.rolling_notes_ffi.PromotionToken
@@ -46,7 +48,7 @@ interface NotesRepository {
   fun searchNotes(groupId: Long, day: LocalDate?, query: NoteSearch): Flow<NoteSearchResult>
   suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long
   suspend fun addChildNote(parentId: Long, text: String, created: NoteTimestamp): Long
-  suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp)
+  suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp): List<ArticlePreview>
   suspend fun moveRootNote(id: Long, offset: Int)
   suspend fun transferRootNote(
     id: Long,
@@ -219,7 +221,7 @@ internal class RustNotesRepository(
     session.write { addChildNote(parentId, text, created.toStoreTimestamp()) }
 
   override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp) =
-    session.write { updateNote(id, text, updated.toStoreTimestamp()) }
+    session.write { updateNote(id, text, updated.toStoreTimestamp()).mapNotNull(StoreArticlePreview::toPreview) }
 
   override suspend fun moveRootNote(id: Long, offset: Int) = session.write { moveRootNote(id, offset) }
 
@@ -266,6 +268,9 @@ private fun StoreGroup.toGroup() = Group(id, name, iconKey, sortOrder)
 
 private fun StoreTag.toTag() = Tag(id, name, color)
 
+internal fun StoreArticlePreview.toPreview(): ArticlePreview? =
+  url.toHttpUrlOrNull()?.let { ArticlePreview(uuid, it, title, sizeBytes, storedUrl = url) }
+
 private fun StoreNote.toNote() = Note(
   id = id,
   text = text,
@@ -278,6 +283,7 @@ private fun StoreNote.toNote() = Note(
   day = day?.let(LocalDate::parse),
   sortOrder = sortOrder,
   tags = tags.map(StoreTag::toTag),
+  articles = articles.mapNotNull(StoreArticlePreview::toPreview),
 )
 
 private fun StoreNoteTree.toNotes() = NoteWithChildren(note.toNote(), children.map(StoreNote::toNote), buildMap {

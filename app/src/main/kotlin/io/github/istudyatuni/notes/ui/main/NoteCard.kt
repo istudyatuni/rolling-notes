@@ -80,6 +80,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Note
@@ -129,6 +130,9 @@ internal fun NoteCard(
   val note = entry.note
   val privateMode = onToggleVisibility != null
   val textHidden = privateMode && note.id !in revealedNoteIds
+  val links = remember(note.text, note.articles, textHidden) {
+    if (textHidden) null else NoteLinks(note.text, note.articles)
+  }
   val editing = draft?.noteId == note.id
   val editingSubnote = draft?.parentId == note.id || childRecording != null
   val reorderingChildren = childReorder != null
@@ -172,7 +176,7 @@ internal fun NoteCard(
           } else {
             NoteBody(
               note, entry.audio[note.id],
-              hidden = textHidden,
+              links = links,
               style = MaterialTheme.typography.bodyLarge,
               onDateLink = onDateLink,
             )
@@ -215,10 +219,12 @@ internal fun NoteCard(
                 }
               }
               val audio = entry.audio[note.id]
-              if (onReorderChildren != null || onTransfer != null || audio != null || (!textHidden && note.tags.isEmpty())) {
+              if (onReorderChildren != null || onTransfer != null || audio != null ||
+                (!textHidden && note.tags.isEmpty()) || !links?.uncachedUrls.isNullOrEmpty()
+              ) {
                 RootNoteMenu(
                   actionColors, entry.children.size > 1, onReorderChildren, canTransferGroup,
-                  onTransfer, note, audio, onEditorAction, textHidden,
+                  onTransfer, note, audio, onEditorAction, links,
                 )
               }
             }
@@ -252,6 +258,9 @@ internal fun NoteCard(
               }
             }
           } else {
+            val childLinks = remember(child.text, child.articles, childTextHidden) {
+              if (childTextHidden) null else NoteLinks(child.text, child.articles)
+            }
             val editingChild = draft?.noteId == child.id
             val childModifier = if (selection != null) {
               Modifier.toggleNoteSelection(child.id, selection, onToggleSelection)
@@ -268,7 +277,7 @@ internal fun NoteCard(
                   } else {
                     NoteBody(
                       child, entry.audio[child.id],
-                      hidden = childTextHidden,
+                      links = childLinks,
                       style = MaterialTheme.typography.bodyMedium,
                       onDateLink = onDateLink,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -282,7 +291,7 @@ internal fun NoteCard(
                   }
                   NoteActions(child, editingChild, onEditorAction) { colors ->
                     NoteMenu(
-                      colors, child, entry.audio[child.id], onEditorAction, childTextHidden,
+                      colors, child, entry.audio[child.id], onEditorAction, childLinks,
                     ) { dismiss ->
                       DropdownMenuItem(
                         text = { Text(stringResource(R.string.promote_subnote)) },
@@ -471,17 +480,34 @@ private fun NoteMenu(
   note: Note,
   audio: VoiceAttachment?,
   onEditorAction: (NoteEditorAction) -> Unit,
-  textHidden: Boolean,
+  links: NoteLinks?,
   items: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
+  var chooseUrl by rememberSaveable(note.id) { mutableStateOf(false) }
+  val urls = links?.uncachedUrls.orEmpty()
+  if (chooseUrl && urls.isNotEmpty()) {
+    ArticlePicker(note, urls) { chooseUrl = false }
+  }
   Box {
     IconButton(onClick = { expanded = true }, colors = colors) {
       val label = if (note.parentId == null) R.string.note_options else R.string.subnote_options
       Icon(Icons.Filled.MoreVert, stringResource(label))
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-      if (!textHidden && note.tags.isEmpty()) {
+      if (urls.isNotEmpty()) {
+        val cache = (LocalContext.current.applicationContext as NotesApplication).articles
+        val downloads by cache.downloads.collectAsStateWithLifecycle()
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.cache_article)) },
+          enabled = urls.keys.any { (note.id to it) !in downloads },
+          onClick = {
+            expanded = false
+            if (urls.size == 1) cache.download(note, urls.keys.single()) else chooseUrl = true
+          },
+        )
+      }
+      if (links != null && note.tags.isEmpty()) {
         DropdownMenuItem(
           text = { Text(stringResource(R.string.add_tag)) },
           onClick = {
@@ -525,9 +551,9 @@ private fun RootNoteMenu(
   note: Note,
   audio: VoiceAttachment?,
   onEditorAction: (NoteEditorAction) -> Unit,
-  textHidden: Boolean,
+  links: NoteLinks?,
 ) {
-  NoteMenu(colors, note, audio, onEditorAction, textHidden) { dismiss ->
+  NoteMenu(colors, note, audio, onEditorAction, links) { dismiss ->
     if (onReorderChildren != null) {
       DropdownMenuItem(
         text = { Text(stringResource(R.string.reorder_notes)) },

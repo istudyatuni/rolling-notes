@@ -138,6 +138,10 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   val searchTags by viewModel.searchTags.collectAsStateWithLifecycle()
   val searchOnTagTap by viewModel.searchOnTagTap.collectAsStateWithLifecycle()
   val privateMode by viewModel.privateMode.collectAsStateWithLifecycle()
+  val unlinked by viewModel.unlinkedArticles.collectAsStateWithLifecycle()
+  unlinked.firstOrNull()?.let { article ->
+    DeleteArticleDialog(article, unlinked = true, dismiss = viewModel::dismissUnlinkedArticle)
+  }
   val snackbarHost = remember { SnackbarHostState() }
   val undoSnackbar by viewModel.undoSnackbar.collectAsStateWithLifecycle()
   LaunchedEffect(undoSnackbar) {

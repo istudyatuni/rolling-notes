@@ -2,6 +2,7 @@ package io.github.istudyatuni.notes.ui.main
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import io.github.istudyatuni.notes.data.ArticlePreview
 import io.github.istudyatuni.notes.data.AudioDeletion
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.GroupDeletionResult
@@ -902,8 +903,9 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
     return 2
   }
 
-  override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp) {
+  override suspend fun updateNote(id: Long, text: String, updated: NoteTimestamp): List<ArticlePreview> {
     edit = Triple(id, text, updated)
+    return emptyList()
   }
 
   override suspend fun moveRootNote(id: Long, offset: Int) = error("Move not configured")

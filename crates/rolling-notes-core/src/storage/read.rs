@@ -38,6 +38,7 @@ pub struct Note {
     pub sort_order: i64,
     pub audio: Option<VoiceAttachment>,
     pub tags: Vec<Tag>,
+    pub articles: Vec<super::ArticlePreview>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +199,12 @@ impl NotesStore {
 
     // The entire tree (including attachments) is read in one SQLite snapshot.
     fn read_trees(&self, visible_rows: &str, params: impl Params) -> Result<SearchResult> {
+        // Avoid a separate preview query for every note in the all-days view.
+        let has_articles = if self.articles.is_some() {
+            "EXISTS (SELECT 1 FROM cache.articles WHERE noteId = n.id)"
+        } else {
+            "0"
+        };
         let sql = format!(
             "WITH roots AS (
                 SELECT id, day, sortOrder FROM notes WHERE groupId = ?1 AND (?2 IS NULL OR day = ?2)
@@ -209,7 +216,7 @@ impl NotesStore {
             ),
             {visible_rows}
             SELECT visible.rootId, visible.matched, n.*, a.uuid, a.durationMs, a.waveform,
-                   t.id AS tagId, t.name AS tagName, t.color AS tagColor
+                   t.id AS tagId, t.name AS tagName, t.color AS tagColor, {has_articles} AS hasArticles
             FROM visible JOIN roots ON roots.id = visible.rootId
             JOIN notes AS n ON n.id = visible.id
             LEFT JOIN audio AS a ON a.noteId = n.id
@@ -229,7 +236,10 @@ impl NotesStore {
                 if row.get("matched")? {
                     matched_ids.push(id);
                 }
-                let note = read_note(row)?;
+                let mut note = read_note(row)?;
+                if row.get("hasArticles")? {
+                    note.articles = self.article_previews(id)?;
+                }
                 current = Some(if row.get::<_, i64>("rootId")? == id {
                     trees.push(NoteTree {
                         note,
@@ -276,5 +286,6 @@ pub(super) fn read_note(row: &Row<'_>) -> rusqlite::Result<Note> {
         sort_order: row.get("sortOrder")?,
         audio,
         tags: vec![],
+        articles: vec![],
     })
 }

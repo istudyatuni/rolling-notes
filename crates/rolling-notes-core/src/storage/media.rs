@@ -47,6 +47,7 @@ impl NotesStore {
     }
 
     pub(super) fn cleanup_after_commit(&mut self) {
+        self.collect_orphan_articles();
         // A player can still have a deleted recording open. The logical operation succeeded;
         // opening the media store again retries any unlinks that failed.
         if self.media.is_some() {

@@ -156,6 +156,8 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+  implementation(libs.okhttp)
+  implementation(libs.okio)
   implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
   testRuntimeOnly("net.java.dev.jna:jna:${libs.versions.jna.get()}@jar")
   val composeBom = platform(libs.androidx.compose.bom)

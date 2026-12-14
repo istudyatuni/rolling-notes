@@ -3,6 +3,16 @@ package io.github.istudyatuni.notes.data
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import okhttp3.HttpUrl
+
+data class ArticlePreview(
+  val uuid: String,
+  val url: HttpUrl,
+  val title: String,
+  val sizeBytes: Long,
+  // The cache uses the original spelling as part of its unique key for older articles.
+  internal val storedUrl: String = url.toString(),
+)
 
 data class Note(
   val id: Long = 0,
@@ -16,6 +26,7 @@ data class Note(
   val day: LocalDate? = null,
   val sortOrder: Long,
   val tags: List<Tag> = emptyList(),
+  val articles: List<ArticlePreview> = emptyList(),
 )
 
 data class NoteWithChildren(

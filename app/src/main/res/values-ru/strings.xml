@@ -214,4 +214,20 @@
     <string name="undo_audio_error">Не удалось восстановить аудио.</string>
     <string name="audio_deleted_placeholder">[аудио удалено]</string>
     <string name="voice_retry">Повторить</string>
+
+    <string name="cache_article">Закешировать статью</string>
+    <string name="article_choose_link">Выберите ссылку</string>
+    <string name="article_options">Действия со статьёй</string>
+    <string name="article_size">На диске %1$s</string>
+    <string name="article_refresh">Обновить статью</string>
+    <string name="article_browser">Открыть в браузере</string>
+    <string name="article_delete">Удалить статью</string>
+    <string name="article_delete_title">Удалить сохранённую статью?</string>
+    <string name="article_unlinked">Ссылка удалена. Удалить сохранённую статью?</string>
+    <string name="article_keep">Оставить</string>
+    <string name="article_download_failed">Не удалось загрузить статью.</string>
+    <string name="article_missing_images">Некоторые изображения не удалось сохранить.</string>
+    <string name="article_delete_failed">Не удалось удалить статью.</string>
+    <string name="article_read_failed">Не удалось открыть статью.</string>
+    <string name="article_browser_failed">Не удалось открыть ссылку.</string>
 </resources>
