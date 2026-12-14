@@ -27,7 +27,9 @@ internal data class NoteEditorState(
   val error: NoteEditorError? = null,
   val isWriting: Boolean = false,
   val savedRootNoteId: Long? = null,
-)
+) {
+  val canSave: Boolean get() = draft?.canSave == true && !isWriting
+}
 
 internal enum class NoteEditorDialog { UnsavedChanges, Delete }
 

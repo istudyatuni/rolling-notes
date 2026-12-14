@@ -1,11 +1,15 @@
 package io.github.istudyatuni.notes.ui.main
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -30,6 +34,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -1148,6 +1153,57 @@ class MainScreenTest {
 
     composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText(lastText))
     composeTestRule.onNodeWithText(lastText).assertIsDisplayed()
+  }
+
+  @Test
+  fun longPressOnEditorActionsShowsLabelsWithoutSavingOrCancelling() {
+    val state = NoteEditorState(draft = NoteDraft(personal.id, today, text = "Note"))
+    val actions = mutableListOf<NoteEditorAction>()
+    composeTestRule.setContent {
+      NoteEditorActionBar(state, onAction = { actions.add(it) })
+    }
+
+    for (labelId in listOf(R.string.cancel, R.string.save_note)) {
+      val label = composeTestRule.activity.getString(labelId)
+      composeTestRule.onNodeWithContentDescription(label).performTouchInput { longClick() }
+      composeTestRule.onNodeWithText(label).assertIsDisplayed()
+    }
+    composeTestRule.runOnIdle { assertTrue(actions.isEmpty()) }
+  }
+
+  @Test
+  fun editorBarKeepsCancelAndSaveFixedWhileOtherActionsScroll() {
+    val activity = composeTestRule.activity
+    val draft = NoteDraft(personal.id, today)
+    var state by mutableStateOf(NoteEditorState(draft = draft))
+    val actions = mutableListOf<NoteEditorAction>()
+    composeTestRule.setContent {
+      NoteEditorActionBar(state, { actions.add(it) }, modifier = Modifier.width(280.dp)) {
+        repeat(10) { index ->
+          IconButton(onClick = {}) { Text("Action $index") }
+        }
+      }
+    }
+
+    val cancel = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.cancel))
+    val save = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.save_note))
+    save.assertIsNotEnabled()
+    val cancelBounds = cancel.fetchSemanticsNode().boundsInRoot
+    val saveBounds = save.fetchSemanticsNode().boundsInRoot
+    assertTrue(cancelBounds.right <= saveBounds.left)
+    composeTestRule.onNodeWithText("Action 9").performScrollTo().assertIsDisplayed()
+    assertEquals(cancelBounds, cancel.fetchSemanticsNode().boundsInRoot)
+    assertEquals(saveBounds, save.fetchSemanticsNode().boundsInRoot)
+
+    cancel.performClick()
+    composeTestRule.runOnIdle { state = state.copy(draft = draft.copy(text = "Note")) }
+    save.performClick()
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(NoteEditorAction.Cancel, NoteEditorAction.Save), actions)
+      state = state.copy(isWriting = true)
+    }
+    cancel.assertIsNotEnabled()
+    save.assertIsNotEnabled()
   }
 
   @Test

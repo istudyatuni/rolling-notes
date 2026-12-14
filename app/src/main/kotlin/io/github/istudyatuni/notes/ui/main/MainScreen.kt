@@ -274,6 +274,7 @@ internal fun MainScreen(
   snackbarHost: @Composable () -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
+  val showEditorBar = hasDraft && editorState.dialog == null && WindowInsets.isImeVisible
   val rootReorder = reorderState?.takeIf { it.parentId == null }
   val selecting = selectionState != null
   val searching = searchQuery != null
@@ -433,14 +434,18 @@ internal fun MainScreen(
       if (uiState is MainScreenUiState.Content) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           snackbarHost()
-          GroupBar(uiState.groups, uiState.group.id, onSelectGroup)
+          if (showEditorBar) {
+            NoteEditorActionBar(editorState, onEditorAction, modifier = Modifier.imePadding())
+          } else {
+            GroupBar(uiState.groups, uiState.group.id, onSelectGroup)
+          }
         }
       }
     },
     floatingActionButton = {
       if (recordingState is RecordingState.Live) {
         LiveControls(recordingState, recording)
-      } else if (uiState is MainScreenUiState.Content && rootReorder == null && !selecting && !searching &&
+      } else if (uiState is MainScreenUiState.Content && !showEditorBar && rootReorder == null && !selecting && !searching &&
         (recordingState == null || recordingState == RecordingState.Idle)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (record != null) FloatingActionButton(onClick = { record(null) }) {

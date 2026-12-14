@@ -1,21 +1,44 @@
 package io.github.istudyatuni.notes.ui.main
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -121,9 +146,70 @@ internal fun NoteEditor(
       TextButton(onClick = { onAction(NoteEditorAction.Cancel) }, enabled = !state.isWriting) {
         Text(stringResource(R.string.cancel))
       }
-      Button(onClick = { onAction(NoteEditorAction.Save) }, enabled = draft.canSave && !state.isWriting) {
+      Button(onClick = { onAction(NoteEditorAction.Save) }, enabled = state.canSave) {
         Text(stringResource(R.string.save_note))
       }
+    }
+  }
+}
+
+@Composable
+internal fun NoteEditorActionBar(
+  state: NoteEditorState,
+  onAction: (NoteEditorAction) -> Unit,
+  modifier: Modifier = Modifier,
+  actions: @Composable RowScope.() -> Unit = {},
+) {
+  val colors = MaterialTheme.colorScheme
+  // Higher container levels are lighter in dark themes and darker in light themes.
+  // Keep the bar lighter than surfaceContainer so it stands out above the keyboard.
+  val background = if (colors.surface.luminance() < 0.5f) colors.surfaceContainerHigh else colors.surfaceContainerLowest
+  Surface(modifier = modifier, color = background) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+        .padding(horizontal = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(
+        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+        content = actions,
+      )
+      EditorActionButton(
+        icon = Icons.Filled.Close,
+        label = stringResource(R.string.cancel),
+        onClick = { onAction(NoteEditorAction.Cancel) },
+        enabled = !state.isWriting,
+      )
+      EditorActionButton(
+        icon = Icons.Filled.Check,
+        label = stringResource(R.string.save_note),
+        onClick = { onAction(NoteEditorAction.Save) },
+        enabled = state.canSave,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorActionButton(
+  icon: ImageVector,
+  label: String,
+  onClick: () -> Unit,
+  enabled: Boolean,
+  colors: IconButtonColors = IconButtonDefaults.iconButtonColors(),
+) {
+  TooltipBox(
+    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+    tooltip = { PlainTooltip { Text(label) } },
+    state = rememberTooltipState(),
+    focusable = false,
+  ) {
+    IconButton(onClick = onClick, enabled = enabled, colors = colors) {
+      Icon(icon, contentDescription = label)
     }
   }
 }
