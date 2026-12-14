@@ -79,7 +79,6 @@ internal fun NotesCalendarDialog(
   onSelectDay: (LocalDate) -> Unit,
   confirmLabel: @Composable (LocalDate) -> String = { stringResource(R.string.confirm_day) },
   canConfirmDay: (LocalDate) -> Boolean = { true },
-  latestDay: LocalDate? = today,
   busy: Boolean = false,
   errorMessage: String? = null,
   message: String? = null,
@@ -89,12 +88,11 @@ internal fun NotesCalendarDialog(
   val numberFormatter = remember(locale) { NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false } }
   val firstYear = minOf(day.year, DatePickerDefaults.YearRange.first)
   val firstMonth = YearMonth.of(firstYear, 1)
-  val lastYear = latestDay?.year ?: maxOf(today.year, DatePickerDefaults.YearRange.last)
+  val lastYear = maxOf(day.year, today.year, 9999)
   val yearCount = lastYear - firstYear + 1
   val pageCount = yearCount * 12
-  val initialDay = latestDay?.let { minOf(day, it) } ?: day
   val pagerState = rememberPagerState(
-    initialPage = ChronoUnit.MONTHS.between(firstMonth, YearMonth.from(initialDay)).toInt(),
+    initialPage = ChronoUnit.MONTHS.between(firstMonth, YearMonth.from(day)).toInt(),
     pageCount = { pageCount },
   )
   val month = firstMonth.plusMonths(pagerState.currentPage.toLong())
@@ -109,7 +107,7 @@ internal fun NotesCalendarDialog(
       TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
       TextButton(
         onClick = { onSelectDay(selectedDay) },
-        enabled = !busy && (latestDay == null || selectedDay <= latestDay) && canConfirmDay(selectedDay),
+        enabled = !busy && canConfirmDay(selectedDay),
       ) {
         Text(confirmLabel(selectedDay))
       }
@@ -181,7 +179,6 @@ internal fun NotesCalendarDialog(
           CalendarMonth(
             month = firstMonth.plusMonths(page.toLong()),
             today = today,
-            latestDay = latestDay,
             selectedDay = selectedDay,
             noteDays = noteDays,
             locale = locale,
@@ -250,7 +247,6 @@ private fun CalendarWeekdays(locale: Locale) {
 private fun CalendarMonth(
   month: YearMonth,
   today: LocalDate,
-  latestDay: LocalDate?,
   selectedDay: LocalDate,
   noteDays: Set<LocalDate>,
   locale: Locale,
@@ -275,7 +271,6 @@ private fun CalendarMonth(
                 selected = date == selectedDay,
                 isToday = date == today,
                 hasNotes = date in noteDays,
-                enabled = latestDay == null || date <= latestDay,
                 onClick = { onSelect(date) },
               )
             }
@@ -293,13 +288,11 @@ private fun CalendarDay(
   selected: Boolean,
   isToday: Boolean,
   hasNotes: Boolean,
-  enabled: Boolean,
   onClick: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
   val contentColor = when {
     selected -> colors.onPrimary
-    !enabled -> colors.onSurface.copy(alpha = 0.38f)
     isToday -> colors.primary
     else -> colors.onSurface
   }
@@ -312,7 +305,6 @@ private fun CalendarDay(
       contentDescription = label
       if (noteStatus != null) stateDescription = noteStatus
     },
-    enabled = enabled,
     shape = CircleShape,
     color = if (selected) colors.primary else Color.Transparent,
     contentColor = contentColor,

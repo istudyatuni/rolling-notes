@@ -74,7 +74,7 @@ internal fun DayHeader(
         }
       }
       if (state.day != null) {
-        IconButton(onClick = { onShiftDay(1) }, enabled = state.day < state.today) {
+        IconButton(onClick = { onShiftDay(1) }) {
           Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.next_day))
         }
       }
@@ -111,7 +111,6 @@ internal fun DayHeader(
     NotesCalendarDialog(
       day = state.day ?: state.today,
       today = state.today,
-      latestDay = maxOf(state.today, state.day ?: state.today),
       noteDays = noteDays,
       onDismiss = { showCalendar = false },
       onSelectDay = { day ->

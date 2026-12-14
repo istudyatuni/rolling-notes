@@ -268,8 +268,7 @@ class MainScreenViewModel(
     if (state.isMoving || state.sources.isEmpty()) return
     when (state.kind) {
       NoteTransferKind.Date -> if (
-        targetDay == null || targetDay > dates.value.today || targetGroupId != state.sourceGroupId ||
-        state.sources.none { it.day != targetDay }
+        targetDay == null || targetGroupId != state.sourceGroupId || state.sources.none { it.day != targetDay }
       ) return
       NoteTransferKind.Group -> if (targetDay != null || targetGroupId == state.sourceGroupId) return
     }
@@ -446,10 +445,7 @@ class MainScreenViewModel(
   internal fun openDateLink(day: LocalDate) = navigateToDay(day, fromLink = true)
 
   private fun navigateToDay(day: LocalDate, fromLink: Boolean) {
-    val selection = dates.value
-    if (day == selection.day && !(fromLink && searchQuery.value != null)) return
-    // Links can open a future day. Normal navigation can still step back from it.
-    if (!fromLink && day > maxOf(selection.today, selection.day ?: selection.today)) return
+    if (day == dates.value.day && !(fromLink && searchQuery.value != null)) return
     changeNotesContext {
       if (fromLink) closeSearch()
       savedStateHandle.remove<Boolean>(ALL_DAYS_KEY)

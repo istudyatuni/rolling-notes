@@ -280,9 +280,12 @@ class MainScreenViewModelTest {
       assertLoaded(viewModel, work, today, today)
 
       viewModel.shiftDay(1)
-      viewModel.selectDay(today.plusDays(1))
       runCurrent()
-      assertLoaded(viewModel, work, today, today)
+      assertLoaded(viewModel, work, today.plusDays(1), today)
+
+      viewModel.selectDay(today.plusYears(1))
+      runCurrent()
+      assertLoaded(viewModel, work, today.plusYears(1), today)
     } finally {
       viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
     }
@@ -717,6 +720,29 @@ class MainScreenViewModelTest {
       runCurrent()
       viewModel.onSelectionAction(NoteSelectionAction.Start)
       assertNull(viewModel.selectionState.value)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun transfersNoteToAFutureDay() = runTest(mainDispatcher) {
+    val root = Note(
+      id = 10, text = "Plan", createdAt = created.dateTime, createdZoneId = created.zoneId,
+      groupId = personal.id, day = today, sortOrder = 1,
+    )
+    repository.notesForDay = { _, _ -> listOf(NoteWithChildren(root, emptyList())) }
+    var destination: LocalDate? = null
+    repository.transfer = { _, _, _, day -> destination = day }
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.requestTransfer(root.id, NoteTransferKind.Date)
+      viewModel.confirmTransfer(personal.id, today.plusDays(1))
+      runCurrent()
+      assertEquals(today.plusDays(1), destination)
+      assertNull(viewModel.transferState.value)
     } finally {
       viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
     }

@@ -1240,7 +1240,7 @@ class MainScreenTest {
       )
     }
 
-    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.next_day)).assertIsNotEnabled()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.next_day)).assertIsEnabled()
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.previous_day)).performClick()
     composeTestRule.onNodeWithText("Work").performClick()
     composeTestRule.onNodeWithText("Work").assertIsSelected()
@@ -1257,6 +1257,35 @@ class MainScreenTest {
     composeTestRule.onNodeWithText(activity.getString(R.string.today)).performClick()
     composeTestRule.onNodeWithText(dateLabel(today)).assertIsDisplayed()
     composeTestRule.onNodeWithText("Work").assertIsSelected()
+  }
+
+  @Test
+  fun selectsADayInTheNextYearAndStepsForward() {
+    val activity = composeTestRule.activity
+    val lastDay = LocalDate.of(2026, 12, 31)
+    val nextDay = lastDay.plusDays(1)
+    composeTestRule.setContent {
+      var day by remember { mutableStateOf(lastDay) }
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, day, lastDay, emptyList()),
+        onSelectGroup = {},
+        onSelectDay = { day = it },
+        onShiftDay = { day = day.plusDays(it) },
+        onShowToday = { day = lastDay },
+        observeNoteDays = { flowOf(setOf(nextDay)) },
+      )
+    }
+
+    composeTestRule.onNodeWithText(dateLabel(lastDay)).performClick()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.next_month)).performClick()
+    composeTestRule.onNode(SemanticsMatcher.expectValue(
+      SemanticsProperties.StateDescription,
+      activity.getString(R.string.calendar_day_has_notes),
+    )).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.confirm_day)).performClick()
+    composeTestRule.onNodeWithText(dateLabel(nextDay)).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.next_day)).performClick()
+    composeTestRule.onNodeWithText(dateLabel(nextDay.plusDays(1))).assertIsDisplayed()
   }
 
   @Test
