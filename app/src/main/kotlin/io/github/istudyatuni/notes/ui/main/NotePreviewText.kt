@@ -8,30 +8,50 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
+
+private val datePattern = Regex("""\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b""")
 
 @Composable
-internal fun NotePreviewText(text: String, hidden: Boolean, style: TextStyle, color: Color = Color.Unspecified) {
+internal fun NotePreviewText(
+  text: String,
+  hidden: Boolean,
+  style: TextStyle,
+  color: Color,
+  onDateLink: (LocalDate) -> Unit,
+) {
   NoteTextVisibility(hidden) {
     if (hidden) {
       Text(text, style = style, color = color)
     } else {
       val linkColor = MaterialTheme.colorScheme.primary
-      val preview = remember(text, linkColor) {
+      val preview = remember(text, linkColor, onDateLink) {
         val spannable = SpannableString(text)
-        if (!Linkify.addLinks(spannable, Linkify.WEB_URLS)) return@remember AnnotatedString(text)
+        Linkify.addLinks(spannable, Linkify.WEB_URLS)
 
         val linkStyles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
         buildAnnotatedString {
           append(text)
           for (span in spannable.getSpans(0, text.length, URLSpan::class.java)) {
             addLink(LinkAnnotation.Url(span.url, linkStyles), spannable.getSpanStart(span), spannable.getSpanEnd(span))
+          }
+          for (match in datePattern.findAll(text)) {
+            val start = match.range.first
+            val end = match.range.last + 1
+            if (spannable.getSpans(start, end, URLSpan::class.java).isNotEmpty()) continue
+            val date = try {
+              LocalDate.parse(match.value)
+            } catch (_: DateTimeParseException) {
+              continue
+            }
+            addLink(LinkAnnotation.Clickable(match.value, linkStyles) { onDateLink(date) }, start, end)
           }
         }
       }

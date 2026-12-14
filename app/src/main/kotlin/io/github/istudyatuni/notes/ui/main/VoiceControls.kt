@@ -195,9 +195,16 @@ private fun LiveWaveform(live: RecordingState.Live, modifier: Modifier) {
 }
 
 @Composable
-internal fun NoteBody(note: Note, audio: VoiceAttachment?, hidden: Boolean, style: TextStyle, color: Color = Color.Unspecified) {
+internal fun NoteBody(
+  note: Note,
+  audio: VoiceAttachment?,
+  hidden: Boolean,
+  style: TextStyle,
+  onDateLink: (LocalDate) -> Unit,
+  color: Color = Color.Unspecified,
+) {
   if (note.text.isNotEmpty() || audio == null) {
-    NotePreviewText(note.text, hidden, style, color)
+    NotePreviewText(note.text, hidden, style, color, onDateLink)
   }
   if (audio == null) return
 

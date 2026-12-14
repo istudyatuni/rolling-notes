@@ -169,6 +169,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     uiState = uiState,
     onSelectGroup = viewModel::selectGroup,
     onSelectDay = viewModel::selectDay,
+    onDateLink = viewModel::openDateLink,
     onShiftDay = viewModel::shiftDay,
     onShowToday = viewModel::showToday,
     onShowAllDays = viewModel::showAllDays,
@@ -245,6 +246,7 @@ internal fun MainScreen(
   onSelectDay: (LocalDate) -> Unit,
   onShiftDay: (Long) -> Unit,
   onShowToday: () -> Unit,
+  onDateLink: (LocalDate) -> Unit = onSelectDay,
   onShowAllDays: () -> Unit = {},
   editorState: NoteEditorState = NoteEditorState(),
   onEditorAction: (NoteEditorAction) -> Unit = {},
@@ -495,6 +497,7 @@ internal fun MainScreen(
           selectionState = selectionState,
           onToggleSelection = { onSelectionAction(NoteSelectionAction.Toggle(it)) },
           privateMode = privateMode,
+          onDateLink = onDateLink,
           onTagTap = if (searching || searchOnTagTap) onTagTap else null,
         ) {
           DayHeader(uiState, onSelectDay, onShiftDay, onShowToday, onShowAllDays, observeNoteDays)
@@ -619,6 +622,7 @@ private fun NotesList(
   selectionState: NoteSelectionState?,
   onToggleSelection: (Long) -> Unit,
   privateMode: Boolean,
+  onDateLink: (LocalDate) -> Unit,
   onTagTap: ((Long) -> Unit)?,
   header: @Composable () -> Unit,
 ) {
@@ -806,6 +810,7 @@ private fun NotesList(
           onToggleSelection = onToggleSelection,
           query = uiState.searchQuery,
           matchedIds = uiState.matchedIds,
+          onDateLink = onDateLink,
           onTagTap = onTagTap,
           revealedNoteIds = revealedNoteIds,
           onToggleVisibility = toggleNoteVisibility,

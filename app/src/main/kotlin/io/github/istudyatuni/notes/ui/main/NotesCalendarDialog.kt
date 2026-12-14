@@ -79,7 +79,7 @@ internal fun NotesCalendarDialog(
   onSelectDay: (LocalDate) -> Unit,
   confirmLabel: @Composable (LocalDate) -> String = { stringResource(R.string.confirm_day) },
   canConfirmDay: (LocalDate) -> Boolean = { true },
-  allowFuture: Boolean = false,
+  latestDay: LocalDate? = today,
   busy: Boolean = false,
   errorMessage: String? = null,
   message: String? = null,
@@ -89,10 +89,10 @@ internal fun NotesCalendarDialog(
   val numberFormatter = remember(locale) { NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false } }
   val firstYear = minOf(day.year, DatePickerDefaults.YearRange.first)
   val firstMonth = YearMonth.of(firstYear, 1)
-  val lastYear = if (allowFuture) maxOf(today.year, DatePickerDefaults.YearRange.last) else today.year
+  val lastYear = latestDay?.year ?: maxOf(today.year, DatePickerDefaults.YearRange.last)
   val yearCount = lastYear - firstYear + 1
   val pageCount = yearCount * 12
-  val initialDay = if (allowFuture) day else minOf(day, today)
+  val initialDay = latestDay?.let { minOf(day, it) } ?: day
   val pagerState = rememberPagerState(
     initialPage = ChronoUnit.MONTHS.between(firstMonth, YearMonth.from(initialDay)).toInt(),
     pageCount = { pageCount },
@@ -109,7 +109,7 @@ internal fun NotesCalendarDialog(
       TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
       TextButton(
         onClick = { onSelectDay(selectedDay) },
-        enabled = !busy && (allowFuture || selectedDay <= today) && canConfirmDay(selectedDay),
+        enabled = !busy && (latestDay == null || selectedDay <= latestDay) && canConfirmDay(selectedDay),
       ) {
         Text(confirmLabel(selectedDay))
       }
@@ -181,7 +181,7 @@ internal fun NotesCalendarDialog(
           CalendarMonth(
             month = firstMonth.plusMonths(page.toLong()),
             today = today,
-            allowFuture = allowFuture,
+            latestDay = latestDay,
             selectedDay = selectedDay,
             noteDays = noteDays,
             locale = locale,
@@ -250,7 +250,7 @@ private fun CalendarWeekdays(locale: Locale) {
 private fun CalendarMonth(
   month: YearMonth,
   today: LocalDate,
-  allowFuture: Boolean,
+  latestDay: LocalDate?,
   selectedDay: LocalDate,
   noteDays: Set<LocalDate>,
   locale: Locale,
@@ -275,7 +275,7 @@ private fun CalendarMonth(
                 selected = date == selectedDay,
                 isToday = date == today,
                 hasNotes = date in noteDays,
-                enabled = allowFuture || date <= today,
+                enabled = latestDay == null || date <= latestDay,
                 onClick = { onSelect(date) },
               )
             }

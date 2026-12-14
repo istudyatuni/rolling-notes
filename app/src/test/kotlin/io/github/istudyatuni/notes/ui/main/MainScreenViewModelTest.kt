@@ -288,6 +288,45 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun dateLinksOpenTheCurrentGroupWithoutSearchAndKeepFutureDaysSelected() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { today }
+    val future = today.plusDays(10)
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.selectGroup(work.id)
+      viewModel.showAllDays()
+      runCurrent()
+      viewModel.openSearch()
+      viewModel.updateSearchQuery("date")
+      runCurrent()
+      viewModel.openDateLink(future)
+      runCurrent()
+      assertNull(viewModel.searchQuery.value)
+      assertLoaded(viewModel, work, future, today)
+
+      viewModel.refreshToday()
+      runCurrent()
+      assertLoaded(viewModel, work, future, today)
+      viewModel.onEditorAction(NoteEditorAction.Add)
+      viewModel.onEditorAction(NoteEditorAction.ChangeText("Plan"))
+      viewModel.onEditorAction(NoteEditorAction.Save)
+      runCurrent()
+      assertEquals(future, repository.added?.day)
+      assertLoaded(viewModel, work, future, today)
+
+      viewModel.shiftDay(-1)
+      runCurrent()
+      assertLoaded(viewModel, work, future.minusDays(1), today)
+      viewModel.openDateLink(today.minusDays(1))
+      runCurrent()
+      assertLoaded(viewModel, work, today.minusDays(1), today)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun browsesAllDaysUntilADateIsChosenAndCreatesNotesForToday() = runTest(mainDispatcher) {
     var now = today
     val viewModel = MainScreenViewModel(repository, SavedStateHandle(), { created }) { now }

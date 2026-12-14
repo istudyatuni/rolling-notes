@@ -92,6 +92,7 @@ import io.github.istudyatuni.notes.ui.ReorderableListState
 import io.github.istudyatuni.notes.ui.TagChip
 import io.github.istudyatuni.notes.voice.RecordingState
 import io.github.istudyatuni.notes.voice.shareAudio
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -114,6 +115,7 @@ internal fun NoteCard(
   onToggleSelection: (Long) -> Unit,
   query: NoteSearch?,
   matchedIds: Set<Long>,
+  onDateLink: (LocalDate) -> Unit,
   onTagTap: ((Long) -> Unit)?,
   revealedNoteIds: Set<Long>,
   onToggleVisibility: ((Long) -> Unit)?,
@@ -168,7 +170,12 @@ internal fun NoteCard(
           if (editing) {
             editor()
           } else {
-            NoteBody(note, entry.audio[note.id], hidden = textHidden, style = MaterialTheme.typography.bodyLarge)
+            NoteBody(
+              note, entry.audio[note.id],
+              hidden = textHidden,
+              style = MaterialTheme.typography.bodyLarge,
+              onDateLink = onDateLink,
+            )
           }
           if (!editing && !reorderingChildren && note.tags.isNotEmpty()) {
             NoteTagRow(note, textHidden, Modifier.padding(top = 8.dp), onEditorAction, activeTags, onTagTap)
@@ -263,6 +270,7 @@ internal fun NoteCard(
                       child, entry.audio[child.id],
                       hidden = childTextHidden,
                       style = MaterialTheme.typography.bodyMedium,
+                      onDateLink = onDateLink,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   }

@@ -111,6 +111,7 @@ internal fun DayHeader(
     NotesCalendarDialog(
       day = state.day ?: state.today,
       today = state.today,
+      latestDay = maxOf(state.today, state.day ?: state.today),
       noteDays = noteDays,
       onDismiss = { showCalendar = false },
       onSelectDay = { day ->

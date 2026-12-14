@@ -220,9 +220,35 @@ class MainScreenTest {
   }
 
   @Test
+  fun linksValidDatesInNotesAndSubnotes() {
+    val note = root.copy(text = "See (2024-02-29), 2026-02-30, 12026-12-14.")
+    val child = root.copy(id = 2, text = "2027-01-03", groupId = null, day = null, parentId = note.id)
+    val entries = listOf(NoteWithChildren(note, listOf(child)))
+    val opened = mutableListOf<LocalDate>()
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, entries),
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+        onDateLink = { opened.add(it) },
+      )
+    }
+
+    for (text in listOf(note.text, child.text)) {
+      val preview = composeTestRule.onNodeWithText(text, useUnmergedTree = true)
+      val annotated = preview.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+      assertEquals(1, annotated.getLinkAnnotations(0, annotated.length).size)
+      val linkCenter = checkNotNull(preview.getFirstLinkBounds()).center
+      preview.performTouchInput { click(linkCenter) }
+    }
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(LocalDate.of(2024, 2, 29), LocalDate.of(2027, 1, 3)), opened)
+    }
+  }
+
+  @Test
   fun opensWebLinksOnlyInVisibleNotePreviews() {
     val activity = composeTestRule.activity
-    val rootUrl = "https://example.com/notes"
+    val rootUrl = "https://example.com/2026-12-14"
     val childDomain = "www.example.org"
     val note = root.copy(text = "See $rootUrl")
     val child = root.copy(id = 2, text = childDomain, groupId = null, day = null, parentId = note.id)
@@ -251,6 +277,8 @@ class MainScreenTest {
     }
 
     val rootPreview = composeTestRule.onNodeWithText(note.text, useUnmergedTree = true)
+    val linkedText = rootPreview.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+    assertEquals(1, linkedText.getLinkAnnotations(0, linkedText.length).size)
     val childPreview = composeTestRule.onNodeWithText(child.text, useUnmergedTree = true)
     val rootLinkCenter = checkNotNull(rootPreview.getFirstLinkBounds()).center
     val childLinkCenter = checkNotNull(childPreview.getFirstLinkBounds()).center

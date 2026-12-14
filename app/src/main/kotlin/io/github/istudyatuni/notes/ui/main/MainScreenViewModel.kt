@@ -434,13 +434,19 @@ class MainScreenViewModel(
     }
   }
 
-  fun selectDay(day: LocalDate) {
+  fun selectDay(day: LocalDate) = navigateToDay(day, fromLink = false)
+
+  internal fun openDateLink(day: LocalDate) = navigateToDay(day, fromLink = true)
+
+  private fun navigateToDay(day: LocalDate, fromLink: Boolean) {
     val selection = dates.value
-    if (day != selection.day && day <= selection.today) {
-      changeNotesContext {
-        savedStateHandle.remove<Boolean>(ALL_DAYS_KEY)
-        dates.update { it.copy(day = day) }
-      }
+    if (day == selection.day && !(fromLink && searchQuery.value != null)) return
+    // Links can open a future day. Normal navigation can still step back from it.
+    if (!fromLink && day > maxOf(selection.today, selection.day ?: selection.today)) return
+    changeNotesContext {
+      if (fromLink) closeSearch()
+      savedStateHandle.remove<Boolean>(ALL_DAYS_KEY)
+      dates.update { it.copy(day = day) }
     }
   }
 
@@ -467,7 +473,7 @@ class MainScreenViewModel(
         selection.day == null -> null
         draft != null -> draft.day
         selection.day == selection.today -> today
-        else -> minOf(selection.day, today)
+        else -> selection.day
       }
       DaySelection(today, day)
     }
@@ -690,7 +696,7 @@ class MainScreenViewModel(
     mutableEditorState.value = NoteEditorState(savedRootNoteId = savedRootNoteId.takeIf { action == null })
     if (draft != null) {
       val today = currentDate()
-      dates.update { DaySelection(today, if (it.day == null) null else minOf(draft.day, today)) }
+      dates.update { DaySelection(today, if (it.day == null) null else draft.day) }
     }
     action?.invoke()
   }

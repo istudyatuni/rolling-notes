@@ -102,7 +102,7 @@ internal fun NoteEditor(
       day = today,
       today = today,
       noteDays = emptySet(),
-      allowFuture = true,
+      latestDay = null,
       confirmLabel = { stringResource(R.string.insert_date) },
       onDismiss = {
         textFieldValue = input
