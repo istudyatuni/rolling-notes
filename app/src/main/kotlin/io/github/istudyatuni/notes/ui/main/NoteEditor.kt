@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
+import java.time.LocalDate
 import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -72,6 +75,8 @@ internal fun NoteEditor(
   draft: NoteDraft,
   state: NoteEditorState,
   onAction: (NoteEditorAction) -> Unit,
+  today: LocalDate,
+  onDismissDatePicker: (() -> Unit)?,
 ) {
   val focusRequester = remember { FocusRequester() }
   val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -82,8 +87,38 @@ internal fun NoteEditor(
     mutableStateOf(TextFieldValue(draft.text, selection = TextRange(draft.text.length)))
   }
 
-  LaunchedEffect(state.dialog) {
-    if (state.dialog == null && !state.isWriting) {
+  fun updateValue(value: TextFieldValue) {
+    val textChanged = value.text != textFieldValue.text
+    textFieldValue = value
+    if (textChanged) onAction(NoteEditorAction.ChangeText(value.text))
+  }
+
+  if (onDismissDatePicker != null) {
+    // Keep the insertion range even if moving focus to the calendar clears the selection.
+    val start = rememberSaveable { textFieldValue.selection.start }
+    val end = rememberSaveable { textFieldValue.selection.end }
+    val input = textFieldValue.copy(selection = TextRange(start, end))
+    NotesCalendarDialog(
+      day = today,
+      today = today,
+      noteDays = emptySet(),
+      allowFuture = true,
+      confirmLabel = { stringResource(R.string.insert_date) },
+      onDismiss = {
+        textFieldValue = input
+        onDismissDatePicker()
+      },
+      onSelectDay = { date ->
+        updateValue(input.insertDate(date))
+        onDismissDatePicker()
+      },
+    )
+  }
+
+  LaunchedEffect(state.dialog, onDismissDatePicker != null) {
+    if (onDismissDatePicker != null) {
+      keyboard?.hide()
+    } else if (state.dialog == null && !state.isWriting) {
       focusRequester.requestFocus()
       keyboard?.show()
       bringIntoViewRequester.bringIntoView()
@@ -104,13 +139,7 @@ internal fun NoteEditor(
   ) {
     OutlinedTextField(
       value = textFieldValue.copy(text = draft.text),
-      onValueChange = { value ->
-        val textChanged = value.text != textFieldValue.text
-        textFieldValue = value
-        if (textChanged) {
-          onAction(NoteEditorAction.ChangeText(value.text))
-        }
-      },
+      onValueChange = ::updateValue,
       modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
       label = { Text(stringResource(R.string.note_text)) },
       minLines = 3,
@@ -153,10 +182,19 @@ internal fun NoteEditor(
   }
 }
 
+internal fun TextFieldValue.insertDate(date: LocalDate): TextFieldValue {
+  val formatted = date.toString()
+  return TextFieldValue(
+    text = text.replaceRange(selection.min, selection.max, formatted),
+    selection = TextRange(selection.min + formatted.length),
+  )
+}
+
 @Composable
 internal fun NoteEditorActionBar(
   state: NoteEditorState,
   onAction: (NoteEditorAction) -> Unit,
+  onInsertDate: () -> Unit,
   modifier: Modifier = Modifier,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -172,10 +210,15 @@ internal fun NoteEditorActionBar(
         .padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(
-        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-        content = actions,
-      )
+      Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+        EditorActionButton(
+          icon = Icons.Filled.DateRange,
+          label = stringResource(R.string.insert_date),
+          onClick = onInsertDate,
+          enabled = !state.isWriting,
+        )
+        actions()
+      }
       EditorActionButton(
         icon = Icons.Filled.Close,
         label = stringResource(R.string.cancel),

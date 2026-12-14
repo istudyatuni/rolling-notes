@@ -79,6 +79,7 @@ internal fun NotesCalendarDialog(
   onSelectDay: (LocalDate) -> Unit,
   confirmLabel: @Composable (LocalDate) -> String = { stringResource(R.string.confirm_day) },
   canConfirmDay: (LocalDate) -> Boolean = { true },
+  allowFuture: Boolean = false,
   busy: Boolean = false,
   errorMessage: String? = null,
   message: String? = null,
@@ -88,9 +89,12 @@ internal fun NotesCalendarDialog(
   val numberFormatter = remember(locale) { NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false } }
   val firstYear = minOf(day.year, DatePickerDefaults.YearRange.first)
   val firstMonth = YearMonth.of(firstYear, 1)
-  val pageCount = (today.year - firstYear + 1) * 12
+  val lastYear = if (allowFuture) maxOf(today.year, DatePickerDefaults.YearRange.last) else today.year
+  val yearCount = lastYear - firstYear + 1
+  val pageCount = yearCount * 12
+  val initialDay = if (allowFuture) day else minOf(day, today)
   val pagerState = rememberPagerState(
-    initialPage = ChronoUnit.MONTHS.between(firstMonth, YearMonth.from(minOf(day, today))).toInt(),
+    initialPage = ChronoUnit.MONTHS.between(firstMonth, YearMonth.from(initialDay)).toInt(),
     pageCount = { pageCount },
   )
   val month = firstMonth.plusMonths(pagerState.currentPage.toLong())
@@ -105,7 +109,7 @@ internal fun NotesCalendarDialog(
       TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
       TextButton(
         onClick = { onSelectDay(selectedDay) },
-        enabled = !busy && selectedDay <= today && canConfirmDay(selectedDay),
+        enabled = !busy && (allowFuture || selectedDay <= today) && canConfirmDay(selectedDay),
       ) {
         Text(confirmLabel(selectedDay))
       }
@@ -162,7 +166,7 @@ internal fun NotesCalendarDialog(
           modifier = Modifier.fillMaxWidth().height(CalendarCellHeight * 7),
           state = rememberLazyGridState(initialFirstVisibleItemIndex = maxOf(0, month.year - firstYear - 3)),
         ) {
-          items(today.year - firstYear + 1) { index ->
+          items(yearCount) { index ->
             TextButton(onClick = {
               pagerState.requestScrollToPage(index * 12 + month.monthValue - 1)
               choosingYear = false
@@ -177,6 +181,7 @@ internal fun NotesCalendarDialog(
           CalendarMonth(
             month = firstMonth.plusMonths(page.toLong()),
             today = today,
+            allowFuture = allowFuture,
             selectedDay = selectedDay,
             noteDays = noteDays,
             locale = locale,
@@ -245,6 +250,7 @@ private fun CalendarWeekdays(locale: Locale) {
 private fun CalendarMonth(
   month: YearMonth,
   today: LocalDate,
+  allowFuture: Boolean,
   selectedDay: LocalDate,
   noteDays: Set<LocalDate>,
   locale: Locale,
@@ -269,7 +275,7 @@ private fun CalendarMonth(
                 selected = date == selectedDay,
                 isToday = date == today,
                 hasNotes = date in noteDays,
-                enabled = date <= today,
+                enabled = allowFuture || date <= today,
                 onClick = { onSelect(date) },
               )
             }

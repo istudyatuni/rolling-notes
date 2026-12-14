@@ -274,7 +274,9 @@ internal fun MainScreen(
   snackbarHost: @Composable () -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
-  val showEditorBar = hasDraft && editorState.dialog == null && WindowInsets.isImeVisible
+  var insertingDate by rememberSaveable(hasDraft) { mutableStateOf(false) }
+  val editingText = hasDraft && editorState.dialog == null && !insertingDate
+  val showEditorBar = editingText && WindowInsets.isImeVisible
   val rootReorder = reorderState?.takeIf { it.parentId == null }
   val selecting = selectionState != null
   val searching = searchQuery != null
@@ -298,7 +300,7 @@ internal fun MainScreen(
     )
   }
   BackHandler(enabled = searching && !WindowInsets.isImeVisible, onBack = onCloseSearch)
-  BackHandler(enabled = hasDraft && editorState.dialog == null && !WindowInsets.isImeVisible) {
+  BackHandler(enabled = editingText && !WindowInsets.isImeVisible) {
     onEditorAction(NoteEditorAction.Back)
   }
   BackHandler(enabled = reorderState != null, onBack = onFinishReordering)
@@ -435,7 +437,11 @@ internal fun MainScreen(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           snackbarHost()
           if (showEditorBar) {
-            NoteEditorActionBar(editorState, onEditorAction, modifier = Modifier.imePadding())
+            NoteEditorActionBar(
+              editorState, onEditorAction,
+              onInsertDate = { insertingDate = true },
+              modifier = Modifier.imePadding(),
+            )
           } else {
             GroupBar(uiState.groups, uiState.group.id, onSelectGroup)
           }
@@ -477,6 +483,7 @@ internal fun MainScreen(
           },
           editorState = editorState,
           onEditorAction = onEditorAction,
+          onDismissDatePicker = if (insertingDate) ({ insertingDate = false }) else null,
           modifier = content,
           reorderState = reorderState,
           onStartSubnoteReordering = onStartSubnoteReordering.takeIf { browsing && !editorState.isWriting },
@@ -602,6 +609,7 @@ private fun NotesList(
   uiState: MainScreenUiState.Content,
   editorState: NoteEditorState,
   onEditorAction: (NoteEditorAction) -> Unit,
+  onDismissDatePicker: (() -> Unit)?,
   modifier: Modifier,
   reorderState: NoteReorderState?,
   onStartSubnoteReordering: ((Long) -> Unit)?,
@@ -702,7 +710,7 @@ private fun NotesList(
   val editor: @Composable () -> Unit = {
     if (draft != null) {
       key(draft.noteId, draft.parentId, draft.created) {
-        NoteEditor(draft, editorState, onEditorAction)
+        NoteEditor(draft, editorState, onEditorAction, uiState.today, onDismissDatePicker)
       }
     }
   }

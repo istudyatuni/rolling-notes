@@ -1,6 +1,7 @@
 package io.github.istudyatuni.notes.ui.main
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -43,9 +44,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
@@ -1156,14 +1159,48 @@ class MainScreenTest {
   }
 
   @Test
+  fun editorInsertsFutureDateAndResumesTypingAfterIt() {
+    val activity = composeTestRule.activity
+    val day = LocalDate.of(2026, 12, 31)
+    var draft by mutableStateOf(NoteDraft(personal.id, day, text = "Due then."))
+    var picking by mutableStateOf(false)
+    composeTestRule.setContent {
+      val state = NoteEditorState(draft = draft)
+      Column {
+        NoteEditor(
+          draft, state,
+          onAction = { if (it is NoteEditorAction.ChangeText) draft = draft.copy(text = it.text) },
+          today = day,
+          onDismissDatePicker = if (picking) ({ picking = false }) else null,
+        )
+        NoteEditorActionBar(state, onAction = {}, onInsertDate = { picking = true })
+      }
+    }
+
+    val field = composeTestRule.onNode(hasSetTextAction())
+    field.performTextInputSelection(TextRange(4, 8))
+    val insert = activity.getString(R.string.insert_date)
+    composeTestRule.onNodeWithContentDescription(insert).performClick()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.next_month)).performClick()
+    val days = composeTestRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+    days[0].performClick()
+    composeTestRule.onNodeWithText(insert).performClick()
+    field.assertIsFocused().performTextInput("!")
+    composeTestRule.runOnIdle {
+      assertEquals("Due 2027-01-01!.", draft.text)
+      assertEquals(day, draft.day)
+    }
+  }
+
+  @Test
   fun longPressOnEditorActionsShowsLabelsWithoutSavingOrCancelling() {
     val state = NoteEditorState(draft = NoteDraft(personal.id, today, text = "Note"))
     val actions = mutableListOf<NoteEditorAction>()
     composeTestRule.setContent {
-      NoteEditorActionBar(state, onAction = { actions.add(it) })
+      NoteEditorActionBar(state, onAction = { actions.add(it) }, onInsertDate = { error("Unexpected date picker") })
     }
 
-    for (labelId in listOf(R.string.cancel, R.string.save_note)) {
+    for (labelId in listOf(R.string.insert_date, R.string.cancel, R.string.save_note)) {
       val label = composeTestRule.activity.getString(labelId)
       composeTestRule.onNodeWithContentDescription(label).performTouchInput { longClick() }
       composeTestRule.onNodeWithText(label).assertIsDisplayed()
@@ -1178,7 +1215,7 @@ class MainScreenTest {
     var state by mutableStateOf(NoteEditorState(draft = draft))
     val actions = mutableListOf<NoteEditorAction>()
     composeTestRule.setContent {
-      NoteEditorActionBar(state, { actions.add(it) }, modifier = Modifier.width(280.dp)) {
+      NoteEditorActionBar(state, { actions.add(it) }, onInsertDate = {}, modifier = Modifier.width(280.dp)) {
         repeat(10) { index ->
           IconButton(onClick = {}) { Text("Action $index") }
         }
