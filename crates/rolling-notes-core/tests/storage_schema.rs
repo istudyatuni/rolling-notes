@@ -117,7 +117,7 @@ fn creates_and_reopens_a_v5_database_preserving_room_tables() {
         }
     }
     let indices = "SELECT m.name, i.seqno, i.name FROM sqlite_schema m, pragma_index_info(m.name) i
-        WHERE m.type='index' AND m.tbl_name NOT IN ('tags','note_tags') ORDER BY m.name, i.seqno";
+        WHERE m.type='index' AND m.tbl_name NOT IN ('tags','note_tags','group_tags') ORDER BY m.name, i.seqno";
     assert_eq!(rows(&db, indices), rows(&reference, indices));
     let groups: i64 = db
         .query_row(
@@ -139,6 +139,33 @@ fn creates_and_reopens_a_v5_database_preserving_room_tables() {
         )
         .unwrap();
     assert_eq!(hash, "rolling-notes-v5");
+}
+
+#[test]
+fn tags_can_belong_to_zero_or_more_groups_after_migration() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("notes.db");
+    let db = room_database(&file, 4);
+    let mut store = NotesStore::open(&file).unwrap();
+    let first = store.add_group("First", "star").unwrap();
+    let second = store.add_group("Second", "star").unwrap();
+    let tag = store.add_tag("Shared", 0).unwrap();
+    let other = store.add_tag("Other", 0).unwrap();
+    let links = || rows(&db, "SELECT groupId, tagId FROM group_tags");
+    assert!(links().is_empty());
+
+    let insert = "INSERT INTO group_tags(groupId, tagId) VALUES (?1, ?2)";
+    db.execute(insert, [first, tag]).unwrap();
+    db.execute(insert, [second, tag]).unwrap();
+    db.execute(insert, [second, other]).unwrap();
+    assert!(db.execute(insert, [first, tag]).is_err());
+    assert_eq!(links().len(), 3);
+
+    store.delete_group(first).unwrap();
+    assert_eq!(links().len(), 2);
+    assert_eq!(store.tags().unwrap().len(), 2);
+    store.delete_tag(tag).unwrap();
+    assert_eq!(links(), vec![vec![second.into(), other.into()]]);
 }
 
 #[test]

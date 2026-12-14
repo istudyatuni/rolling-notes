@@ -149,4 +149,11 @@ const ADD_TAGS: &str = "
         PRIMARY KEY (noteId, tagId)
     ) WITHOUT ROWID;
     CREATE INDEX index_note_tags_tagId ON note_tags(tagId);
+
+    CREATE TABLE group_tags (
+        groupId INTEGER NOT NULL REFERENCES note_groups(id) ON DELETE CASCADE,
+        tagId INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (groupId, tagId)
+    ) WITHOUT ROWID;
+    CREATE INDEX index_group_tags_tagId ON group_tags(tagId);
 ";
