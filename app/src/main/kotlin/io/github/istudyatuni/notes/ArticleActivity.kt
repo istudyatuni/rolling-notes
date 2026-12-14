@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -27,16 +30,24 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import io.github.istudyatuni.notes.article.imageMimeType
 import io.github.istudyatuni.notes.data.ArticlePreview
+import io.github.istudyatuni.notes.ui.main.copyTextToClipboard
 import io.github.istudyatuni.notes.ui.theme.RollingNotesTheme
 import java.io.File
 import java.io.IOException
@@ -84,6 +95,7 @@ class ArticleActivity : ComponentActivity() {
       }
       setContent {
         RollingNotesTheme {
+          var selectedLink by rememberSaveable { mutableStateOf<String?>(null) }
           Scaffold(topBar = {
             TopAppBar(
               navigationIcon = {
@@ -106,11 +118,14 @@ class ArticleActivity : ComponentActivity() {
                 WebView(context).apply {
                   setBackgroundColor(colors.background.toArgb())
                   val html = readerHtml(heading, content, colors, app.notesRepository.articleTabSize.value)
-                  loadOfflineArticle(dir, html)
+                  loadOfflineArticle(dir, html) { selectedLink = it.toString() }
                 }
               },
               onRelease = WebView::destroy,
             )
+          }
+          selectedLink?.let { link ->
+            ArticleLinkDialog(link, onDismiss = { selectedLink = null })
           }
         }
       }
@@ -118,17 +133,56 @@ class ArticleActivity : ComponentActivity() {
   }
 }
 
+private const val LINK_PREVIEW_LIMIT = 120
+
+internal fun articleLinkPreview(link: String): String {
+  if (link.codePointCount(0, link.length) <= LINK_PREVIEW_LIMIT) return link
+  return link.take(link.offsetByCodePoints(0, LINK_PREVIEW_LIMIT - 1)) + "…"
+}
+
+@Composable
+private fun ArticleLinkDialog(link: String, onDismiss: () -> Unit) {
+  val context = LocalContext.current
+  val title = stringResource(R.string.article_link)
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = { Text(articleLinkPreview(link), maxLines = 5, overflow = TextOverflow.Ellipsis) },
+    confirmButton = {
+      TextButton(onClick = {
+        copyTextToClipboard(context, title, link, R.string.article_link_copy_error)
+        onDismiss()
+      }) { Text(stringResource(R.string.copy)) }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+  )
+}
+
 private const val READER_HOST = "articles.invalid"
 private const val ARTICLE_URL = "https://$READER_HOST/article.html"
 private val localImage = Regex("""/images/([0-9]{1,2})""")
 
-internal fun WebView.loadOfflineArticle(directory: File, html: String) {
+internal fun WebView.loadOfflineArticle(directory: File, html: String, onLinkLongPress: (HttpUrl) -> Unit) {
   settings.apply {
     javaScriptEnabled = false
     allowFileAccess = false
     allowContentAccess = false
     blockNetworkLoads = true
     cacheMode = WebSettings.LOAD_NO_CACHE
+  }
+  val linkHandler = Handler(Looper.getMainLooper()) { message ->
+    if (isAttachedToWindow) message.data.getString("url")?.toHttpUrlOrNull()?.let(onLinkLongPress)
+    true
+  }
+  setOnLongClickListener {
+    when (hitTestResult.type) {
+      WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+        // Ask for the anchor's href even when the hit target is a locally cached image.
+        requestFocusNodeHref(linkHandler.obtainMessage())
+        true
+      }
+      else -> false
+    }
   }
   // Serve the document and its relative image URLs through the same offline client.
   webViewClient = OfflineArticleClient(directory, html)

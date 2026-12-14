@@ -72,7 +72,7 @@
     <string name="export_include_separators">Separators between notes</string>
     <string name="export_reverse_order">Reverse order</string>
     <string name="export_hide_voice_markers">Hide audio recordings</string>
-    <string name="copy_markdown">Copy</string>
+    <string name="copy">Copy</string>
     <string name="text_copied">Copied</string>
     <string name="markdown_copy_error">Couldn’t copy the Markdown.</string>
     <string name="reorder_notes">Change order</string>
@@ -216,6 +216,8 @@
 
     <string name="cache_article">Cache article</string>
     <string name="article_choose_link">Choose a link</string>
+    <string name="article_link">Link</string>
+    <string name="article_link_copy_error">Couldn’t copy the link.</string>
     <string name="article_options">Article options</string>
     <string name="article_size">On disk: %1$s</string>
     <string name="article_refresh">Refresh article</string>

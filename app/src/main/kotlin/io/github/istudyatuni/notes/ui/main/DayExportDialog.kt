@@ -116,7 +116,7 @@ internal fun DayExportDialog(
           enabled = preview.text.isNotEmpty(),
           onClick = { copyTextToClipboard(context, title, preview.text, R.string.markdown_copy_error) },
         ) {
-          Text(stringResource(R.string.copy_markdown))
+          Text(stringResource(R.string.copy))
         }
       }
     },

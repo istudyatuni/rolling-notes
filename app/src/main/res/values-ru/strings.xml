@@ -74,7 +74,7 @@
     <string name="export_include_separators">Разделители между заметками</string>
     <string name="export_reverse_order">Развернуть порядок</string>
     <string name="export_hide_voice_markers">Скрыть аудио записи</string>
-    <string name="copy_markdown">Скопировать</string>
+    <string name="copy">Скопировать</string>
     <string name="text_copied">Скопировано</string>
     <string name="markdown_copy_error">Не удалось скопировать Markdown.</string>
     <string name="reorder_notes">Изменить порядок</string>
@@ -220,6 +220,8 @@
 
     <string name="cache_article">Закешировать статью</string>
     <string name="article_choose_link">Выберите ссылку</string>
+    <string name="article_link">Ссылка</string>
+    <string name="article_link_copy_error">Не удалось скопировать ссылку.</string>
     <string name="article_options">Действия со статьёй</string>
     <string name="article_size">На диске %1$s</string>
     <string name="article_refresh">Обновить статью</string>
