@@ -246,12 +246,24 @@ class MainScreenTest {
   }
 
   @Test
+  fun linksOnlyWebAddressesWithExplicitProtocol() {
+    val url = "https://example.com"
+    val note = root.copy(text = "example.com www.example.org example.com:8080/path $url")
+    showNotes(listOf(NoteWithChildren(note, emptyList())))
+
+    val preview = composeTestRule.onNodeWithText(note.text, useUnmergedTree = true)
+    val text = preview.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+    val link = text.getLinkAnnotations(0, text.length).single()
+    assertEquals(url, text.text.substring(link.start, link.end))
+  }
+
+  @Test
   fun opensWebLinksOnlyInVisibleNotePreviews() {
     val activity = composeTestRule.activity
     val rootUrl = "https://example.com/2026-12-14"
-    val childDomain = "www.example.org"
+    val childUrl = "http://www.example.org"
     val note = root.copy(text = "See $rootUrl")
-    val child = root.copy(id = 2, text = childDomain, groupId = null, day = null, parentId = note.id)
+    val child = root.copy(id = 2, text = childUrl, groupId = null, day = null, parentId = note.id)
     val entries = listOf(NoteWithChildren(note, listOf(child)))
     val openedUris = mutableListOf<String>()
     val uriHandler = object : UriHandler {
@@ -288,7 +300,7 @@ class MainScreenTest {
     val list = composeTestRule.onNode(hasScrollAction())
     val rootLinkInList = rootPreview.fetchSemanticsNode().boundsInRoot.topLeft + rootLinkCenter -
       list.fetchSemanticsNode().boundsInRoot.topLeft
-    val expectedUris = listOf(rootUrl, "http://$childDomain")
+    val expectedUris = listOf(rootUrl, childUrl)
     composeTestRule.runOnIdle {
       assertEquals(expectedUris, openedUris)
       privateMode = true

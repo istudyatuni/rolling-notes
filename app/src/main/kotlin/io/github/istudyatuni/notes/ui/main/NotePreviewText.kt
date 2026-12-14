@@ -18,6 +18,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
 private val datePattern = Regex("""\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b""")
+private val urlScheme = Regex("""[A-Za-z][A-Za-z0-9+.-]*://""")
 
 @Composable
 internal fun NotePreviewText(
@@ -40,7 +41,10 @@ internal fun NotePreviewText(
         buildAnnotatedString {
           append(text)
           for (span in spannable.getSpans(0, text.length, URLSpan::class.java)) {
-            addLink(LinkAnnotation.Url(span.url, linkStyles), spannable.getSpanStart(span), spannable.getSpanEnd(span))
+            val start = spannable.getSpanStart(span)
+            // Linkify adds http:// to bare domains, so check the original text.
+            if (!urlScheme.matchesAt(text, start)) continue
+            addLink(LinkAnnotation.Url(span.url, linkStyles), start, spannable.getSpanEnd(span))
           }
           for (match in datePattern.findAll(text)) {
             val start = match.range.first
