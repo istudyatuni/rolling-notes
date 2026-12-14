@@ -2,6 +2,8 @@ package io.github.istudyatuni.notes
 
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
@@ -64,6 +66,27 @@ class SettingsNavigationTest {
 
     pressBack()
     menu.assertIsDisplayed()
+  }
+
+  @Test
+  fun backupDialogIncludesArticlesByDefaultEachTime() {
+    val main = composeTestRule.activity
+    val settings = main.getString(R.string.settings)
+    val create = main.getString(R.string.backup_create)
+    val articles = composeTestRule.onNodeWithText(main.getString(R.string.backup_include_articles))
+    composeTestRule.onNodeWithContentDescription(main.getString(R.string.more_options)).performClick()
+    composeTestRule.onNodeWithText(settings).performClick()
+    composeTestRule.onNodeWithText(main.getString(R.string.backup_settings)).performScrollTo().performClick()
+    waitForSection(create, settings)
+
+    composeTestRule.onNodeWithText(create).performClick()
+    articles.assertIsOn().performClick().assertIsOff()
+    composeTestRule.onNodeWithText(main.getString(R.string.cancel)).performClick()
+    articles.assertDoesNotExist()
+    composeTestRule.onNodeWithText(create).performClick()
+    articles.assertIsOn()
+    pressBack()
+    articles.assertDoesNotExist()
   }
 
   @Test

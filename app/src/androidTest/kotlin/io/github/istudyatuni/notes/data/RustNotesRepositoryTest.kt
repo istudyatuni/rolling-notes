@@ -40,6 +40,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.rolling_notes_ffi.BackupFormat
 import uniffi.rolling_notes_ffi.NotesStore
 import uniffi.rolling_notes_ffi.StoreException
 import uniffi.rolling_notes_ffi.m4aDurationMs
@@ -684,7 +685,7 @@ class RustNotesRepositoryTest {
       add(100, 32767)
     }
     assertNull(repository.voice.recover(uuid, waveform))
-    val archive = ByteArrayOutputStream().also { repository.writeBackup(it, zipped = true) }.toByteArray()
+    val archive = ByteArrayOutputStream().also { repository.writeBackup(it, BackupFormat.ZIP) }.toByteArray()
     val original = notes().single()
     val originalBytes = repository.voice.files.file(uuid, "m4a").readBytes()
     session.close()
@@ -850,7 +851,7 @@ class RustNotesRepositoryTest {
     notes().flatMap { listOf(it.note) + it.children }.find { it.id == id }
 
   private suspend fun backupJson() = ByteArrayOutputStream().also {
-    repository.writeBackup(it, zipped = false)
+    repository.writeBackup(it, BackupFormat.JSON)
   }.toString(Charsets.UTF_8.name())
 
   private suspend fun notes(groupId: Long = group.id, selectedDay: LocalDate = day): List<NoteWithChildren> =

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.rolling_notes_ffi.BackupFormat
 
 internal class BackupSettingsViewModel(
   private val repository: RustNotesRepository,
@@ -33,13 +34,13 @@ internal class BackupSettingsViewModel(
   private val messages = Channel<Int>(Channel.CONFLATED)
   val feedback = messages.receiveAsFlow()
 
-  val hasAudio = repository.hasAudio
+  val attachments = repository.backupAttachments
 
-  fun createBackup(uri: Uri, zipped: Boolean) {
+  fun createBackup(uri: Uri, format: BackupFormat) {
     runBackupOperation(R.string.backup_create_error) {
       withContext(Dispatchers.IO) {
         val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Backup file unavailable")
-        output.use { repository.writeBackup(it, zipped) }
+        output.use { repository.writeBackup(it, format) }
       }
       messages.trySend(R.string.backup_created)
     }

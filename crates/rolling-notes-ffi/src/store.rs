@@ -4,7 +4,7 @@ use std::io::BufWriter;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
-    self, ArticlePreview, DraftIntent, Group as StoreGroup, GroupDeletionResult,
+    self, ArticlePreview, BackupFormat, DraftIntent, Group as StoreGroup, GroupDeletionResult,
     InterruptedRecording, NewTag, Tag as StoreTag, TagFilter, TagUsage, VoiceDraft,
 };
 
@@ -72,6 +72,13 @@ pub enum TagFilter {
 pub struct StoreSearchResult {
     pub trees: Vec<StoreNoteTree>,
     pub matched_ids: Vec<i64>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum BackupFormat {
+    Json,
+    Zip,
+    ZipWithArticles,
 }
 
 #[uniffi::remote(Enum)]
@@ -342,6 +349,10 @@ impl NotesStore {
         Ok(lock(&self.0)?.has_audio()?)
     }
 
+    pub fn has_articles(&self) -> Result<bool> {
+        Ok(lock(&self.0)?.has_articles()?)
+    }
+
     pub fn notes(&self, group_id: i64, day: Option<String>) -> Result<Vec<StoreNoteTree>> {
         let trees = lock(&self.0)?.notes(group_id, day.as_deref())?;
         Ok(trees.into_iter().map(Into::into).collect())
@@ -531,13 +542,8 @@ impl NotesStore {
     }
 
     /// The caller owns the temporary file used to transfer this snapshot to a platform URI.
-    pub fn export_backup(&self, path: String, zipped: bool) -> Result<()> {
+    pub fn export_backup(&self, path: String, format: BackupFormat) -> Result<()> {
         let file = File::create(path).map_err(storage::Error::from)?;
-        let format = if zipped {
-            storage::BackupFormat::Zip
-        } else {
-            storage::BackupFormat::Json
-        };
         Ok(lock(&self.0)?.export_backup(BufWriter::new(file), format)?)
     }
 

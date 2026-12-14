@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use super::notes::Siblings;
 use super::read::read_note;
 use super::{
-    Error, Note, NotesStore, Result, Timestamp, VoiceAttachment, audio_path, sync_audio_dir,
+    Error, Note, NotesStore, Result, Timestamp, VoiceAttachment, audio_path, sync_media_dir,
     trim_text,
 };
 
@@ -184,7 +184,7 @@ impl NotesStore {
         io::copy(source, staged.as_file_mut())?;
         staged.as_file().sync_all()?;
         staged.persist(&path).map_err(|e| e.error)?;
-        if let Err(e) = sync_audio_dir(&dir).and_then(|_| Ok(tx.commit()?)) {
+        if let Err(e) = sync_media_dir(&dir).and_then(|_| Ok(tx.commit()?)) {
             let _ = self.collect_orphan_audio();
             return Err(e);
         }

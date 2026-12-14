@@ -16,6 +16,15 @@ pub struct ArticlePreview {
 }
 
 impl NotesStore {
+    pub fn has_articles(&self) -> Result<bool> {
+        Ok(self.articles.is_some()
+            && self.connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM cache.articles)",
+                [],
+                |row| row.get(0),
+            )?)
+    }
+
     /// The index and the published article directories live outside Android backups.
     /// A connection-local trigger participates in the same commit as a delete or restore.
     pub fn attach_articles(&mut self, directory: &Path) -> Result<()> {

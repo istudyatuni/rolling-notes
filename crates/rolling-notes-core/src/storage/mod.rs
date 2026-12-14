@@ -20,7 +20,7 @@ pub use articles::ArticlePreview;
 pub use audio_deletion::AudioDeletion;
 pub use backup::{BackupFormat, BackupValidator};
 pub use groups::GroupDeletionResult;
-use media::{AudioDirectory, audio_path, sync_audio_dir};
+use media::{AudioDirectory, audio_path, sync_media_dir};
 pub use notes::NotePromotion;
 pub use read::{Group, Note, NoteTree, SearchResult, TagFilter, VoiceAttachment};
 pub use tags::{NewTag, Tag, TagUsage};

@@ -181,7 +181,7 @@ internal class RustNotesRepository(
   override fun observeGroupsWithNoteStatus(): Flow<List<GroupWithNoteStatus>> =
     session.observe { groups().map { GroupWithNoteStatus(it.toGroup(), it.hasNotes) } }
 
-  val hasAudio: Flow<Boolean> = session.observe { hasAudio() }
+  val backupAttachments = session.observe { BackupAttachments(hasAudio(), hasArticles()) }
 
   override suspend fun addGroup(name: String, iconKey: String): Long = session.write { addGroup(name, iconKey) }
 

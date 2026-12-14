@@ -2,6 +2,8 @@ use dom_smoothie::{Config, Readability, ReadabilityError, dom_query::NodeRef};
 use html_escape::{encode_double_quoted_attribute, encode_text};
 use std::fmt::Write;
 
+pub(crate) const MAX_IMAGES: u8 = 60;
+
 #[derive(Debug, Default)]
 pub struct ExtractedArticle {
     pub title: String,
@@ -35,12 +37,79 @@ pub fn extract(html: String, url: &str) -> Result<ExtractedArticle, ReadabilityE
     Ok(result)
 }
 
-fn web_url(url: &str) -> bool {
+pub(crate) fn web_url(url: &str) -> bool {
     url.get(..8)
         .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
         || url
             .get(..7)
             .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+}
+
+fn container_tag(tag: &str) -> bool {
+    const TAGS: &[&str] = &[
+        "p",
+        "div",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "pre",
+        "code",
+        "ul",
+        "ol",
+        "li",
+        "figure",
+        "figcaption",
+        "em",
+        "i",
+        "b",
+        "strong",
+        "u",
+        "s",
+        "sub",
+        "sup",
+        "table",
+        "tbody",
+        "thead",
+        "tr",
+        "td",
+        "th",
+        "dl",
+        "dt",
+        "dd",
+    ];
+    TAGS.contains(&tag)
+}
+
+// The renderer escapes angle brackets in text and attributes. Accept only the exact
+// markup it emits, so a backup cannot introduce active content into the offline reader.
+pub(crate) fn valid_saved_html(html: &str) -> bool {
+    html.split('<').skip(1).all(|part| {
+        let Some((tag, _)) = part.split_once('>') else {
+            return false;
+        };
+        if matches!(tag, "br" | "hr" | "/a") || container_tag(tag.strip_prefix('/').unwrap_or(tag))
+        {
+            return true;
+        }
+        if let Some(href) = tag
+            .strip_prefix("a href=\"")
+            .and_then(|s| s.strip_suffix('"'))
+        {
+            return web_url(href) && !href.contains('"');
+        }
+        if let Some((index, alt)) = tag
+            .strip_prefix("img src=\"images/")
+            .and_then(|s| s.strip_suffix('"'))
+            .and_then(|s| s.split_once("\" alt=\""))
+        {
+            return index.parse::<u8>().is_ok_and(|i| i < MAX_IMAGES) && !alt.contains('"');
+        }
+        false
+    })
 }
 
 impl ExtractedArticle {
@@ -71,7 +140,10 @@ impl ExtractedArticle {
                         .unwrap_or_default()
                 };
                 let index = self.images.iter().position(|u| u == src).or_else(|| {
-                    if self.images.len() >= 60 || src.len() > 8192 || src.is_empty() {
+                    if self.images.len() >= usize::from(MAX_IMAGES)
+                        || src.len() > 8192
+                        || src.is_empty()
+                    {
                         return None;
                     }
                     self.images.push(src.to_string());
@@ -108,10 +180,7 @@ impl ExtractedArticle {
                     ""
                 }
             }
-            tag @ ("p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre"
-            | "code" | "ul" | "ol" | "li" | "figure" | "figcaption" | "em" | "i" | "b"
-            | "strong" | "u" | "s" | "sub" | "sup" | "table" | "tbody" | "thead" | "tr"
-            | "td" | "th" | "dl" | "dt" | "dd") => {
+            tag if container_tag(tag) => {
                 write!(self.html, "<{tag}>").unwrap();
                 tag
             }
@@ -141,6 +210,7 @@ mod tests {
             "Real article, with words. ".repeat(45)
         );
         let result = extract(html, "https://example.com/post").unwrap();
+        assert!(valid_saved_html(&result.html));
         assert_eq!(result.title, "Example story about databases");
         assert_eq!(result.images, ["https://example.com/photo.jpg"]);
         assert_eq!(result.html.matches("src=\"images/0\"").count(), 2);

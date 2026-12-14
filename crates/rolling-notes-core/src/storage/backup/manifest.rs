@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use super::BackupValidator;
+use super::{BackupValidator, articles::Article};
 use crate::storage::{Error, Result, Tag, Timestamp, tags::insert_tag, validate_day};
 
 #[derive(Deserialize, Serialize)]
@@ -14,6 +15,8 @@ pub(super) struct Manifest {
     notes: Vec<Note>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio: Vec<Audio>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub articles: Vec<Article>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tags: Vec<Tag>,
     #[serde(default, rename = "noteTags", skip_serializing_if = "Vec::is_empty")]
@@ -68,7 +71,7 @@ pub(super) struct Audio {
 }
 
 impl Manifest {
-    pub fn snapshot(db: &Connection) -> Result<Self> {
+    pub fn snapshot(db: &Connection, articles_dir: Option<&Path>) -> Result<Self> {
         let groups = db
             .prepare("SELECT id, name, iconKey, sortOrder FROM note_groups ORDER BY sortOrder, id")?
             .query_map([], |r| {
@@ -130,21 +133,33 @@ impl Manifest {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        let articles = match articles_dir {
+            Some(dir) => Article::snapshot(db, dir)?,
+            None => Vec::new(),
+        };
         Ok(Self {
-            version: if tags.is_empty() { 1 } else { 2 },
+            version: if !articles.is_empty() {
+                3
+            } else if tags.is_empty() {
+                1
+            } else {
+                2
+            },
             tags,
             note_tags,
             groups,
             notes,
             audio,
+            articles,
         })
     }
 
     pub fn replace(&self, db: &Connection, validator: &impl BackupValidator) -> Result<()> {
-        if self.version != 2
-            && !(self.version == 1 && self.tags.is_empty() && self.note_tags.is_empty())
-        {
-            return Err(Error::InvalidInput("unsupported backup version"));
+        match self.version {
+            1 if self.tags.is_empty() && self.note_tags.is_empty() && self.articles.is_empty() => {}
+            2 if self.articles.is_empty() => {}
+            3 => {}
+            _ => return Err(Error::InvalidInput("unsupported backup version")),
         }
         if self.groups.is_empty() || self.groups.iter().any(|g| g.id <= 0) {
             return Err(Error::InvalidInput("expected groups with positive IDs"));
@@ -230,6 +245,9 @@ impl Manifest {
                 return Err(Error::InvalidInput("expected 64 waveform samples"));
             }
             audio.execute(params![a.uuid, a.note_id, a.duration_ms, a.waveform])?;
+        }
+        for article in &self.articles {
+            article.insert(db)?;
         }
         Ok(())
     }

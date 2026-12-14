@@ -65,7 +65,7 @@ pub(super) fn audio_path(dir: &Path, uuid: &str, extension: &str) -> Result<Path
 }
 
 // Persist new directory entries before committing SQLite rows that reference them.
-pub(super) fn sync_audio_dir(dir: &Path) -> Result<()> {
+pub(super) fn sync_media_dir(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
     #[cfg(not(unix))]

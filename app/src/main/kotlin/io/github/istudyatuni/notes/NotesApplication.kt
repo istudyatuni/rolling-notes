@@ -13,6 +13,7 @@ import java.nio.file.Files
 import uniffi.rolling_notes_ffi.NotesStore
 
 class NotesApplication : Application() {
+  // Only user-created archives can include articles. Keep them out of Android Auto Backup.
   private val articleDirectory by lazy { File(noBackupFilesDir, "articles") }
   private val audioFiles by lazy { VoiceFiles(File(filesDir, "audio")) }
   private val session = StoreSession {

@@ -2,7 +2,9 @@ use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;
 
-use rolling_notes_core::storage::{BackupFormat, BackupValidator, Error, NotesStore, Result};
+use rolling_notes_core::storage::{
+    ArticlePreview, BackupFormat, BackupValidator, Error, NotesStore, Result,
+};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
@@ -352,8 +354,7 @@ fn tag_catalog_and_links_round_trip_and_legacy_restore_clears_them() {
 }
 
 #[test]
-fn saved_articles_follow_notes_but_are_excluded_from_backups_and_search() {
-    use rolling_notes_core::storage::ArticlePreview;
+fn saved_articles_follow_notes_but_stay_out_of_search_and_backups_without_articles() {
     let mut f = Fixture::new();
     let dir = f.dir.path().join("articles");
     f.store.attach_articles(&dir).unwrap();
@@ -428,4 +429,137 @@ fn saved_articles_follow_notes_but_are_excluded_from_backups_and_search() {
     assert!(dir.join(&article.uuid).exists());
     f.store.delete_note(11).unwrap();
     assert!(!dir.join(&article.uuid).exists());
+}
+
+#[test]
+fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
+    let mut f = Fixture::new();
+    let dir = f.dir.path().join("articles");
+    f.store.attach_articles(&dir).unwrap();
+    assert!(!f.store.has_articles().unwrap());
+    let html = r#"<p>Story<img src="images/0" alt=""><img src="images/4" alt="Photo"></p>"#;
+    let image = b"fixture image";
+    for (id, text) in [(12, "Расписание"), (11, "Поездка")] {
+        let uuid = uuid::Uuid::new_v4().to_string();
+        let path = dir.join(&uuid);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("article.html"), html).unwrap();
+        fs::write(path.join("4"), image).unwrap();
+        let article = ArticlePreview {
+            uuid,
+            title: text.into(),
+            url: "https://example.org/news".into(),
+            size_bytes: (html.len() + image.len()) as i64,
+        };
+        f.store.save_article(id, text, None, &article).unwrap();
+    }
+    assert!(f.store.has_articles().unwrap());
+    for with_audio in [false, true] {
+        if with_audio {
+            f.attach();
+        }
+        let before = f.store.notes(7, None).unwrap().pop().unwrap();
+        let mut bytes = vec![];
+        f.store
+            .export_backup(&mut bytes, BackupFormat::ZipWithArticles)
+            .unwrap();
+        let mut zip = ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let manifest: Value = serde_json::from_reader(zip.by_name("notes.json").unwrap()).unwrap();
+        assert_eq!(manifest["version"], 3);
+        assert_eq!(manifest["articles"][0]["images"], json!([4]));
+        assert_eq!(zip.len(), 5 + usize::from(with_audio));
+        f.store.import_backup(Pipe(&bytes), &Validator).unwrap();
+        let after = f.store.notes(7, None).unwrap().pop().unwrap();
+        assert_eq!(after.children[0].audio.is_some(), with_audio);
+        for (old, new) in [
+            (&before.note, &after.note),
+            (&before.children[0], &after.children[0]),
+        ] {
+            let old = &old.articles[0];
+            let new = &new.articles[0];
+            assert_ne!(old.uuid, new.uuid);
+            assert!(!dir.join(&old.uuid).exists());
+            assert_eq!(new.title, old.title);
+            assert_eq!(new.url, old.url);
+            assert_eq!(new.size_bytes, old.size_bytes);
+            let path = dir.join(&new.uuid);
+            assert_eq!(fs::read_to_string(path.join("article.html")).unwrap(), html);
+            assert_eq!(fs::read(path.join("4")).unwrap(), image);
+            assert!(!path.join("0").exists());
+        }
+    }
+    // A missing file must not silently produce a partial backup or block an audio-only one.
+    let article = f.store.article_previews(12).unwrap().pop().unwrap();
+    fs::remove_file(dir.join(article.uuid).join("4")).unwrap();
+    assert!(
+        f.store
+            .export_backup(Vec::new(), BackupFormat::ZipWithArticles)
+            .is_err()
+    );
+    let mut audio_only = vec![];
+    f.store
+        .export_backup(&mut audio_only, BackupFormat::Zip)
+        .unwrap();
+    f.store.import_backup(&audio_only[..], &Validator).unwrap();
+    assert!(!f.store.has_articles().unwrap());
+    assert!(f.store.has_audio().unwrap());
+}
+
+#[test]
+fn invalid_articles_roll_back_restored_notes_audio_and_files() {
+    let mut f = Fixture::new();
+    let dir = f.dir.path().join("articles");
+    f.store.attach_articles(&dir).unwrap();
+    let path = dir.join(OLD);
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("article.html"), "original").unwrap();
+    f.store
+        .save_article(
+            12,
+            "Расписание",
+            None,
+            &ArticlePreview {
+                uuid: OLD.into(),
+                url: "https://example.org/".into(),
+                title: "Original".into(),
+                size_bytes: 8,
+            },
+        )
+        .unwrap();
+    let before = f.store.notes(7, None).unwrap();
+    let mut json = audio_manifest();
+    json["version"] = json!(3);
+    json["notes"][0]["text"] = json!("Replacement");
+    let page = format!("articles/{OLD}/article.html");
+    let image = format!("articles/{OLD}/1");
+    for (id, html, images) in [
+        (999, "new", vec![1]),
+        (12, "<script>alert(1)</script>", vec![1]),
+        (12, "new", vec![1, 2]),
+        (12, "new", vec![1, 1]),
+    ] {
+        json["articles"] = json!([{
+            "uuid":OLD, "noteId":id, "url":"https://example.org/", "title":"Replacement",
+            "sizeBytes":html.len() + 1, "images":images,
+        }]);
+        let bytes = archive(
+            &json,
+            &[(ENTRY, MEDIA), (&page, html.as_bytes()), (&image, b"x")],
+        );
+        assert!(f.store.import_backup(&bytes[..], &Validator).is_err());
+        assert_eq!(f.store.notes(7, None).unwrap(), before);
+        assert_eq!(
+            fs::read_to_string(path.join("article.html")).unwrap(),
+            "original"
+        );
+        assert_eq!(
+            fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.path().is_dir())
+                .count(),
+            1
+        );
+        assert!(f.recordings().is_empty());
+    }
 }

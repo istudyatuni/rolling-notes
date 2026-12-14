@@ -7,7 +7,16 @@ import java.time.DateTimeException
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uniffi.rolling_notes_ffi.BackupFormat
 import uniffi.rolling_notes_ffi.ZoneValidator
+
+internal data class BackupAttachments(val hasAudio: Boolean, val hasArticles: Boolean) {
+  fun format(includeArticles: Boolean): BackupFormat = when {
+    includeArticles && hasArticles -> BackupFormat.ZIP_WITH_ARTICLES
+    hasAudio -> BackupFormat.ZIP
+    else -> BackupFormat.JSON
+  }
+}
 
 private object AndroidZoneValidator : ZoneValidator {
   override fun isValidZone(zoneId: String): Boolean = try {
@@ -28,8 +37,8 @@ private suspend fun <T> withBackupFile(block: suspend (File) -> T): T = withCont
   }
 }
 
-internal suspend fun RustNotesRepository.writeBackup(output: OutputStream, zipped: Boolean) = withBackupFile { file ->
-  session.read { exportBackup(file.absolutePath, zipped) }
+internal suspend fun RustNotesRepository.writeBackup(output: OutputStream, format: BackupFormat) = withBackupFile { file ->
+  session.read { exportBackup(file.absolutePath, format) }
   file.inputStream().use { it.copyTo(output) }
   output.flush()
 }

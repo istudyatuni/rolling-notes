@@ -35,7 +35,7 @@ class NotesMigrationTest {
       assertEquals("Parent", hit.note.text)
       assertEquals(12L, hit.children.single().id)
       assertTrue(repository.voice.drafts().isEmpty())
-      assertFalse(repository.hasAudio.first())
+      assertFalse(repository.backupAttachments.first().hasAudio)
 
       val uuid = UUID.randomUUID().toString()
       val created = NoteTimestamp.now()

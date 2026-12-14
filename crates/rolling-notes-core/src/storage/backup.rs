@@ -1,4 +1,5 @@
-//! Legacy v1 backups and v2 backups with a shared tag catalog.
+//! Compact JSON or ZIP with recordings and optional offline articles.
+mod articles;
 mod manifest;
 
 use std::collections::HashSet;
@@ -8,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rusqlite::TransactionBehavior;
-use tempfile::TempPath;
+use tempfile::{TempDir, TempPath};
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -16,12 +17,19 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 use crate::audio::m4a_duration_ms;
 
 use self::manifest::Manifest;
-use super::{Error, NotesStore, Result, audio_path, sync_audio_dir};
+use super::{Error, NotesStore, Result, audio_path, sync_media_dir};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BackupFormat {
     Json,
     Zip,
+    ZipWithArticles,
+}
+
+#[derive(Default)]
+struct StagedFiles {
+    audio: Vec<TempPath>,
+    articles: Vec<TempDir>,
 }
 
 /// The platform supplies its time zone database.
@@ -30,17 +38,21 @@ pub trait BackupValidator {
 }
 
 impl NotesStore {
-    /// Writes a consistent snapshot. JSON is available when no recordings are attached.
+    /// Writes a consistent snapshot. Only selected, published attachments enter the ZIP.
     pub fn export_backup(&mut self, mut writer: impl Write, format: BackupFormat) -> Result<()> {
-        let dir = if format == BackupFormat::Zip {
+        let dir = if format != BackupFormat::Json {
             Some(self.audio_dir()?.to_owned())
         } else {
             None
         };
+        let articles = self
+            .articles
+            .as_deref()
+            .filter(|_| format == BackupFormat::ZipWithArticles);
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let backup = Manifest::snapshot(&tx)?;
+        let backup = Manifest::snapshot(&tx, articles)?;
         match dir {
             None if backup.audio.is_empty() => serde_json::to_writer(&mut writer, &backup)?,
             None => return Err(Error::Conflict("use ZIP to export recordings")),
@@ -62,6 +74,11 @@ impl NotesStore {
                     )?;
                     io::copy(&mut file, &mut zip)?;
                 }
+                if let Some(dir) = articles {
+                    for article in &backup.articles {
+                        article.write_zip(dir, &mut zip, options)?;
+                    }
+                }
                 zip.finish()?;
             }
         }
@@ -70,7 +87,7 @@ impl NotesStore {
         Ok(())
     }
 
-    /// Detects compact JSON or a ZIP with notes.json and recordings. Stages each recording
+    /// Detects compact JSON or a ZIP with notes.json and attachments. Stages each attachment
     /// under a fresh UUID before committing the replacement. Time zone validation runs inside
     /// the transaction.
     pub fn import_backup(
@@ -119,24 +136,31 @@ impl NotesStore {
         }
         let mut prefix = [0; 2];
         source.read_exact(&mut prefix)?;
-        let mut staged = Vec::new();
+        let mut staged = StagedFiles::default();
         let backup: Manifest = if &prefix == b"PK" {
-            stage_zip(&dir, open_zip(source, &dir)?, &mut staged)?
+            stage_zip(
+                &dir,
+                self.articles.as_deref(),
+                open_zip(source, &dir)?,
+                &mut staged,
+            )?
         } else {
             let json = prefix.as_slice().chain(source);
             let backup: Manifest = serde_json::from_reader(BufReader::new(json))?;
-            if !backup.audio.is_empty() {
-                return Err(Error::InvalidInput("JSON backups cannot contain audio"));
+            if !backup.audio.is_empty() || !backup.articles.is_empty() {
+                return Err(Error::InvalidInput(
+                    "JSON backups cannot contain attachments",
+                ));
             }
             backup
         };
         backup.replace(&tx, validator)?;
-        if !staged.is_empty() {
-            sync_audio_dir(&dir)?;
-        }
         tx.commit()?;
-        for path in &mut staged {
+        for path in &mut staged.audio {
             path.disable_cleanup(true);
+        }
+        for dir in &mut staged.articles {
+            dir.disable_cleanup(true);
         }
         self.epoch = Arc::new(());
         self.cleanup_after_commit();
@@ -144,7 +168,12 @@ impl NotesStore {
     }
 }
 
-fn stage_zip(dir: &Path, source: impl Read + Seek, staged: &mut Vec<TempPath>) -> Result<Manifest> {
+fn stage_zip(
+    dir: &Path,
+    articles_dir: Option<&Path>,
+    source: impl Read + Seek,
+    staged: &mut StagedFiles,
+) -> Result<Manifest> {
     let mut zip = ZipArchive::new(source)?;
     if zip.has_duplicate_names() {
         return Err(Error::InvalidInput("duplicate ZIP entry"));
@@ -157,9 +186,17 @@ fn stage_zip(dir: &Path, source: impl Read + Seek, staged: &mut Vec<TempPath>) -
             return Err(Error::InvalidInput("duplicate audio UUID"));
         }
     }
+    for article in &backup.articles {
+        article.validate()?;
+        for file in article.files() {
+            if !expected.insert(article.zip_path(&file)) {
+                return Err(Error::InvalidInput("duplicate article file"));
+            }
+        }
+    }
     for name in zip.file_names() {
         let name = name?;
-        if name != "audio/" && !expected.remove(name.as_ref()) {
+        if name != "audio/" && name != "articles/" && !expected.remove(name.as_ref()) {
             return Err(Error::InvalidInput("unexpected ZIP entry"));
         }
     }
@@ -174,7 +211,7 @@ fn stage_zip(dir: &Path, source: impl Read + Seek, staged: &mut Vec<TempPath>) -
         let uuid = Uuid::new_v4().to_string();
         let path = audio_path(dir, &uuid, "m4a")?;
         let mut file = File::create_new(&path)?;
-        staged.push(TempPath::try_from_path(&path)?);
+        staged.audio.push(TempPath::try_from_path(&path)?);
         // Reading to EOF checks the entry's CRC as well as truncation errors.
         if io::copy(&mut entry, &mut file)? != entry.size() {
             return Err(Error::InvalidInput("incomplete audio file"));
@@ -187,6 +224,16 @@ fn stage_zip(dir: &Path, source: impl Read + Seek, staged: &mut Vec<TempPath>) -
             ));
         }
         audio.uuid = uuid;
+    }
+    if !staged.audio.is_empty() {
+        sync_media_dir(dir)?;
+    }
+    if !backup.articles.is_empty() {
+        let dir = articles_dir.ok_or(Error::Conflict("article cache unavailable"))?;
+        for article in &mut backup.articles {
+            staged.articles.push(article.stage(dir, &mut zip)?);
+        }
+        sync_media_dir(dir)?;
     }
     Ok(backup)
 }

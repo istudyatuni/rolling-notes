@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 use super::notes::Siblings;
-use super::{Error, NotesStore, Result, Timestamp, audio_path, sync_audio_dir, validate_day};
+use super::{Error, NotesStore, Result, Timestamp, audio_path, sync_media_dir, validate_day};
 use crate::audio::{adts_duration_ms, mux_adts_to_m4a};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -342,7 +342,7 @@ fn publish_prepared(paths: &VoicePaths, expected_duration_ms: Option<i64>) -> Re
         fs::rename(&paths.prepared, &paths.published)?;
     }
     // Ensure the published name is durable before SQLite can commit a reference to it.
-    sync_audio_dir(paths.published.parent().expect("audio file has parent"))?;
+    sync_media_dir(paths.published.parent().expect("audio file has parent"))?;
     Ok(duration)
 }
 
