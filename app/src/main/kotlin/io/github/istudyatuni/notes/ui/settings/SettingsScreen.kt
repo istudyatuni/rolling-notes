@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,12 +16,18 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,21 +37,29 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.UpdateSettingsToolbar
+import io.github.istudyatuni.notes.data.ARTICLE_TAB_SIZES
 
 @Composable
 internal fun SettingsScreen(
   onBack: () -> Unit,
   onOpenGroups: () -> Unit,
   onOpenTags: () -> Unit,
+  onOpenArticles: () -> Unit,
   onOpenBackup: () -> Unit,
   onOpenAppearance: (() -> Unit)?,
 ) {
@@ -71,6 +86,12 @@ internal fun SettingsScreen(
       onClick = onOpenTags,
     )
     SettingsItem(
+      title = R.string.article_settings,
+      description = R.string.article_settings_description,
+      icon = Icons.Filled.Article,
+      onClick = onOpenArticles,
+    )
+    SettingsItem(
       title = R.string.backup_settings,
       description = R.string.backup_settings_description,
       icon = Icons.Filled.Save,
@@ -95,6 +116,42 @@ internal fun TagOptionsScreen(
       onClick = { onSearchOnTagTapChange(!searchOnTagTap) },
     )
     SettingsItem(title = R.string.manage_tags, icon = Icons.Filled.Sell, onClick = onManageTags)
+  }
+}
+
+@Composable
+internal fun ArticleSettingsScreen(tabSize: Int, onTabSizeChange: (Int) -> Unit, onBack: () -> Unit) {
+  UpdateSettingsToolbar(R.string.article_settings, onBack)
+  var expanded by remember { mutableStateOf(false) }
+  SettingsList {
+    SettingsItem(
+      title = R.string.article_tab_size,
+      icon = Icons.Filled.Code,
+      onClick = { expanded = true },
+      trailingContent = {
+        Box {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tabSize.toString(), style = MaterialTheme.typography.titleMedium)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+          }
+          DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for (size in ARTICLE_TAB_SIZES) {
+              DropdownMenuItem(
+                text = { Text(size.toString()) },
+                trailingIcon = if (size == tabSize) {
+                  { Icon(Icons.Filled.Check, contentDescription = null) }
+                } else null,
+                modifier = Modifier.semantics { selected = size == tabSize },
+                onClick = {
+                  expanded = false
+                  onTabSizeChange(size)
+                },
+              )
+            }
+          }
+        }
+      },
+    )
   }
 }
 
@@ -126,6 +183,7 @@ private fun SettingsItem(
   @StringRes description: Int? = null,
   icon: ImageVector,
   checked: Boolean? = null,
+  trailingContent: @Composable (() -> Unit)? = null,
   onClick: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -151,7 +209,7 @@ private fun SettingsItem(
         Text(stringResource(description), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
       }
     }
-    if (checked != null) Switch(checked = checked, onCheckedChange = null)
+    if (checked != null) Switch(checked = checked, onCheckedChange = null) else trailingContent?.invoke()
   }
 }
 

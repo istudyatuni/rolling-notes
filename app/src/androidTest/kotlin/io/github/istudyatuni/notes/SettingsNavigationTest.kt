@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -55,14 +56,42 @@ class SettingsNavigationTest {
     pressBack()
     waitForSettings(settingsTitle)
 
-    composeTestRule.onNodeWithText(main.getString(R.string.backup_settings)).performClick()
+    composeTestRule.onNodeWithText(main.getString(R.string.backup_settings)).performScrollTo().performClick()
     waitForSection(main.getString(R.string.backup_create), settingsTitle)
     composeTestRule.onNodeWithContentDescription(main.getString(R.string.back)).performClick()
     waitForSettings(settingsTitle)
-    settingsRoot.assertIsDisplayed()
+    settingsRoot.performScrollTo().assertIsDisplayed()
 
     pressBack()
     menu.assertIsDisplayed()
+  }
+
+  @Test
+  fun changesTabSizeInArticleSettings() {
+    val main = composeTestRule.activity
+    val repository = (main.application as NotesApplication).notesRepository
+    val original = repository.articleTabSize.value
+    val newSize = if (original == 2) 1 else 2
+    val settingsTitle = main.getString(R.string.settings)
+    val tabSize = main.getString(R.string.article_tab_size)
+    val articles = composeTestRule.onNodeWithText(main.getString(R.string.article_settings_description))
+    val option = composeTestRule.onNodeWithText(tabSize)
+    try {
+      composeTestRule.onNodeWithContentDescription(main.getString(R.string.more_options)).performClick()
+      composeTestRule.onNodeWithText(settingsTitle).performClick()
+      articles.performScrollTo().performClick()
+      waitForSection(tabSize, settingsTitle)
+      option.assert(hasText(original.toString())).performClick()
+      composeTestRule.onNodeWithText(newSize.toString()).performClick()
+      option.assert(hasText(newSize.toString()))
+      pressBack()
+      waitForSettings(settingsTitle)
+      articles.performScrollTo().performClick()
+      waitForSection(tabSize, settingsTitle)
+      option.assert(hasText(newSize.toString()))
+    } finally {
+      repository.setArticleTabSize(original)
+    }
   }
 
   @Test

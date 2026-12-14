@@ -7,4 +7,5 @@
     <item name="settings_appearance_body" type="id" />
     <item name="settings_tag_options_body" type="id" />
     <item name="settings_tag_body" type="id" />
+    <item name="settings_article_body" type="id" />
 </resources>

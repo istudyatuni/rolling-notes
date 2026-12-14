@@ -113,6 +113,9 @@
     <string name="appearance_settings_description">App language</string>
     <string name="app_language">Language</string>
     <string name="app_language_unavailable">Couldn’t open the app language settings.</string>
+    <string name="article_settings">Articles</string>
+    <string name="article_settings_description">Reading and downloading articles</string>
+    <string name="article_tab_size">Tab size in code</string>
     <string name="tags">Tags</string>
     <string name="tags_settings_description">Manage tags and colors</string>
     <string name="add_tag">Add tag</string>

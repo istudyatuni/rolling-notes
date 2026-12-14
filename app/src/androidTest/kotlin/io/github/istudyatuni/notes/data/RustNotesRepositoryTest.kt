@@ -96,6 +96,16 @@ class RustNotesRepositoryTest {
   }
 
   @Test
+  fun articleTabSizeDefaultsToFourAndPersistsAcrossReopens() {
+    assertEquals(4, repository.articleTabSize.value)
+    repository.setArticleTabSize(2)
+    assertEquals(2, repository.articleTabSize.value)
+    session.close()
+    openRepository()
+    assertEquals(2, repository.articleTabSize.value)
+  }
+
+  @Test
   fun persistsPrivateModeWhenReopeningRepository() {
     assertFalse(repository.privateMode.value)
     repository.setPrivateMode(true)

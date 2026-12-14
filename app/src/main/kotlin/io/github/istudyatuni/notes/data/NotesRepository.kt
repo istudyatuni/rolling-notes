@@ -102,6 +102,8 @@ internal class RustNotesRepository(
   override val selectedGroupId: StateFlow<Long?> = selection.asStateFlow()
   private val mutableSearchOnTagTap = MutableStateFlow(preferences.getBoolean(SEARCH_ON_TAG_TAP_KEY, true))
   override val searchOnTagTap: StateFlow<Boolean> = mutableSearchOnTagTap.asStateFlow()
+  private val mutableArticleTabSize = MutableStateFlow(preferences.getInt(ARTICLE_TAB_SIZE_KEY, 4))
+  val articleTabSize: StateFlow<Int> = mutableArticleTabSize.asStateFlow()
   private val mutablePrivateMode = MutableStateFlow(preferences.getBoolean(PRIVATE_MODE_KEY, false))
   override val privateMode: StateFlow<Boolean> = mutablePrivateMode.asStateFlow()
   private val mutableMarkdownExportOptions = MutableStateFlow(
@@ -129,6 +131,14 @@ internal class RustNotesRepository(
     if (enabled == searchOnTagTap.value) return
     preferences.edit().putBoolean(SEARCH_ON_TAG_TAP_KEY, enabled).apply()
     mutableSearchOnTagTap.value = enabled
+  }
+
+  @Synchronized
+  fun setArticleTabSize(size: Int) {
+    require(size in ARTICLE_TAB_SIZES)
+    if (size == articleTabSize.value) return
+    preferences.edit().putInt(ARTICLE_TAB_SIZE_KEY, size).apply()
+    mutableArticleTabSize.value = size
   }
 
   @Synchronized
@@ -301,8 +311,11 @@ private fun StoreNoteTree.toNotes() = NoteWithChildren(note.toNote(), children.m
   children.forEach(::addAudio)
 })
 
+internal val ARTICLE_TAB_SIZES = 1..8
+
 private const val SELECTED_GROUP_KEY = "selected_group_id"
 private const val SEARCH_ON_TAG_TAP_KEY = "search_on_tag_tap"
+private const val ARTICLE_TAB_SIZE_KEY = "article_tab_size"
 private const val PRIVATE_MODE_KEY = "private_mode"
 private const val EXPORT_INCLUDE_HEADER_KEY = "markdown_export_include_header"
 private const val EXPORT_INCLUDE_SEPARATORS_KEY = "markdown_export_include_separators"

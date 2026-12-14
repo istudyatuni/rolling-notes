@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,7 +72,8 @@ class ArticleActivity : ComponentActivity() {
     val uuid = UUID.fromString(intent.getStringExtra("uuid")).toString()
     val url = requireNotNull(intent.getStringExtra("url")).toHttpUrl()
     val heading = requireNotNull(intent.getStringExtra("title"))
-    val dir = File((application as NotesApplication).articles.directory, uuid)
+    val app = application as NotesApplication
+    val dir = File(app.articles.directory, uuid)
     lifecycleScope.launch {
       val content = try {
         withContext(Dispatchers.IO) { File(dir, "article.html").readText() }
@@ -103,7 +105,7 @@ class ArticleActivity : ComponentActivity() {
               factory = { context ->
                 WebView(context).apply {
                   setBackgroundColor(colors.background.toArgb())
-                  val html = readerHtml(heading, content, colors.onBackground, colors.primary, colors.surfaceContainerHigh)
+                  val html = readerHtml(heading, content, colors, app.notesRepository.articleTabSize.value)
                   loadOfflineArticle(dir, html)
                 }
               },
@@ -163,20 +165,22 @@ private class OfflineArticleClient(private val directory: File, private val html
 
 private fun Color.css() = "#%06x".format(toArgb() and 0xffffff)
 
-private fun readerHtml(title: String, body: String, text: Color, accent: Color, panel: Color) = """
+private fun readerHtml(title: String, body: String, colors: ColorScheme, tabSize: Int) = """
   <!doctype html>
   <html><head><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
-    body { margin: auto; padding: 8px 20px 48px; max-width: 42em; color: ${text.css()};
+    body { margin: auto; padding: 8px 20px 48px; max-width: 42em; color: ${colors.onBackground.css()};
            font: 18px/1.6 sans-serif; overflow-wrap: anywhere }
     h1,h2,h3,h4 { line-height: 1.25 } h1 { font-size: 1.65em; margin-top: .5em }
-    a { color: ${accent.css()} } img { display: block; max-width: 100%; height: auto; margin: auto }
+    a { color: ${colors.primary.css()} } img { display: block; max-width: 100%; height: auto; margin: auto }
     figure { margin: 1em 0 } figcaption { font-size: .85em }
-    blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid ${accent.css()} }
-    pre,table { display: block; overflow-x: auto } pre { padding: .8em; border-radius: 12px; background: ${panel.css()} }
-    table { border-collapse: collapse } td,th { padding: .4em; border: 1px solid ${accent.css()} }
+    blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid ${colors.primary.css()} }
+    pre,code { tab-size: $tabSize }
+    pre,table { display: block; overflow-x: auto }
+    pre { padding: .8em; border-radius: 12px; background: ${colors.surfaceContainerHigh.css()} }
+    table { border-collapse: collapse } td,th { padding: .4em; border: 1px solid ${colors.primary.css()} }
   </style></head>
   <body dir="auto"><h1>${TextUtils.htmlEncode(title)}</h1>$body</body></html>
 """.trimIndent()

@@ -117,6 +117,9 @@
     <string name="appearance_settings_description">Язык приложения</string>
     <string name="app_language">Язык</string>
     <string name="app_language_unavailable">Не удалось открыть настройки языка приложения.</string>
+    <string name="article_settings">Статьи</string>
+    <string name="article_settings_description">Чтение и загрузка статей</string>
+    <string name="article_tab_size">Размер табуляции в коде</string>
     <string name="tags">Теги</string>
     <string name="tags_settings_description">Управление тегами и цветами</string>
     <string name="add_tag">Добавить тег</string>

@@ -31,6 +31,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.istudyatuni.notes.ui.settings.AppearanceSettingsScreen
+import io.github.istudyatuni.notes.ui.settings.ArticleSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.BackupSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.BackupSettingsViewModel
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsScreen
@@ -48,6 +49,7 @@ class SettingsRootFragment : Fragment() {
       SettingsScreen(
         onBack = activity::closeSettings,
         onOpenTags = { activity.openSection(TagOptionsFragment::class.java) },
+        onOpenArticles = { activity.openSection(ArticleSettingsFragment::class.java) },
         onOpenGroups = { activity.openSection(GroupSettingsFragment::class.java) },
         onOpenBackup = { activity.openSection(BackupSettingsFragment::class.java) },
         onOpenAppearance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -83,6 +85,21 @@ class TagSettingsFragment : Fragment() {
     return settingsContent(R.id.settings_tag_body) {
       TagSettingsScreen(
         viewModel = viewModel { TagSettingsViewModel(repository) },
+        onBack = activity::closeSection,
+      )
+    }
+  }
+}
+
+class ArticleSettingsFragment : Fragment() {
+  override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+    val activity = requireActivity() as SettingsActivity
+    val repository = (activity.application as NotesApplication).notesRepository
+    return settingsContent(R.id.settings_article_body) {
+      val tabSize by repository.articleTabSize.collectAsStateWithLifecycle()
+      ArticleSettingsScreen(
+        tabSize = tabSize,
+        onTabSizeChange = repository::setArticleTabSize,
         onBack = activity::closeSection,
       )
     }
