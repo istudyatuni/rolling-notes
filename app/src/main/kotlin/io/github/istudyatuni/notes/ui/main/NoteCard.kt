@@ -484,10 +484,20 @@ private fun NoteMenu(
   items: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
-  var chooseUrl by rememberSaveable(note.id) { mutableStateOf(false) }
+  var choosingArticles by rememberSaveable(note.id) { mutableStateOf(false) }
   val urls = links?.uncachedUrls.orEmpty()
-  if (chooseUrl && urls.isNotEmpty()) {
-    ArticlePicker(note, urls) { chooseUrl = false }
+  val cache = (LocalContext.current.applicationContext as NotesApplication).articles
+  if (choosingArticles && urls.isNotEmpty()) {
+    val downloads by cache.downloads.collectAsStateWithLifecycle()
+    ArticlePicker(
+      urls = urls,
+      isDownloading = { (note.id to it) in downloads },
+      onConfirm = { selected ->
+        choosingArticles = false
+        selected.forEach { cache.download(note, it) }
+      },
+      onDismiss = { choosingArticles = false },
+    )
   }
   Box {
     IconButton(onClick = { expanded = true }, colors = colors) {
@@ -496,14 +506,13 @@ private fun NoteMenu(
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
       if (urls.isNotEmpty()) {
-        val cache = (LocalContext.current.applicationContext as NotesApplication).articles
         val downloads by cache.downloads.collectAsStateWithLifecycle()
         DropdownMenuItem(
           text = { Text(stringResource(R.string.cache_article)) },
           enabled = urls.keys.any { (note.id to it) !in downloads },
           onClick = {
             expanded = false
-            if (urls.size == 1) cache.download(note, urls.keys.single()) else chooseUrl = true
+            if (urls.size == 1) cache.download(note, urls.keys.single()) else choosingArticles = true
           },
         )
       }

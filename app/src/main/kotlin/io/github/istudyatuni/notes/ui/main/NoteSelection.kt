@@ -59,7 +59,7 @@ internal fun NoteSelectionActions(
     onClick = { onAction(NoteSelectionAction.SelectAll) },
     enabled = !state.isDeleting && !state.ids.containsAll(noteIds),
   ) {
-    Icon(painterResource(R.drawable.ic_select_all), stringResource(R.string.select_all_notes))
+    Icon(painterResource(R.drawable.ic_select_all), stringResource(R.string.select_all))
   }
   val enabled = !state.isDeleting && state.ids.any { it in noteIds }
   var expanded by remember(enabled) { mutableStateOf(false) }

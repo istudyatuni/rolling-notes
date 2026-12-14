@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.MoreVert
@@ -24,18 +26,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,31 +53,81 @@ import io.github.istudyatuni.notes.data.ArticlePreview
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.openArticleUrl
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+private val articleSelectionSaver = listSaver<Set<HttpUrl>, String>(
+  save = { urls -> urls.map { it.toString() } },
+  restore = { urls -> urls.mapTo(mutableSetOf()) { it.toHttpUrl() } },
+)
 
 @Composable
-internal fun ArticlePicker(note: Note, urls: Map<HttpUrl, String>, dismiss: () -> Unit) {
-  val cache = (LocalContext.current.applicationContext as NotesApplication).articles
-  val downloads by cache.downloads.collectAsStateWithLifecycle()
+internal fun ArticlePicker(
+  urls: Map<HttpUrl, String>,
+  isDownloading: (HttpUrl) -> Boolean,
+  onConfirm: (List<HttpUrl>) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var selected by rememberSaveable(stateSaver = articleSelectionSaver) { mutableStateOf(emptySet<HttpUrl>()) }
+  val choices = remember(urls) { urls.entries.toList() }
+  val available = urls.keys.filterNotTo(linkedSetOf(), isDownloading)
+  val toDownload = available.filter { it in selected }
+  val selectAllState = when {
+    toDownload.isEmpty() -> ToggleableState.Off
+    toDownload.size == available.size -> ToggleableState.On
+    else -> ToggleableState.Indeterminate
+  }
   AlertDialog(
-    onDismissRequest = dismiss,
-    title = { Text(stringResource(R.string.article_choose_link)) },
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.choose_articles)) },
     text = {
-      Column(Modifier.verticalScroll(rememberScrollState())) {
-        for ((url, label) in urls) {
-          Text(
-            label,
-            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-              .clickable(enabled = (note.id to url) !in downloads) {
-                dismiss()
-                cache.download(note, url)
-              }.padding(12.dp),
-            color = MaterialTheme.colorScheme.primary,
-          )
+      Column {
+        ArticlePickerRow(
+          label = stringResource(R.string.select_all),
+          state = selectAllState,
+          enabled = available.isNotEmpty(),
+          color = MaterialTheme.colorScheme.onSurface,
+        ) {
+          selected = if (selectAllState == ToggleableState.On) emptySet() else available
+        }
+        HorizontalDivider()
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+          items(choices, key = { it.key.toString() }) { (url, label) ->
+            val enabled = url in available
+            val checked = enabled && url in selected
+            ArticlePickerRow(label, ToggleableState(checked), enabled, MaterialTheme.colorScheme.primary) {
+              selected = if (checked) selected - url else selected + url
+            }
+          }
         }
       }
     },
-    confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
+    confirmButton = {
+      TextButton(onClick = { onConfirm(toDownload) }, enabled = toDownload.isNotEmpty()) {
+        Text(stringResource(R.string.cache_selected_articles))
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
   )
+}
+
+@Composable
+private fun ArticlePickerRow(
+  label: String,
+  state: ToggleableState,
+  enabled: Boolean,
+  color: Color,
+  onClick: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+      .triStateToggleable(state, enabled = enabled, role = Role.Checkbox, onClick = onClick)
+      .padding(horizontal = 8.dp, vertical = 10.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    TriStateCheckbox(state, onClick = null, enabled = enabled)
+    Text(label, color = if (enabled) color else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+  }
 }
 
 @Composable

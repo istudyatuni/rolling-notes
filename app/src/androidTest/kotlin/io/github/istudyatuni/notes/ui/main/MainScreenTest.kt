@@ -17,11 +17,13 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -75,6 +77,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.flowOf
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -256,9 +259,80 @@ class MainScreenTest {
     val activity = composeTestRule.activity
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.note_options)).performClick()
     composeTestRule.onNodeWithText(activity.getString(R.string.cache_article)).performClick()
-    composeTestRule.onNodeWithText(first).assertIsDisplayed()
-    composeTestRule.onNodeWithText(second).assertIsDisplayed()
+    composeTestRule.onNodeWithText(first).assertIsDisplayed().assertIsOff().performClick().assertIsOn()
+    composeTestRule.onNodeWithText(second).assertIsDisplayed().assertIsOff()
     composeTestRule.onNodeWithText("example.org").assertDoesNotExist()
+    composeTestRule.onNodeWithText(activity.getString(R.string.cancel)).performClick()
+    composeTestRule.onNodeWithText(first).assertDoesNotExist()
+  }
+
+  @Test
+  fun articlePickerConfirmsOnlyCheckedAvailableLinksInNoteOrder() {
+    val first = "https://example.com/first".toHttpUrl()
+    val second = "https://example.com/second".toHttpUrl()
+    val third = "https://example.com/third".toHttpUrl()
+    val loading = "https://example.com/loading".toHttpUrl()
+    val urls = listOf(first, second, third, loading).associateWith { it.toString() }
+    val confirmed = mutableListOf<HttpUrl>()
+    composeTestRule.setContent {
+      ArticlePicker(
+        urls = urls,
+        isDownloading = { it == loading },
+        onConfirm = { confirmed.addAll(it) },
+        onDismiss = {},
+      )
+    }
+
+    val confirm = composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.cache_selected_articles))
+    confirm.assertIsNotEnabled()
+    composeTestRule.onNodeWithText(loading.toString()).assertIsNotEnabled().assertIsOff()
+    val secondRow = composeTestRule.onNodeWithText(second.toString())
+    secondRow.performClick().assertIsOn()
+    confirm.assertIsEnabled()
+    secondRow.performClick().assertIsOff()
+    confirm.assertIsNotEnabled()
+    composeTestRule.onNodeWithText(third.toString()).performClick().assertIsOn()
+    composeTestRule.onNodeWithText(first.toString()).performClick().assertIsOn()
+    composeTestRule.runOnIdle { assertTrue(confirmed.isEmpty()) }
+    confirm.performClick()
+    composeTestRule.runOnIdle { assertEquals(listOf(first, third), confirmed) }
+  }
+
+  @Test
+  fun articlePickerSelectsAndClearsAllAvailableLinks() {
+    val first = "https://example.com/first".toHttpUrl()
+    val loading = "https://example.com/loading".toHttpUrl()
+    val last = "https://example.com/last".toHttpUrl()
+    val urls = listOf(first, loading, last).associateWith { it.toString() }
+    val confirmed = mutableListOf<HttpUrl>()
+    composeTestRule.setContent {
+      ArticlePicker(
+        urls = urls,
+        isDownloading = { it == loading },
+        onConfirm = { confirmed.addAll(it) },
+        onDismiss = {},
+      )
+    }
+
+    val activity = composeTestRule.activity
+    val selectAll = composeTestRule.onNodeWithText(activity.getString(R.string.select_all))
+    val confirm = composeTestRule.onNodeWithText(activity.getString(R.string.cache_selected_articles))
+    val firstRow = composeTestRule.onNodeWithText(first.toString())
+    val lastRow = composeTestRule.onNodeWithText(last.toString())
+    selectAll.assertIsOff().performClick().assertIsOn()
+    firstRow.assertIsOn()
+    lastRow.assertIsOn()
+    composeTestRule.onNodeWithText(loading.toString()).assertIsNotEnabled().assertIsOff()
+    selectAll.performClick().assertIsOff()
+    firstRow.assertIsOff()
+    lastRow.assertIsOff()
+    confirm.assertIsNotEnabled()
+
+    lastRow.performClick()
+    selectAll.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Indeterminate))
+    selectAll.performClick().assertIsOn()
+    confirm.performClick()
+    composeTestRule.runOnIdle { assertEquals(listOf(first, last), confirmed) }
   }
 
   @Test
@@ -873,7 +947,7 @@ class MainScreenTest {
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.add_subnote)).assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_note)).assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.edit_subnote)).assertDoesNotExist()
-    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.select_all_notes)).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.select_all)).assertIsDisplayed()
     val menu = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.more_options))
     menu.assertIsNotEnabled()
 
