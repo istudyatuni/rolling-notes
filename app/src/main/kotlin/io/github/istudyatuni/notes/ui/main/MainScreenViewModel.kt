@@ -66,6 +66,8 @@ class MainScreenViewModel(
   internal val selectionState: StateFlow<NoteSelectionState?> = mutableSelectionState.asStateFlow()
   private val mutableTransferState = MutableStateFlow<NoteTransferState?>(null)
   internal val transferState = mutableTransferState.asStateFlow()
+  private val mutableParentMove = MutableStateFlow<ParentMoveState?>(null)
+  internal val parentMove = mutableParentMove.asStateFlow()
   private val mutableExportState = MutableStateFlow<DayExportState?>(null)
   internal val exportState: StateFlow<DayExportState?> = mutableExportState.asStateFlow()
   internal val markdownExportOptions = notesRepository.markdownExportOptions
@@ -153,10 +155,11 @@ class MainScreenViewModel(
       val content = uiState.first { it !is MainScreenUiState.Loading } as? MainScreenUiState.Content ?: return@launch
       if (content.groups.none { it.id == groupId }) return@launch
       if (selectionState.value?.isDeleting == true || reorderState.value?.status == NoteReorderStatus.Moving ||
-        transferState.value?.isMoving == true
+        transferState.value?.isMoving == true || parentMove.value?.isMoving == true
       ) return@launch
       requestEditorExit {
         dismissTransfer()
+        mutableParentMove.value = null
         mutableSelectionState.value = null
         mutableReorderState.value = null
         closeSearch()
@@ -249,7 +252,7 @@ class MainScreenViewModel(
 
   internal fun requestTransfer(id: Long, kind: NoteTransferKind) {
     val content = uiState.value as? MainScreenUiState.Content ?: return
-    if (transferState.value != null || selectionState.value != null || reorderBlocksOtherModes ||
+    if (transferState.value != null || parentMove.value != null || selectionState.value != null || reorderBlocksOtherModes ||
       (kind == NoteTransferKind.Group && content.groups.size < 2)
     ) return
     val sourceDay = currentNotes().firstOrNull { it.note.id == id }?.note?.day ?: return
@@ -285,6 +288,48 @@ class MainScreenViewModel(
         state.copy(failed = true)
       }
       mutableTransferState.compareAndSet(moving, result)
+    }
+  }
+
+  internal fun onParentMove(action: ParentMoveAction) {
+    val state = parentMove.value
+    if (state?.isMoving == true) return
+    when (action) {
+      is ParentMoveAction.Start -> {
+        if (state != null || transferState.value != null || selectionState.value != null || reorderBlocksOtherModes) return
+        val entry = currentNotes().firstOrNull { tree ->
+          tree.note.id == action.id || tree.children.any { it.id == action.id }
+        } ?: return
+        val previousParentId = entry.note.id.takeUnless { it == action.id }
+        if (previousParentId == null && entry.children.isNotEmpty()) return
+        requestEditorExit {
+          finishSubnoteReordering()
+          closeSearch()
+          mutableParentMove.value = ParentMoveState(action.id, previousParentId)
+        }
+      }
+      ParentMoveAction.Cancel -> mutableParentMove.value = null
+      ParentMoveAction.Dismiss -> mutableParentMove.value = state?.copy(targetId = null, failed = false)
+      is ParentMoveAction.Select -> {
+        if (state?.canSelect(action.id) == true && currentNotes().any { it.note.id == action.id }) {
+          mutableParentMove.value = state.copy(targetId = action.id, failed = false)
+        }
+      }
+      ParentMoveAction.Confirm -> {
+        val targetId = state?.targetId ?: return
+        mutableParentMove.value = state.copy(isMoving = true, failed = false)
+        viewModelScope.launch {
+          try {
+            notesRepository.moveUnderNote(state.id, state.previousParentId, targetId)
+            mutableParentMove.value = null
+            mutableEditorState.update { it.copy(savedRootNoteId = targetId) }
+          } catch (exception: CancellationException) {
+            throw exception
+          } catch (_: Exception) {
+            mutableParentMove.value = state.copy(failed = true)
+          }
+        }
+      }
     }
   }
 
@@ -345,7 +390,7 @@ class MainScreenViewModel(
   }
 
   internal fun onSelectionAction(action: NoteSelectionAction) {
-    if (transferState.value != null) return
+    if (transferState.value != null || parentMove.value != null) return
     val state = selectionState.value
     val notes = currentNotes()
     if (action == NoteSelectionAction.Start) {
@@ -429,7 +474,7 @@ class MainScreenViewModel(
   }
 
   private fun changeNotesContext(action: () -> Unit) {
-    if (selectionState.value?.isDeleting == true || transferState.value?.isMoving == true ||
+    if (selectionState.value?.isDeleting == true || transferState.value?.isMoving == true || parentMove.value?.targetId != null ||
       reorderState.value?.let { it.parentId != null && it.status == NoteReorderStatus.Moving } == true
     ) return
     requestEditorExit {
@@ -523,7 +568,7 @@ class MainScreenViewModel(
 
   internal fun onEditorAction(action: NoteEditorAction) {
     val state = editorState.value
-    if (state.isWriting || reorderBlocksOtherModes || selectionState.value != null) return
+    if (state.isWriting || reorderBlocksOtherModes || selectionState.value != null || parentMove.value != null) return
     when (action) {
       NoteEditorAction.Add -> openEditor()
       is NoteEditorAction.AddChild -> openEditor(parentId = action.parentId)

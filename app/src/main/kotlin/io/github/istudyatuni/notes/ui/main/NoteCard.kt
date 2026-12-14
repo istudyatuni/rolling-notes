@@ -123,6 +123,9 @@ internal fun NoteCard(
   onReorderChildren: (() -> Unit)?,
   canTransferGroup: Boolean,
   onTransfer: ((NoteTransferKind) -> Unit)?,
+  onMoveUnder: ((Long) -> Unit)?,
+  onPickParent: ((Long) -> Unit)?,
+  expandChildren: Boolean,
   childReorder: ReorderableListState?,
   childReorderStatus: NoteReorderStatus?,
   onFinishReordering: () -> Unit,
@@ -130,17 +133,25 @@ internal fun NoteCard(
   val note = entry.note
   val privateMode = onToggleVisibility != null
   val textHidden = privateMode && note.id !in revealedNoteIds
-  val links = remember(note.text, note.articles, textHidden) {
-    if (textHidden) null else NoteLinks(note.text, note.articles)
-  }
   val editing = draft?.noteId == note.id
   val editingSubnote = draft?.parentId == note.id || childRecording != null
   val reorderingChildren = childReorder != null
   val toggleNoteText = onToggleVisibility?.let { toggle -> { toggle(note.id) } }
   val addingChild = draft != null && draft.noteId == null
   var childrenExpanded by rememberSaveable { mutableStateOf(true) }
-  LaunchedEffect(editingSubnote) {
-    if (editingSubnote) childrenExpanded = true
+  LaunchedEffect(editingSubnote, expandChildren) {
+    if (editingSubnote || expandChildren) childrenExpanded = true
+  }
+  if (onPickParent != null) {
+    NoteCardSurface {
+      Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { onPickParent(note.id) }.padding(16.dp)) {
+        NoteSelectionContent(note, entry.summary(note), null, textHidden, toggleNoteText)
+      }
+    }
+    return
+  }
+  val links = remember(note.text, note.articles, textHidden) {
+    if (textHidden) null else NoteLinks(note.text, note.articles)
   }
   val searching = query?.active == true
   val activeTags = (query?.filter as? TagFilter.Selected)?.ids.orEmpty()
@@ -224,7 +235,8 @@ internal fun NoteCard(
               ) {
                 RootNoteMenu(
                   actionColors, entry.children.size > 1, onReorderChildren, canTransferGroup,
-                  onTransfer, note, audio, onEditorAction, links,
+                  onTransfer, onMoveUnder.takeIf { entry.children.isEmpty() && !editingSubnote },
+                  note, audio, onEditorAction, links,
                 )
               }
             }
@@ -291,7 +303,7 @@ internal fun NoteCard(
                   }
                   NoteActions(child, editingChild, onEditorAction) { colors ->
                     NoteMenu(
-                      colors, child, entry.audio[child.id], onEditorAction, childLinks,
+                      colors, child, entry.audio[child.id], onEditorAction, childLinks, onMoveUnder,
                     ) { dismiss ->
                       DropdownMenuItem(
                         text = { Text(stringResource(R.string.promote_subnote)) },
@@ -362,7 +374,7 @@ private fun Modifier.toggleNoteSelection(
 private fun NoteSelectionContent(
   note: Note,
   summary: String,
-  selection: NoteSelectionState,
+  selection: NoteSelectionState?,
   textHidden: Boolean,
   onToggleVisibility: (() -> Unit)?,
   hasVisibleChildren: Boolean = false,
@@ -378,7 +390,9 @@ private fun NoteSelectionContent(
   ) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (hasVisibleChildren) 12.dp else 6.dp)) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Checkbox(checked = note.id in selection.ids, onCheckedChange = null, enabled = !selection.isDeleting)
+        if (selection != null) {
+          Checkbox(checked = note.id in selection.ids, onCheckedChange = null, enabled = !selection.isDeleting)
+        }
         NoteTextVisibility(textHidden) {
           Text(
             summary,
@@ -394,7 +408,7 @@ private fun NoteSelectionContent(
         onClick = onToggleVisibility,
         // Align the center of the 48 dp button with the 24 dp passive checkbox.
         modifier = Modifier.offset(y = (-12).dp),
-        enabled = !selection.isDeleting,
+        enabled = selection?.isDeleting != true,
         colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
       ) {
         Icon(
@@ -481,6 +495,7 @@ private fun NoteMenu(
   audio: VoiceAttachment?,
   onEditorAction: (NoteEditorAction) -> Unit,
   links: NoteLinks?,
+  onMoveUnder: ((Long) -> Unit)?,
   items: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
@@ -526,6 +541,14 @@ private fun NoteMenu(
         )
       }
       items { expanded = false }
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.move_under_note)) },
+        enabled = onMoveUnder != null,
+        onClick = {
+          expanded = false
+          onMoveUnder?.invoke(note.id)
+        },
+      )
       if (audio != null) {
         val placeholder = stringResource(R.string.audio_deleted_placeholder)
         val context = LocalContext.current
@@ -557,12 +580,13 @@ private fun RootNoteMenu(
   onReorderChildren: (() -> Unit)?,
   canTransferGroup: Boolean,
   onTransfer: ((NoteTransferKind) -> Unit)?,
+  onMoveUnder: ((Long) -> Unit)?,
   note: Note,
   audio: VoiceAttachment?,
   onEditorAction: (NoteEditorAction) -> Unit,
   links: NoteLinks?,
 ) {
-  NoteMenu(colors, note, audio, onEditorAction, links) { dismiss ->
+  NoteMenu(colors, note, audio, onEditorAction, links, onMoveUnder) { dismiss ->
     if (onReorderChildren != null) {
       DropdownMenuItem(
         text = { Text(stringResource(R.string.reorder_notes)) },

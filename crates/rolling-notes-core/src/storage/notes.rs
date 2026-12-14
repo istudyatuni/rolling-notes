@@ -381,6 +381,37 @@ impl NotesStore {
         Ok(())
     }
 
+    pub fn move_under_note(
+        &mut self,
+        id: i64,
+        previous_parent_id: Option<i64>,
+        target_id: i64,
+    ) -> Result<()> {
+        if id == target_id || previous_parent_id == Some(target_id) {
+            return Err(Error::InvalidInput("Select a different parent note"));
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if root_location(&tx, target_id)?.is_none() {
+            return Err(Error::Conflict("The destination must be a root note"));
+        }
+        let order = Siblings::Children(target_id).next_order(&tx)?;
+        // A pending recording also needs its parent to remain a root until publication.
+        let changed = tx.execute(
+            "UPDATE notes SET parentId = ?1, sortOrder = ?2, groupId = NULL, day = NULL
+             WHERE id = ?3 AND parentId IS ?4
+             AND NOT EXISTS (SELECT 1 FROM notes WHERE parentId = ?3)
+             AND NOT EXISTS (SELECT 1 FROM voice_drafts WHERE parentId = ?3)",
+            params![target_id, order, id, previous_parent_id],
+        )?;
+        if changed != 1 {
+            return Err(Error::Conflict("Note can no longer be moved"));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn promote_child_note(&mut self, id: i64) -> Result<Option<NotePromotion>> {
         let tx = self
             .connection

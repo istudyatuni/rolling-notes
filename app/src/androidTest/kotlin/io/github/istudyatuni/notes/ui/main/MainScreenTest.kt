@@ -723,6 +723,57 @@ class MainScreenTest {
   }
 
   @Test
+  fun movingSubnoteShowsOnlyEligibleRootsAndDismissalKeepsThePickerOpen() {
+    val activity = composeTestRule.activity
+    val child = root.copy(id = 2, parentId = root.id, day = null, groupId = null, text = "Reply")
+    val target = root.copy(id = 3, text = "Other note")
+    val sibling = child.copy(id = 4, parentId = target.id, text = "Hidden reply")
+    val notes = listOf(NoteWithChildren(root, listOf(child)), NoteWithChildren(target, listOf(sibling)))
+    var move by mutableStateOf<ParentMoveState?>(null)
+    var confirmed: Long? = null
+    composeTestRule.setContent {
+      MainScreen(
+        uiState = MainScreenUiState.Content(listOf(personal), personal, today, today, notes),
+        onSelectGroup = {},
+        onSelectDay = {},
+        onShiftDay = {},
+        onShowToday = {},
+        parentMove = move,
+        onParentMove = { action ->
+          when (action) {
+            is ParentMoveAction.Start -> move = ParentMoveState(action.id, root.id)
+            is ParentMoveAction.Select -> move = move?.copy(targetId = action.id)
+            ParentMoveAction.Dismiss -> move = move?.copy(targetId = null)
+            ParentMoveAction.Cancel -> move = null
+            ParentMoveAction.Confirm -> confirmed = move?.targetId
+          }
+        },
+      )
+    }
+
+    val menuItem = composeTestRule.onNodeWithText(activity.getString(R.string.move_under_note))
+    composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.note_options))[0].performClick()
+    menuItem.assertIsNotEnabled()
+    composeTestRule.onNodeWithText(activity.getString(R.string.move_to_date)).performClick()
+    composeTestRule.onAllNodesWithContentDescription(activity.getString(R.string.subnote_options))[0].performClick()
+    menuItem.performClick()
+    val title = composeTestRule.onNodeWithText(activity.getString(R.string.choose_parent_note))
+    title.assertIsDisplayed()
+    for (hidden in listOf(root, child, sibling)) composeTestRule.onNodeWithText(hidden.text).assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.add_note)).assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription(activity.getString(R.string.next_day)).assertIsEnabled()
+    composeTestRule.onNodeWithText(target.text).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.cancel)).performClick()
+    title.assertIsDisplayed()
+    composeTestRule.onNodeWithText(target.text).performClick()
+    composeTestRule.onNodeWithText(activity.getString(R.string.confirm_note_transfer)).performClick()
+    composeTestRule.runOnIdle {
+      assertEquals(child.id, move?.id)
+      assertEquals(target.id, confirmed)
+    }
+  }
+
+  @Test
   fun audioMenuActionsOnlyAppearOnTheNoteWithTheRecording() {
     val activity = composeTestRule.activity
     val child = root.copy(id = 2, text = "Child", groupId = null, day = null, parentId = root.id)

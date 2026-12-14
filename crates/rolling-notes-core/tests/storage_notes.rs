@@ -143,6 +143,60 @@ fn transfer_to_another_group_and_day_checks_source_and_preserves_children_and_ed
 }
 
 #[test]
+fn move_under_note_preserves_identity_and_prepends_to_the_new_parents_children() {
+    let mut store = NotesStore::in_memory().unwrap();
+    let work = store.add_group("Work", "star").unwrap();
+    let source = store.add_note(1, DAY, "Original", CREATED).unwrap();
+    store.update_note(source, "Edited", UPDATED).unwrap();
+    let target = store.add_note(1, OTHER, "Target", CREATED).unwrap();
+    let sibling = store.add_child_note(target, "Existing", CREATED).unwrap();
+    let next = store.add_note(work, DAY, "Next", CREATED).unwrap();
+
+    store.move_under_note(source, None, target).unwrap();
+    assert!(root_order(&store).is_empty());
+    let trees = store.notes(1, Some(OTHER)).unwrap();
+    let children = &trees[0].children;
+    assert_eq!(children.len(), 2);
+    assert_eq!(children[0].id, source);
+    assert_eq!(children[0].parent_id, Some(target));
+    assert_eq!(children[0].day, None);
+    assert_eq!(children[0].group_id, None);
+    assert_eq!(children[0].updated_at.as_deref(), Some(UPDATED.date_time));
+    assert_eq!(children[1].id, sibling);
+
+    store.move_under_note(source, Some(target), next).unwrap();
+    assert_eq!(
+        store.notes(1, Some(OTHER)).unwrap()[0].children,
+        children[1..]
+    );
+    let found = store.search_notes(work, Some(DAY), "Edited", None).unwrap();
+    assert_eq!(found.trees[0].note.id, next);
+    assert_eq!(found.trees[0].children[0].id, source);
+}
+
+#[test]
+fn move_under_note_rejects_nesting_and_stale_or_invalid_moves_without_changes() {
+    let mut store = NotesStore::in_memory().unwrap();
+    let root = store.add_note(1, DAY, "Parent", CREATED).unwrap();
+    let child = store.add_child_note(root, "Child", CREATED).unwrap();
+    let other = store.add_note(1, DAY, "Other", CREATED).unwrap();
+    let before = store.notes(1, None).unwrap();
+    for (id, parent, target) in [
+        (root, None, other),
+        (other, None, other),
+        (other, None, child),
+        (other, None, 999),
+        (child, Some(root), root),
+        (child, None, other),
+        (child, Some(999), other),
+        (999, None, other),
+    ] {
+        assert!(store.move_under_note(id, parent, target).is_err());
+        assert_eq!(store.notes(1, None).unwrap(), before);
+    }
+}
+
+#[test]
 fn bulk_transfer_preserves_display_order_and_rolls_back_if_a_source_has_changed() {
     let mut store = NotesStore::in_memory().unwrap();
     let work = store.add_group("Work", "star").unwrap();

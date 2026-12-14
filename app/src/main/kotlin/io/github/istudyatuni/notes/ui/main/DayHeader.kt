@@ -46,6 +46,7 @@ internal fun DayHeader(
   onShowToday: () -> Unit,
   onShowAllDays: () -> Unit,
   observeNoteDays: (Long) -> Flow<Set<LocalDate>>,
+  choosingParent: Boolean,
 ) {
   val formatter = rememberDayFormatter()
   var showCalendar by rememberSaveable { mutableStateOf(false) }
@@ -97,7 +98,7 @@ internal fun DayHeader(
           }
         }
       }
-      if (state.searchQuery != null && state.day != null) {
+      if ((state.searchQuery != null || choosingParent) && state.day != null) {
         TextButton(onClick = onShowAllDays) { Text(stringResource(R.string.search_all_days)) }
       }
       if (state.day != state.today) {

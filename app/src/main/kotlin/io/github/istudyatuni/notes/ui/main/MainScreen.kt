@@ -133,6 +133,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   val selectionState by viewModel.selectionState.collectAsStateWithLifecycle()
   val tagPicker by viewModel.tagPicker.collectAsStateWithLifecycle()
   val transferState by viewModel.transferState.collectAsStateWithLifecycle()
+  val parentMove by viewModel.parentMove.collectAsStateWithLifecycle()
   val exportState by viewModel.exportState.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val searchTags by viewModel.searchTags.collectAsStateWithLifecycle()
@@ -186,6 +187,8 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     onStartReordering = { viewModel.startReordering() },
     onStartSubnoteReordering = viewModel::startReordering,
     onRequestTransfer = viewModel::requestTransfer,
+    parentMove = parentMove,
+    onParentMove = viewModel::onParentMove,
     onFinishReordering = viewModel::finishReordering,
     onMoveNote = viewModel::moveNote,
     selectionState = selectionState,
@@ -261,6 +264,8 @@ internal fun MainScreen(
   onStartReordering: () -> Unit = {},
   onStartSubnoteReordering: (Long) -> Unit = {},
   onRequestTransfer: (Long, NoteTransferKind) -> Unit = { _, _ -> },
+  parentMove: ParentMoveState? = null,
+  onParentMove: (ParentMoveAction) -> Unit = {},
   onFinishReordering: () -> Unit = {},
   onMoveNote: (Long, Int) -> Unit = { _, _ -> },
   selectionState: NoteSelectionState? = null,
@@ -285,7 +290,10 @@ internal fun MainScreen(
   val showEditorBar = editingText && WindowInsets.isImeVisible
   val rootReorder = reorderState?.takeIf { it.parentId == null }
   val selecting = selectionState != null
+  val choosingParent = parentMove != null
   val searching = searchQuery != null
+  val canAdd = !selecting && !choosingParent && !searching && rootReorder == null
+  val canTransfer = !editorState.isWriting && reorderState?.status != NoteReorderStatus.Moving
   val contentState = uiState as? MainScreenUiState.Content
   val daySelected = contentState?.day != null
   val notes = contentState?.notes
@@ -311,16 +319,23 @@ internal fun MainScreen(
   }
   BackHandler(enabled = reorderState != null, onBack = onFinishReordering)
   BackHandler(enabled = selecting) { onSelectionAction(NoteSelectionAction.Cancel) }
+  val cancelParentMove = { onParentMove(ParentMoveAction.Cancel) }
+  BackHandler(enabled = choosingParent, onBack = cancelParentMove)
+  if (parentMove?.targetId != null) {
+    val target = notes?.firstOrNull { it.note.id == parentMove.targetId }
+    ParentMoveDialog(parentMove, if (privateMode) null else target?.summary(target.note), onParentMove)
+  }
   LaunchedEffect(hasDraft, searching) {
     if (!hasDraft && !searching) keyboard?.hide()
   }
 
   val recordingState = recording?.state?.collectAsStateWithLifecycle()?.value
+  val recordingIdle = recordingState == null || recordingState == RecordingState.Idle
   val requestRecording = if (recording != null && uiState is MainScreenUiState.Content) {
     recordAction(recording, uiState)
   } else null
   val record = requestRecording.takeIf {
-    recordingState == RecordingState.Idle && !hasDraft && !selecting && !searching && reorderState == null
+    recordingIdle && !hasDraft && canAdd && reorderState == null
   }
   if (recording != null && recordingState != null) RecordingDialogs(recordingState, recording)
 
@@ -336,7 +351,9 @@ internal fun MainScreen(
       Column {
         TopAppBar(
           title = {
-            if (searchQuery != null) {
+            if (choosingParent) {
+              Text(stringResource(R.string.choose_parent_note))
+            } else if (searchQuery != null) {
               NotesSearchField(searchQuery, onSearchQueryChange)
             } else if (!selecting) {
               val title = if (rootReorder != null) {
@@ -348,7 +365,11 @@ internal fun MainScreen(
             }
           },
           navigationIcon = {
-            if (searching) {
+            if (choosingParent) {
+              IconButton(onClick = cancelParentMove) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cancel))
+              }
+            } else if (searching) {
               IconButton(onClick = onCloseSearch) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_note_search))
               }
@@ -363,6 +384,7 @@ internal fun MainScreen(
           },
           actions = {
             when {
+              choosingParent -> Unit
               searchQuery != null -> {
                 if (searchQuery.text.isNotEmpty()) {
                   IconButton(onClick = { onSearchQueryChange("") }) {
@@ -457,8 +479,7 @@ internal fun MainScreen(
     floatingActionButton = {
       if (recordingState is RecordingState.Live) {
         LiveControls(recordingState, recording)
-      } else if (uiState is MainScreenUiState.Content && !showEditorBar && rootReorder == null && !selecting && !searching &&
-        (recordingState == null || recordingState == RecordingState.Idle)) {
+      } else if (uiState is MainScreenUiState.Content && !showEditorBar && canAdd && recordingIdle) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (record != null) FloatingActionButton(onClick = { record(null) }) {
             Icon(Icons.Filled.Mic, stringResource(R.string.voice_add))
@@ -479,8 +500,15 @@ internal fun MainScreen(
         Text(stringResource(R.string.notes_load_error), textAlign = TextAlign.Center)
       }
       is MainScreenUiState.Content -> key(uiState.group.id, uiState.day) {
+        val displayed = remember(uiState, parentMove?.id, parentMove?.previousParentId) {
+          if (parentMove == null) uiState else uiState.copy(
+            notes = uiState.notes?.mapNotNull { entry ->
+              if (parentMove.canSelect(entry.note.id)) entry.copy(children = emptyList()) else null
+            },
+          )
+        }
         NotesList(
-          uiState = uiState,
+          uiState = displayed,
           record = record,
           recording = when (recordingState) {
             is RecordingState.Live -> recordingState
@@ -493,9 +521,9 @@ internal fun MainScreen(
           modifier = content,
           reorderState = reorderState,
           onStartSubnoteReordering = onStartSubnoteReordering.takeIf { browsing && !editorState.isWriting },
-          onRequestTransfer = onRequestTransfer.takeIf {
-            !editorState.isWriting && reorderState?.status != NoteReorderStatus.Moving
-          },
+          onRequestTransfer = onRequestTransfer.takeIf { canTransfer },
+          onMoveUnder = if (recordingIdle && canTransfer) { id -> onParentMove(ParentMoveAction.Start(id)) } else null,
+          onPickParent = if (choosingParent) { id -> onParentMove(ParentMoveAction.Select(id)) } else null,
           onFinishReordering = onFinishReordering,
           onMoveNote = onMoveNote,
           selectionState = selectionState,
@@ -504,7 +532,7 @@ internal fun MainScreen(
           onDateLink = onDateLink,
           onTagTap = if (searching || searchOnTagTap) onTagTap else null,
         ) {
-          DayHeader(uiState, onSelectDay, onShiftDay, onShowToday, onShowAllDays, observeNoteDays)
+          DayHeader(displayed, onSelectDay, onShiftDay, onShowToday, onShowAllDays, observeNoteDays, choosingParent)
         }
       }
     }
@@ -621,6 +649,8 @@ private fun NotesList(
   reorderState: NoteReorderState?,
   onStartSubnoteReordering: ((Long) -> Unit)?,
   onRequestTransfer: ((Long, NoteTransferKind) -> Unit)?,
+  onMoveUnder: ((Long) -> Unit)?,
+  onPickParent: ((Long) -> Unit)?,
   onFinishReordering: () -> Unit,
   onMoveNote: (Long, Int) -> Unit,
   selectionState: NoteSelectionState?,
@@ -730,7 +760,11 @@ private fun NotesList(
       start = 16.dp,
       top = 12.dp,
       end = 16.dp,
-      bottom = if (reorderingRoots || selectionState != null || uiState.searchQuery != null) 12.dp else 88.dp,
+      bottom = if (reorderingRoots || selectionState != null || onPickParent != null || uiState.searchQuery != null) {
+        12.dp
+      } else {
+        88.dp
+      },
     ),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -761,7 +795,9 @@ private fun NotesList(
       item {
         Box(Modifier.fillParentMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
           Text(
-            text = if (uiState.searchQuery?.active != true) {
+            text = if (onPickParent != null) {
+              stringResource(R.string.no_parent_notes)
+            } else if (uiState.searchQuery?.active != true) {
               val message = if (uiState.day == null) R.string.empty_group else R.string.empty_notes
               stringResource(message, uiState.group.displayName())
             } else {
@@ -821,6 +857,9 @@ private fun NotesList(
           onReorderChildren = onStartSubnoteReordering?.let { start -> { start(id) } },
           canTransferGroup = uiState.groups.size > 1,
           onTransfer = onRequestTransfer?.let { request -> { kind -> request(id, kind) } },
+          onMoveUnder = onMoveUnder,
+          onPickParent = onPickParent,
+          expandChildren = id == savedRootNoteId,
           childReorder = reorder.takeIf { id == reorderParentId },
           childReorderStatus = reorderState?.takeIf { it.parentId == id }?.status,
           onFinishReordering = onFinishReordering,

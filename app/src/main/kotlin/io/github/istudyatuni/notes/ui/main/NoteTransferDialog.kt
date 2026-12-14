@@ -25,11 +25,61 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.ui.displayName
 import java.time.LocalDate
+
+internal data class ParentMoveState(
+  val id: Long,
+  val previousParentId: Long?,
+  val targetId: Long? = null,
+  val isMoving: Boolean = false,
+  val failed: Boolean = false,
+) {
+  fun canSelect(noteId: Long) = noteId != id && noteId != previousParentId
+}
+
+internal sealed interface ParentMoveAction {
+  data class Start(val id: Long) : ParentMoveAction
+  data class Select(val id: Long) : ParentMoveAction
+  data object Cancel : ParentMoveAction
+  data object Dismiss : ParentMoveAction
+  data object Confirm : ParentMoveAction
+}
+
+@Composable
+internal fun ParentMoveDialog(
+  state: ParentMoveState,
+  targetSummary: String?,
+  onAction: (ParentMoveAction) -> Unit,
+) {
+  val dismiss = { onAction(ParentMoveAction.Dismiss) }
+  AlertDialog(
+    onDismissRequest = dismiss,
+    title = { Text(stringResource(R.string.confirm_move_under_note)) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (targetSummary != null) {
+          Text(targetSummary, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        }
+        if (state.failed) {
+          Text(stringResource(R.string.note_transfer_error), color = MaterialTheme.colorScheme.error)
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = dismiss, enabled = !state.isMoving) { Text(stringResource(R.string.cancel)) }
+    },
+    confirmButton = {
+      TextButton(onClick = { onAction(ParentMoveAction.Confirm) }, enabled = !state.isMoving) {
+        Text(stringResource(R.string.confirm_note_transfer))
+      }
+    },
+  )
+}
 
 @Composable
 internal fun SelectParentForTransferDialog(onDismiss: () -> Unit) {

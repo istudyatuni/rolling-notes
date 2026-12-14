@@ -78,6 +78,10 @@
     <string name="reorder_notes">Change order</string>
     <string name="move_to_group">Move to another group</string>
     <string name="move_to_date">Move to another date</string>
+    <string name="move_under_note">Move under another note</string>
+    <string name="choose_parent_note">Choose a note</string>
+    <string name="no_parent_notes">No eligible notes. Choose another date or group.</string>
+    <string name="confirm_move_under_note">Move under the selected note?</string>
     <string name="confirm_note_transfer">Move</string>
     <plurals name="confirm_selected_note_transfer">
         <item quantity="one">Move %d note</item>

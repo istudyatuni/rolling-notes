@@ -726,6 +726,92 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun movingSubnoteKeepsTheSourceAcrossDatesAndDismissalUntilConfirmationSucceeds() = runTest(mainDispatcher) {
+    val root = Note(
+      id = 10, text = "Root", createdAt = created.dateTime, createdZoneId = created.zoneId,
+      groupId = personal.id, day = today, sortOrder = 1,
+    )
+    val child = root.copy(id = 11, parentId = root.id, day = null, groupId = null)
+    val tomorrow = today.plusDays(1)
+    val target = root.copy(id = 12, day = tomorrow, groupId = work.id)
+    repository.notesForDay = { group, day ->
+      when (group to day) {
+        personal.id to today -> listOf(NoteWithChildren(root, listOf(child)))
+        work.id to tomorrow -> listOf(NoteWithChildren(target, emptyList()))
+        else -> emptyList()
+      }
+    }
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.onParentMove(ParentMoveAction.Start(root.id))
+      assertNull(viewModel.parentMove.value)
+      viewModel.onParentMove(ParentMoveAction.Start(child.id))
+      viewModel.onParentMove(ParentMoveAction.Select(root.id))
+      val choosing = ParentMoveState(child.id, root.id)
+      assertEquals(choosing, viewModel.parentMove.value)
+      viewModel.shiftDay(1)
+      viewModel.selectGroup(work.id)
+      runCurrent()
+      viewModel.onParentMove(ParentMoveAction.Select(target.id))
+      assertEquals(target.id, viewModel.parentMove.value?.targetId)
+      viewModel.onParentMove(ParentMoveAction.Dismiss)
+      assertEquals(choosing, viewModel.parentMove.value)
+      assertNull(repository.movedUnder)
+      viewModel.onParentMove(ParentMoveAction.Select(target.id))
+      repository.failNextWrite = true
+      viewModel.onParentMove(ParentMoveAction.Confirm)
+      runCurrent()
+      assertEquals(choosing.copy(targetId = target.id, failed = true), viewModel.parentMove.value)
+      viewModel.onParentMove(ParentMoveAction.Confirm)
+      viewModel.onParentMove(ParentMoveAction.Cancel)
+      assertEquals(true, viewModel.parentMove.value?.isMoving)
+      runCurrent()
+      assertEquals(Triple(child.id, root.id, target.id), repository.movedUnder)
+      assertNull(viewModel.parentMove.value)
+      assertEquals(target.id, viewModel.editorState.value.savedRootNoteId)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun movingRootFromSearchExcludesItselfAndSubnotesAndCanBeCancelled() = runTest(mainDispatcher) {
+    val root = Note(
+      id = 10, text = "Root", createdAt = created.dateTime, createdZoneId = created.zoneId,
+      groupId = personal.id, day = today, sortOrder = 1,
+    )
+    val target = root.copy(id = 11)
+    val child = root.copy(id = 12, parentId = target.id, day = null, groupId = null)
+    repository.notesForDay = { _, _ ->
+      listOf(NoteWithChildren(root, emptyList()), NoteWithChildren(target, listOf(child)))
+    }
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.openSearch()
+      runCurrent()
+      viewModel.updateSearchQuery("Root")
+      runCurrent()
+      assertEquals("Root", viewModel.searchQuery.value?.text)
+      viewModel.onParentMove(ParentMoveAction.Start(root.id))
+      assertNull(viewModel.searchQuery.value)
+      viewModel.showAllDays()
+      runCurrent()
+      viewModel.onParentMove(ParentMoveAction.Select(root.id))
+      viewModel.onParentMove(ParentMoveAction.Select(child.id))
+      assertEquals(ParentMoveState(root.id, null), viewModel.parentMove.value)
+      viewModel.onParentMove(ParentMoveAction.Cancel)
+      assertNull(viewModel.parentMove.value)
+      assertNull(repository.movedUnder)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun transfersNoteToAFutureDay() = runTest(mainDispatcher) {
     val root = Note(
       id = 10, text = "Plan", createdAt = created.dateTime, createdZoneId = created.zoneId,
@@ -950,6 +1036,14 @@ private class FakeNotesRepository(private val groups: List<Group>) : NotesReposi
     transfer(sources, sourceGroupId, targetGroupId, targetDay)
   }
   override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) = error("Move not configured")
+  var movedUnder: Triple<Long, Long?, Long>? = null
+  override suspend fun moveUnderNote(id: Long, previousParentId: Long?, targetId: Long) {
+    if (failNextWrite) {
+      failNextWrite = false
+      error("Move failed")
+    }
+    movedUnder = Triple(id, previousParentId, targetId)
+  }
 
   override suspend fun deleteNote(id: Long) {
     deletedId = id

@@ -64,6 +64,7 @@ interface NotesRepository {
     targetDay: LocalDate?,
   )
   suspend fun moveChildNote(parentId: Long, id: Long, offset: Int)
+  suspend fun moveUnderNote(id: Long, previousParentId: Long?, targetId: Long)
   suspend fun promoteChildNote(id: Long): NotePromotion?
   suspend fun undoPromotion(promotion: NotePromotion)
   suspend fun deleteNote(id: Long)
@@ -251,6 +252,9 @@ internal class RustNotesRepository(
 
   override suspend fun moveChildNote(parentId: Long, id: Long, offset: Int) =
     session.write { moveChildNote(parentId, id, offset) }
+
+  override suspend fun moveUnderNote(id: Long, previousParentId: Long?, targetId: Long) =
+    session.write { moveUnderNote(id, previousParentId, targetId) }
 
   override suspend fun promoteChildNote(id: Long): NotePromotion? = session.write {
     promoteChildNote(id)?.let { NotePromotion(it.noteId(), it.parentId(), it) }

@@ -451,6 +451,15 @@ impl NotesStore {
         )?)
     }
 
+    pub fn move_under_note(
+        &self,
+        id: i64,
+        previous_parent_id: Option<i64>,
+        target_id: i64,
+    ) -> Result<()> {
+        Ok(lock(&self.0)?.move_under_note(id, previous_parent_id, target_id)?)
+    }
+
     pub fn promote_child_note(&self, id: i64) -> Result<Option<Arc<PromotionToken>>> {
         Ok(lock(&self.0)?
             .promote_child_note(id)?

@@ -80,6 +80,10 @@
     <string name="reorder_notes">Изменить порядок</string>
     <string name="move_to_group">Перенести в другую группу</string>
     <string name="move_to_date">Перенести на другую дату</string>
+    <string name="move_under_note">Перенести под другую заметку</string>
+    <string name="choose_parent_note">Выберите заметку</string>
+    <string name="no_parent_notes">Нет подходящих заметок. Выберите другую дату или группу.</string>
+    <string name="confirm_move_under_note">Перенести под выбранную заметку?</string>
     <string name="confirm_note_transfer">Перенести</string>
     <plurals name="confirm_selected_note_transfer">
         <item quantity="one">Перенести %d заметку</item>
