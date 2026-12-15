@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -33,6 +34,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -45,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -93,7 +96,7 @@ class ArticleActivity : ComponentActivity() {
     val dir = File(app.articles.directory, uuid)
     lifecycleScope.launch {
       val content = try {
-        withContext(Dispatchers.IO) { markInlineImages(File(dir, "article.html").readText()) }
+        withContext(Dispatchers.IO) { prepareReaderContent(File(dir, "article.html").readText()) }
       } catch (_: IOException) {
         Toast.makeText(this@ArticleActivity, R.string.article_read_failed, Toast.LENGTH_SHORT).show()
         finish()
@@ -103,40 +106,66 @@ class ArticleActivity : ComponentActivity() {
         RollingNotesTheme {
           var selectedLink by rememberSaveable { mutableStateOf<String?>(null) }
           var showSource by rememberSaveable { mutableStateOf(false) }
+          var showContents by rememberSaveable { mutableStateOf(false) }
           var query by rememberSaveable { mutableStateOf<String?>(null) }
           var reader by remember { mutableStateOf<WebView?>(null) }
           val result = rememberArticleSearch(reader, query)
           BackHandler(enabled = query != null) { query = null }
+          BackHandler(enabled = showContents) { showContents = false }
           val colors = MaterialTheme.colorScheme
-          val html = remember { readerHtml(heading, content, colors, app.notesRepository.articleTabSize.value) }
+          val html = remember { readerHtml(heading, content.html, colors, app.notesRepository.articleTabSize.value) }
           Scaffold(topBar = {
             ArticleTopBar(
               title = url.host,
               searchLabel = stringResource(R.string.article_search),
               query = query,
               result = result,
-              onQueryChange = { query = it },
+              onQueryChange = {
+                showContents = false
+                query = it
+              },
               onFindNext = { forward -> reader?.findNext(forward) },
-              onBack = { finish() },
+              onBack = { if (showContents) showContents = false else finish() },
               backLabel = R.string.close,
             ) {
-              ReaderMenu(url, onViewSource = { showSource = true })
+              if (content.headings.isNotEmpty()) {
+                IconToggleButton(
+                  checked = showContents,
+                  onCheckedChange = { showContents = it },
+                  enabled = reader != null,
+                ) {
+                  Icon(Icons.AutoMirrored.Filled.Toc, stringResource(R.string.article_contents))
+                }
+              }
+              ReaderMenu(url, onOpen = { showContents = false }, onViewSource = { showSource = true })
             }
           }) { padding ->
-            AndroidView(
-              modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
-              factory = { context ->
-                WebView(context).apply {
-                  setBackgroundColor(colors.background.toArgb())
-                  loadOfflineArticle(dir, html, onReady = { reader = it }) { selectedLink = it.toString() }
-                }
-              },
-              onRelease = {
-                reader = null
-                it.setFindListener(null)
-                it.destroy()
-              },
-            )
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().clipToBounds()) {
+              AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                  WebView(context).apply {
+                    setBackgroundColor(colors.background.toArgb())
+                    loadOfflineArticle(dir, html, onReady = { reader = it }) { selectedLink = it.toString() }
+                  }
+                },
+                onRelease = {
+                  reader = null
+                  it.setFindListener(null)
+                  it.destroy()
+                },
+              )
+              ArticleContents(
+                visible = showContents && reader != null,
+                title = heading,
+                headings = content.headings,
+                onDismiss = { showContents = false },
+                onSelect = { anchor ->
+                  reader?.loadUrl("$ARTICLE_URL#$anchor")
+                  showContents = false
+                },
+              )
+            }
           }
           if (showSource) ArticleSourceDialog(html, onDismiss = { showSource = false })
           selectedLink?.let { link ->
@@ -167,11 +196,14 @@ private fun rememberArticleSearch(reader: WebView?, query: String?): ArticleSear
 }
 
 @Composable
-private fun ReaderMenu(url: HttpUrl, onViewSource: () -> Unit) {
+private fun ReaderMenu(url: HttpUrl, onOpen: () -> Unit, onViewSource: () -> Unit) {
   val context = LocalContext.current
   var expanded by remember { mutableStateOf(false) }
   Box {
-    IconButton(onClick = { expanded = true }) {
+    IconButton(onClick = {
+      onOpen()
+      expanded = true
+    }) {
       Icon(Icons.Default.MoreVert, stringResource(R.string.article_options))
     }
     DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
@@ -274,7 +306,7 @@ private class OfflineArticleClient(
 
   override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
     val uri = request.url
-    if (request.isForMainFrame && uri.toString() == ARTICLE_URL) {
+    if (request.isForMainFrame && uri.toString().substringBefore('#') == ARTICLE_URL) {
       return WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
     }
     val index = localImage.matchEntire(uri.path.orEmpty())?.groupValues?.get(1)
@@ -317,6 +349,7 @@ private fun readerHtml(title: String, body: String, colors: ColorScheme, tabSize
     body { margin: auto; padding: 8px 20px 48px; max-width: 42em; color: ${colors.onBackground.css()};
            font: 18px/1.6 sans-serif; overflow-wrap: anywhere }
     h1,h2,h3,h4 { line-height: 1.25 } h1 { font-size: 1.65em; margin-top: .5em }
+    h1,h2,h3,h4,h5,h6 { scroll-margin-top: 12px }
     a { color: ${colors.primary.css()} } img { display: block; max-width: 100%; height: auto; margin: auto }
     img.inline { display: inline-block; vertical-align: middle; max-height: 1.2em; margin: 0 .1em }
     figure { margin: 1em 0 } figcaption { font-size: .85em }

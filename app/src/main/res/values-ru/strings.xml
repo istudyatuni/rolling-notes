@@ -230,6 +230,7 @@
     <string name="article_link">Ссылка</string>
     <string name="article_link_copy_error">Не удалось скопировать ссылку.</string>
     <string name="article_options">Действия со статьёй</string>
+    <string name="article_contents">Оглавление</string>
     <string name="article_size">На диске %1$s</string>
     <string name="article_refresh">Обновить статью</string>
     <string name="article_browser">Открыть в браузере</string>

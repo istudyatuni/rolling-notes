@@ -1,14 +1,19 @@
 package io.github.istudyatuni.notes
 
 import android.content.Intent
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.descendants
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.pressBack
@@ -26,6 +31,7 @@ class ArticleReaderTest {
     val body = """<p>Text<img src="images/0" alt=""></p>""" +
       "<figure><code>fn example() {\n    work(); }</code></figure>"
     withReader(body) {
+      compose.onNodeWithContentDescription(app.getString(R.string.article_contents)).assertDoesNotExist()
       val menu = compose.onNodeWithContentDescription(app.getString(R.string.article_options))
       val browser = compose.onNodeWithText(app.getString(R.string.article_browser))
       browser.assertDoesNotExist()
@@ -38,6 +44,40 @@ class ArticleReaderTest {
       pressBack()
       source.assertDoesNotExist()
       menu.assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun contentsCanBeDismissedAndJumpsToASectionAndBackToTheTitle() {
+    val paragraphs = "<p>Длинная статья</p>".repeat(100)
+    withReader("<h2>Начало</h2>$paragraphs<h3>Часть <em>вторая</em></h3>$paragraphs") { scenario ->
+      val contents = hasContentDescription(app.getString(R.string.article_contents)) and isEnabled()
+      compose.waitUntil(5_000) { compose.onAllNodes(contents).fetchSemanticsNodes().isNotEmpty() }
+      val button = compose.onNode(contents)
+      val section = compose.onNodeWithText("Часть вторая")
+      button.performClick()
+      section.assertIsDisplayed()
+      pressBack()
+      section.assertDoesNotExist()
+
+      fun waitForScroll(atTop: Boolean) {
+        compose.waitUntil(5_000) {
+          var reached = false
+          scenario.onActivity { activity ->
+            val root = activity.window.decorView as ViewGroup
+            val reader = root.descendants.filterIsInstance<WebView>().single()
+            reached = if (atTop) reader.scrollY == 0 else reader.scrollY > reader.height
+          }
+          reached
+        }
+      }
+      button.performClick()
+      section.performClick()
+      section.assertDoesNotExist()
+      waitForScroll(atTop = false)
+      button.performClick()
+      compose.onNodeWithText("A & B").performClick()
+      waitForScroll(atTop = true)
     }
   }
 
@@ -69,7 +109,7 @@ class ArticleReaderTest {
     compose.waitUntil(5_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
   }
 
-  private fun withReader(body: String, checkReader: () -> Unit) {
+  private fun withReader(body: String, checkReader: (ActivityScenario<ArticleActivity>) -> Unit) {
     val uuid = UUID.randomUUID().toString()
     val directory = File(app.articles.directory, uuid)
     val intent = Intent(app, ArticleActivity::class.java)
@@ -77,11 +117,11 @@ class ArticleReaderTest {
     try {
       directory.mkdirs()
       File(directory, "article.html").writeText(body)
-      ActivityScenario.launch<ArticleActivity>(intent).use {
+      ActivityScenario.launch<ArticleActivity>(intent).use { scenario ->
         compose.waitUntil(5_000) {
           compose.onAllNodesWithText("example.org").fetchSemanticsNodes().isNotEmpty()
         }
-        checkReader()
+        checkReader(scenario)
       }
     } finally {
       directory.deleteRecursively()

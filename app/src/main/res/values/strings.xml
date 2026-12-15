@@ -226,6 +226,7 @@
     <string name="article_link">Link</string>
     <string name="article_link_copy_error">Couldn’t copy the link.</string>
     <string name="article_options">Article options</string>
+    <string name="article_contents">Table of contents</string>
     <string name="article_size">On disk: %1$s</string>
     <string name="article_refresh">Refresh article</string>
     <string name="article_browser">Open in browser</string>
