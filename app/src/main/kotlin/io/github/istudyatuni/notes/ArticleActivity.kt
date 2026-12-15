@@ -18,11 +18,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Code
@@ -51,12 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
 import io.github.istudyatuni.notes.article.imageMimeType
 import io.github.istudyatuni.notes.data.ArticlePreview
@@ -173,50 +166,6 @@ private fun ReaderMenu(url: HttpUrl, onViewSource: () -> Unit) {
       )
     }
   }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ArticleSourceDialog(html: String, onDismiss: () -> Unit) {
-  Dialog(
-    onDismissRequest = onDismiss,
-    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-  ) {
-    Scaffold(topBar = {
-      TopAppBar(
-        navigationIcon = {
-          IconButton(onClick = onDismiss) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-          }
-        },
-        title = { Text(stringResource(R.string.article_source)) },
-      )
-    }) { padding ->
-      SelectionContainer(Modifier.fillMaxSize().padding(padding)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-          items((html.length + SOURCE_BLOCK_SIZE - 1) / SOURCE_BLOCK_SIZE) { index ->
-            Text(
-              articleSourceBlock(html, index),
-              fontFamily = FontFamily.Monospace,
-              style = MaterialTheme.typography.bodySmall,
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-// The extracted body can be one long line. Only lay out the visible blocks.
-internal const val SOURCE_BLOCK_SIZE = 4096
-
-internal fun articleSourceBlock(html: String, index: Int): String {
-  fun boundary(offset: Int): Int = when {
-    offset >= html.length -> html.length
-    html[offset].isLowSurrogate() -> offset + 1
-    else -> offset
-  }
-  return html.substring(boundary(index * SOURCE_BLOCK_SIZE), boundary((index + 1) * SOURCE_BLOCK_SIZE))
 }
 
 private const val LINK_PREVIEW_LIMIT = 120
