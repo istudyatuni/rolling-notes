@@ -93,7 +93,7 @@ class ArticleActivity : ComponentActivity() {
     val dir = File(app.articles.directory, uuid)
     lifecycleScope.launch {
       val content = try {
-        withContext(Dispatchers.IO) { File(dir, "article.html").readText() }
+        withContext(Dispatchers.IO) { markInlineImages(File(dir, "article.html").readText()) }
       } catch (_: IOException) {
         Toast.makeText(this@ArticleActivity, R.string.article_read_failed, Toast.LENGTH_SHORT).show()
         finish()
@@ -294,6 +294,19 @@ private class OfflineArticleClient(
 
 private fun Color.css() = "#%06x".format(toArgb() and 0xffffff)
 
+// The saved article has a fixed tag format and spans have already been unwrapped.
+// Only shrink a single image sharing a link with plain text, never an image-only link.
+private val imageLink = Regex("""<a href="[^"]*">([^<]*)<img src="images/[0-9]+" alt="[^"]*">([^<]*)</a>""")
+
+internal fun markInlineImages(body: String): String {
+  if ("<img " !in body) return body
+  return imageLink.replace(body) { match ->
+    val (before, after) = match.destructured
+    if (before.isBlank() && after.isBlank()) match.value
+    else match.value.replaceFirst("<img ", """<img class="inline" """)
+  }
+}
+
 private fun readerHtml(title: String, body: String, colors: ColorScheme, tabSize: Int) = """
   <!doctype html>
   <html><head><meta charset="utf-8">
@@ -305,6 +318,7 @@ private fun readerHtml(title: String, body: String, colors: ColorScheme, tabSize
            font: 18px/1.6 sans-serif; overflow-wrap: anywhere }
     h1,h2,h3,h4 { line-height: 1.25 } h1 { font-size: 1.65em; margin-top: .5em }
     a { color: ${colors.primary.css()} } img { display: block; max-width: 100%; height: auto; margin: auto }
+    img.inline { display: inline-block; vertical-align: middle; max-height: 1.2em; margin: 0 .1em }
     figure { margin: 1em 0 } figcaption { font-size: .85em }
     blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid ${colors.primary.css()} }
     pre,code { tab-size: $tabSize }
