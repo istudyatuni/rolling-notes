@@ -21,7 +21,8 @@ internal data class DownloadIssue(
 internal class DownloadFailure(val issue: DownloadIssue) : IOException(issue.detail)
 internal class BlockedHost : UnknownHostException()
 
-internal data class ImageFailure(val source: String, val issue: DownloadIssue, val index: Int? = null)
+// A null source represents embedded SVG data. An empty string means no URL or alt text.
+internal data class ImageFailure(val source: String?, val issue: DownloadIssue, val index: Int? = null)
 
 internal data class DownloadedArticle(
   val title: String,
@@ -45,7 +46,7 @@ internal fun HttpUrl.displayUrl(): String = newBuilder().username("").password("
 internal fun SkippedImage.imageFailure(): ImageFailure = when (this) {
   is SkippedImage.NoUrl -> ImageFailure(alt, DownloadIssue(R.string.download_image_no_url))
   is SkippedImage.LongUrl -> ImageFailure(url.safeImageUrl() + "…", DownloadIssue(R.string.download_image_long_url))
-  is SkippedImage.Limit -> ImageFailure(url.safeImageUrl(), DownloadIssue(R.string.download_image_count_limit))
+  is SkippedImage.Limit -> ImageFailure(url?.safeImageUrl(), DownloadIssue(R.string.download_image_count_limit))
 }
 
 internal fun String.safeImageUrl(): String = toHttpUrlOrNull()?.displayUrl()

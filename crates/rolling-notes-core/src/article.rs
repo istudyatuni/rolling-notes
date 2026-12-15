@@ -8,49 +8,113 @@ use std::fmt::Write;
 pub(crate) const MAX_IMAGES: u8 = 60;
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 
+#[derive(Debug, PartialEq, thiserror::Error)]
+pub enum SvgError {
+    #[error("empty SVG data")]
+    Empty,
+    #[error("SVG is not UTF-8")]
+    InvalidEncoding,
+    #[error("invalid XML: {detail}")]
+    InvalidXml { detail: String },
+    #[error("expected an svg root element")]
+    InvalidRoot,
+    #[error("invalid SVG namespace")]
+    InvalidNamespace,
+    #[error("SVG exceeds parser limits")]
+    ComplexityLimit,
+    #[error("entity declarations are not supported")]
+    EntityDeclaration,
+    #[error("processing instructions are not supported")]
+    ProcessingInstruction,
+    #[error("script element")]
+    Script,
+    #[error("foreignObject element")]
+    ForeignObject,
+    #[error("event handler {attribute}")]
+    EventHandler { attribute: String },
+    #[error("external reference in {element}")]
+    ExternalReference { element: String },
+}
+
+impl From<roxmltree::Error> for SvgError {
+    fn from(error: roxmltree::Error) -> Self {
+        use roxmltree::Error;
+        match error {
+            Error::NodesLimitReached
+            | Error::AttributesLimitReached
+            | Error::NamespacesLimitReached => Self::ComplexityLimit,
+            Error::DtdDetected => Self::EntityDeclaration,
+            _ => Self::InvalidXml {
+                detail: error.to_string().chars().take(240).collect(),
+            },
+        }
+    }
+}
+
 // Only serve the root element as an isolated image. Drop XML declarations,
 // stylesheets and legacy public doctypes. Never resolve external entities.
-pub fn prepare_svg(data: &[u8]) -> Option<Vec<u8>> {
+pub fn prepare_svg(data: &[u8]) -> Result<Vec<u8>, SvgError> {
     let text = std::str::from_utf8(data)
-        .ok()?
+        .map_err(|_| SvgError::InvalidEncoding)?
         .trim_start_matches('\u{feff}')
         .trim();
+    if text.is_empty() {
+        return Err(SvgError::Empty);
+    }
+    if !text.starts_with('<') {
+        return Err(SvgError::InvalidRoot);
+    }
     // roxmltree estimates allocation sizes by counting '<' and '='.
-    if !text.starts_with('<') || text.matches(['<', '=']).count() > 200_000 {
-        return None;
+    if text.matches(['<', '=']).count() > 200_000 {
+        return Err(SvgError::ComplexityLimit);
     }
     let options = roxmltree::ParsingOptions {
         allow_dtd: !text.contains("<!ENTITY"),
         nodes_limit: 100_000,
         ..Default::default()
     };
-    let doc = roxmltree::Document::parse_with_options(text, options).ok()?;
+    let doc = roxmltree::Document::parse_with_options(text, options)?;
     let root = doc.root_element();
-    if root.tag_name().name() != "svg"
-        || !matches!(root.tag_name().namespace(), None | Some(SVG_NS))
-    {
-        return None;
+    if root.tag_name().name() != "svg" {
+        return Err(SvgError::InvalidRoot);
+    }
+    if !matches!(root.tag_name().namespace(), None | Some(SVG_NS)) {
+        return Err(SvgError::InvalidNamespace);
     }
     for node in root.descendants() {
-        if node.is_pi()
-            || matches!(node.tag_name().name(), "script" | "foreignObject")
-            || node.attributes().any(|a| {
-                a.name()
-                    .get(..2)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("on"))
-                    || (a.name() == "href" && !a.value().starts_with('#'))
-            })
-        {
-            return None;
+        if node.is_pi() {
+            return Err(SvgError::ProcessingInstruction);
+        }
+        let element = node.tag_name().name();
+        match element {
+            "script" => return Err(SvgError::Script),
+            "foreignObject" => return Err(SvgError::ForeignObject),
+            _ => {}
+        }
+        for attr in node.attributes() {
+            if attr
+                .name()
+                .get(..2)
+                .is_some_and(|s| s.eq_ignore_ascii_case("on"))
+            {
+                return Err(SvgError::EventHandler {
+                    attribute: attr.name().chars().take(80).collect(),
+                });
+            }
+            if attr.name() == "href" && !attr.value().starts_with('#') {
+                return Err(SvgError::ExternalReference {
+                    element: element.chars().take(80).collect(),
+                });
+            }
         }
     }
     let svg = &text[root.range()];
     if root.tag_name().namespace().is_none() {
         // Inline HTML SVGs inherit their namespace from the HTML parser.
-        let rest = svg.strip_prefix("<svg")?;
-        return Some(format!(r#"<svg xmlns="{SVG_NS}"{rest}"#).into_bytes());
+        let rest = svg.strip_prefix("<svg").ok_or(SvgError::InvalidRoot)?;
+        return Ok(format!(r#"<svg xmlns="{SVG_NS}"{rest}"#).into_bytes());
     }
-    Some(svg.as_bytes().to_vec())
+    Ok(svg.as_bytes().to_vec())
 }
 
 #[derive(Debug, PartialEq)]
@@ -148,7 +212,7 @@ impl ArticleImage {
 pub enum SkippedImage {
     NoUrl { alt: String },
     LongUrl { url: String },
-    Limit { url: String },
+    Limit { url: Option<String> },
 }
 
 #[derive(Debug, Default)]
@@ -335,23 +399,24 @@ impl ExtractedArticle {
             return Ok(index);
         }
         // Keep inline data and unbounded URLs out of diagnostics.
-        let src = match &image {
-            ArticleImage::Url { url } => url.as_str(),
-            ArticleImage::Svg { .. } => "SVG",
-        };
-        if src.is_empty() {
-            return Err(SkippedImage::NoUrl {
-                alt: alt.chars().take(160).collect(),
-            });
-        }
-        if src.len() > 8192 {
-            return Err(SkippedImage::LongUrl {
-                url: src.chars().take(256).collect(),
-            });
+        if let ArticleImage::Url { url } = &image {
+            if url.is_empty() {
+                return Err(SkippedImage::NoUrl {
+                    alt: alt.chars().take(160).collect(),
+                });
+            }
+            if url.len() > 8192 {
+                return Err(SkippedImage::LongUrl {
+                    url: url.chars().take(256).collect(),
+                });
+            }
         }
         if self.images.len() >= usize::from(MAX_IMAGES) {
             return Err(SkippedImage::Limit {
-                url: src.chars().take(512).collect(),
+                url: match image {
+                    ArticleImage::Url { url } => Some(url.chars().take(512).collect()),
+                    ArticleImage::Svg { .. } => None,
+                },
             });
         }
         self.images.push(image);
@@ -742,20 +807,45 @@ mod tests {
             "\u{feff}<?xml version='1.0'?><!-- diagram --><!DOCTYPE svg PUBLIC 'svg' 'svg.dtd'>{svg}"
         );
         assert_eq!(prepare_svg(xml.as_bytes()).unwrap(), svg.as_bytes());
-        for invalid in [
-            "<html><svg/></html>",
-            "<svgx/>",
-            "<svg>",
-            "<svg/><svg/>",
-            "<svg xmlns='urn:other'/>",
-            "<svg xmlns=''/>",
-            "<svg onload='alert()'/>",
-            "<svg><script/></svg>",
-            "<svg><foreignObject/></svg>",
-            "<svg><image href='https://example.org'/></svg>",
-            "<!DOCTYPE svg [<!ENTITY x 'test'>]><svg>&x;</svg>",
+    }
+
+    #[test]
+    fn reports_the_specific_svg_rejection_without_attribute_values() {
+        use SvgError::*;
+        assert_eq!(prepare_svg(b""), Err(Empty));
+        assert_eq!(prepare_svg(&[0xff]), Err(InvalidEncoding));
+        assert_eq!(prepare_svg(&vec![b'<'; 200_001]), Err(ComplexityLimit));
+        for invalid in ["<svg>", "<svg/><svg/>"] {
+            assert!(
+                matches!(prepare_svg(invalid.as_bytes()), Err(InvalidXml { detail }) if !detail.is_empty())
+            );
+        }
+        for (invalid, reason) in [
+            ("<html><svg/></html>", InvalidRoot),
+            ("<svgx/>", InvalidRoot),
+            ("<svg xmlns='urn:other'/>", InvalidNamespace),
+            ("<svg xmlns=''/>", InvalidNamespace),
+            (
+                "<svg onload='alert()'/>",
+                EventHandler {
+                    attribute: "onload".into(),
+                },
+            ),
+            ("<svg><script/></svg>", Script),
+            ("<svg><foreignObject/></svg>", ForeignObject),
+            ("<svg><?test data?></svg>", ProcessingInstruction),
+            (
+                "<svg><image href='https://example.org'/></svg>",
+                ExternalReference {
+                    element: "image".into(),
+                },
+            ),
+            (
+                "<!DOCTYPE svg [<!ENTITY x 'test'>]><svg>&x;</svg>",
+                EntityDeclaration,
+            ),
         ] {
-            assert_eq!(prepare_svg(invalid.as_bytes()), None, "{invalid}");
+            assert_eq!(prepare_svg(invalid.as_bytes()), Err(reason), "{invalid}");
         }
     }
 
@@ -777,7 +867,16 @@ mod tests {
         );
         assert!(matches!(
             article.image_index(url("https://example.org/extra"), ""),
-            Err(SkippedImage::Limit { url }) if url == "https://example.org/extra"
+            Err(SkippedImage::Limit { url: Some(url) }) if url == "https://example.org/extra"
+        ));
+        assert!(matches!(
+            article.image_index(
+                ArticleImage::Svg {
+                    data: b"<svg/>".to_vec()
+                },
+                ""
+            ),
+            Err(SkippedImage::Limit { url: None })
         ));
         assert!(matches!(
             article.image_index(url(""), "photo"),

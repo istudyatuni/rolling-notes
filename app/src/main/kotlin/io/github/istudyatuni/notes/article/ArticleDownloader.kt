@@ -23,6 +23,7 @@ import okhttp3.Response
 import okio.Buffer
 import uniffi.rolling_notes_ffi.ArticleImage
 import uniffi.rolling_notes_ffi.StoreException
+import uniffi.rolling_notes_ffi.SvgException
 import uniffi.rolling_notes_ffi.extractArticle
 import uniffi.rolling_notes_ffi.prepareArticleSvg
 
@@ -137,7 +138,7 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
           } catch (e: DownloadFailure) {
             val source = when (image) {
               is ArticleImage.Url -> image.url.safeImageUrl()
-              is ArticleImage.Svg -> "SVG"
+              is ArticleImage.Svg -> null
             }
             ImageFailure(source, e.issue, index)
           }
@@ -163,8 +164,11 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
     val limitError = if (limit < IMAGE_LIMIT) R.string.download_article_limit else R.string.download_image_limit
     fun svg(bytes: ByteArray, type: String?): ByteArray {
       if (bytes.size > limit) fail(limitError)
-      val prepared = prepareArticleSvg(bytes)
-        ?: fail(if (type == SVG) R.string.download_invalid_svg else R.string.download_image_format, type)
+      val prepared = try {
+        prepareArticleSvg(bytes)
+      } catch (e: SvgException) {
+        throw DownloadFailure(e.imageIssue(type))
+      }
       if (prepared.size > limit) fail(limitError)
       return prepared
     }
@@ -204,8 +208,34 @@ internal fun openArticleImage(file: File): Pair<String, InputStream>? {
   val header = ByteArray(12)
   file.inputStream().use { it.read(header) }
   rasterMimeType(header)?.let { return it to file.inputStream() }
-  val svg = prepareArticleSvg(file.readBytes()) ?: return null
+  val svg = try {
+    prepareArticleSvg(file.readBytes())
+  } catch (_: SvgException) {
+    return null
+  }
   return SVG to svg.inputStream()
+}
+
+// We also probe unrecognized responses for SVG. A failure before we know the
+// root element shouldn't turn an HTML error page into an SVG diagnostic.
+private fun SvgException.imageIssue(type: String?): DownloadIssue {
+  fun beforeRoot(reason: Int, detail: String? = null) =
+    if (type == SVG) DownloadIssue(reason, detail) else DownloadIssue(R.string.download_image_format, type)
+
+  return when (this) {
+    is SvgException.Empty -> beforeRoot(R.string.download_svg_empty)
+    is SvgException.InvalidEncoding -> beforeRoot(R.string.download_svg_encoding)
+    is SvgException.InvalidXml -> beforeRoot(R.string.download_svg_xml, detail)
+    is SvgException.InvalidRoot -> beforeRoot(R.string.download_svg_root)
+    is SvgException.InvalidNamespace -> DownloadIssue(R.string.download_svg_namespace)
+    is SvgException.ComplexityLimit -> beforeRoot(R.string.download_svg_complexity)
+    is SvgException.EntityDeclaration -> beforeRoot(R.string.download_svg_entity)
+    is SvgException.ProcessingInstruction -> DownloadIssue(R.string.download_svg_instruction)
+    is SvgException.Script -> DownloadIssue(R.string.download_svg_script)
+    is SvgException.ForeignObject -> DownloadIssue(R.string.download_svg_foreign_object)
+    is SvgException.EventHandler -> DownloadIssue(R.string.download_svg_event, attribute)
+    is SvgException.ExternalReference -> DownloadIssue(R.string.download_svg_reference, "<$element href=…>")
+  }
 }
 
 private fun rasterMimeType(bytes: ByteArray): String? {

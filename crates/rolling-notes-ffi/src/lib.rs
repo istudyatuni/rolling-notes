@@ -1,6 +1,6 @@
 mod store;
 
-use rolling_notes_core::article::{self, ArticleImage, ExtractedArticle, SkippedImage};
+use rolling_notes_core::article::{self, ArticleImage, ExtractedArticle, SkippedImage, SvgError};
 use rolling_notes_core::audio;
 use rolling_notes_core::markdown::{
     self, MarkdownEntry, MarkdownNote, MarkdownOptions, MarkdownPreview,
@@ -10,8 +10,24 @@ use std::path::Path;
 
 uniffi::setup_scaffolding!();
 
+#[uniffi::remote(Error)]
+pub enum SvgError {
+    Empty,
+    InvalidEncoding,
+    InvalidXml { detail: String },
+    InvalidRoot,
+    InvalidNamespace,
+    ComplexityLimit,
+    EntityDeclaration,
+    ProcessingInstruction,
+    Script,
+    ForeignObject,
+    EventHandler { attribute: String },
+    ExternalReference { element: String },
+}
+
 #[uniffi::export]
-pub fn prepare_article_svg(data: Vec<u8>) -> Option<Vec<u8>> {
+pub fn prepare_article_svg(data: Vec<u8>) -> Result<Vec<u8>, SvgError> {
     article::prepare_svg(&data)
 }
 
@@ -25,7 +41,7 @@ pub enum ArticleImage {
 pub enum SkippedImage {
     NoUrl { alt: String },
     LongUrl { url: String },
-    Limit { url: String },
+    Limit { url: Option<String> },
 }
 
 #[uniffi::remote(Record)]

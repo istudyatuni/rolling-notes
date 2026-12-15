@@ -70,7 +70,8 @@ private fun DownloadDetails(report: DownloadReport, onDismiss: () -> Unit) {
   val images = article?.failedImages.orEmpty()
   fun imageDetails(index: Int): String {
     val image = images[index]
-    val source = image.source.ifBlank { context.getString(R.string.download_unnamed_image) }
+    val source = image.source?.ifBlank { context.getString(R.string.download_unnamed_image) }
+      ?: context.getString(R.string.download_embedded_svg)
     return "$source\n${context.describe(image.issue)}"
   }
   AlertDialog(
