@@ -1,6 +1,6 @@
 mod store;
 
-use rolling_notes_core::article::{self, ExtractedArticle, SkippedImage};
+use rolling_notes_core::article::{self, ArticleImage, ExtractedArticle, SkippedImage};
 use rolling_notes_core::audio;
 use rolling_notes_core::markdown::{
     self, MarkdownEntry, MarkdownNote, MarkdownOptions, MarkdownPreview,
@@ -9,6 +9,17 @@ use rolling_notes_core::waveform::{self, RecordingPeak};
 use std::path::Path;
 
 uniffi::setup_scaffolding!();
+
+#[uniffi::export]
+pub fn prepare_article_svg(data: Vec<u8>) -> Option<Vec<u8>> {
+    article::prepare_svg(&data)
+}
+
+#[uniffi::remote(Enum)]
+pub enum ArticleImage {
+    Url { url: String },
+    Svg { data: Vec<u8> },
+}
 
 #[uniffi::remote(Enum)]
 pub enum SkippedImage {
@@ -21,7 +32,7 @@ pub enum SkippedImage {
 pub struct ExtractedArticle {
     pub title: String,
     pub html: String,
-    pub images: Vec<String>,
+    pub images: Vec<ArticleImage>,
     pub skipped_images: Vec<SkippedImage>,
 }
 

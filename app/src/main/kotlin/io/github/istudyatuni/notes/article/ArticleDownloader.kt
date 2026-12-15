@@ -3,6 +3,7 @@ package io.github.istudyatuni.notes.article
 import io.github.istudyatuni.notes.R
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
@@ -20,13 +21,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
+import uniffi.rolling_notes_ffi.ArticleImage
 import uniffi.rolling_notes_ffi.StoreException
 import uniffi.rolling_notes_ffi.extractArticle
+import uniffi.rolling_notes_ffi.prepareArticleSvg
 
 private const val MIB = 1024 * 1024
 private const val PAGE_LIMIT = 4 * MIB
 private const val IMAGE_LIMIT = 5 * MIB
 private const val ARTICLE_LIMIT = 25 * MIB
+private const val SVG = "image/svg+xml"
 
 // Image URLs and redirects are supplied by the page. Apply the same restrictions
 // to the addresses actually used for each connection, including after redirects.
@@ -131,7 +135,11 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
             File(directory, index.toString()).writeBytes(bytes)
             null
           } catch (e: DownloadFailure) {
-            ImageFailure(image.safeImageUrl(), e.issue, index)
+            val source = when (image) {
+              is ArticleImage.Url -> image.url.safeImageUrl()
+              is ArticleImage.Svg -> "SVG"
+            }
+            ImageFailure(source, e.issue, index)
           }
         }
       }
@@ -142,21 +150,42 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
     )
   }
 
-  private fun downloadImage(image: String, limit: Int): ByteArray {
+  private fun downloadImage(image: ArticleImage, limit: Int): ByteArray {
     if (limit <= 0) fail(R.string.download_article_limit)
-    val url = image.toHttpUrlOrNull() ?: fail(R.string.download_image_no_url)
     val limitError = if (limit < IMAGE_LIMIT) R.string.download_article_limit else R.string.download_image_limit
-    return fetch(url, limit, limitError) { response, body ->
-      val bytes = body.readByteArray()
-      if (imageMimeType(bytes) == null) {
-        fail(R.string.download_image_format, response.body.contentType()?.let { "${it.type}/${it.subtype}" })
+    fun svg(bytes: ByteArray, type: String?): ByteArray {
+      if (bytes.size > limit) fail(limitError)
+      val prepared = prepareArticleSvg(bytes)
+        ?: fail(if (type == SVG) R.string.download_invalid_svg else R.string.download_image_format, type)
+      if (prepared.size > limit) fail(limitError)
+      return prepared
+    }
+    return when (image) {
+      is ArticleImage.Svg -> svg(image.data, SVG)
+      is ArticleImage.Url -> {
+        val url = image.url.toHttpUrlOrNull() ?: fail(R.string.download_image_no_url)
+        fetch(url, limit, limitError) { response, body ->
+          val bytes = body.readByteArray()
+          if (rasterMimeType(bytes) != null) bytes
+          else svg(bytes, response.body.contentType()?.let { "${it.type}/${it.subtype}" })
+        }
       }
-      bytes
     }
   }
 }
 
-internal fun imageMimeType(bytes: ByteArray): String? {
+// A backup can supply arbitrary bytes. Check SVGs again before serving them,
+// while still streaming raster images directly from disk.
+internal fun openArticleImage(file: File): Pair<String, InputStream>? {
+  if (file.length() !in 1..IMAGE_LIMIT.toLong()) return null
+  val header = ByteArray(12)
+  file.inputStream().use { it.read(header) }
+  rasterMimeType(header)?.let { return it to file.inputStream() }
+  val svg = prepareArticleSvg(file.readBytes()) ?: return null
+  return SVG to svg.inputStream()
+}
+
+private fun rasterMimeType(bytes: ByteArray): String? {
   if (bytes.size < 12) return null
   return when {
     bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte() -> "image/jpeg"

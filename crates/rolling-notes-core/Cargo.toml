@@ -5,8 +5,10 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+data-url = "0.3"
 dom_smoothie = "0.20"
 html-escape = "0.2"
+roxmltree = "0.21"
 regex = { version = "1", default-features = false, features = ["std", "unicode-gencat"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

@@ -52,7 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
-import io.github.istudyatuni.notes.article.imageMimeType
+import io.github.istudyatuni.notes.article.openArticleImage
 import io.github.istudyatuni.notes.data.ArticlePreview
 import io.github.istudyatuni.notes.ui.main.copyTextToClipboard
 import io.github.istudyatuni.notes.ui.theme.RollingNotesTheme
@@ -278,12 +278,12 @@ private class OfflineArticleClient(
       return WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
     }
     val index = localImage.matchEntire(uri.path.orEmpty())?.groupValues?.get(1)
-    if (index != null && uri.scheme == "https" && uri.authority == READER_HOST) {
+    if (!request.isForMainFrame && index != null && uri.scheme == "https" && uri.authority == READER_HOST) {
       try {
-        val file = File(directory, index)
-        val header = ByteArray(12)
-        file.inputStream().use { it.read(header) }
-        imageMimeType(header)?.let { return WebResourceResponse(it, null, file.inputStream()) }
+        openArticleImage(File(directory, index))?.let { (type, stream) ->
+          val headers = mapOf("Content-Security-Policy" to "default-src 'none'; style-src 'unsafe-inline'")
+          return WebResourceResponse(type, null, 200, "OK", headers, stream)
+        }
       } catch (_: IOException) {
         // Images may have been unavailable at download time.
       }

@@ -262,6 +262,7 @@
     <string name="download_article_limit">The article and its images would exceed the 25 MiB limit.</string>
     <string name="download_image_limit">The image exceeds the 5 MiB limit.</string>
     <string name="download_image_format">The image is damaged or its format is unsupported.</string>
+    <string name="download_invalid_svg">The SVG is invalid or contains unsupported elements, scripts or external references.</string>
     <string name="download_image_no_url">No usable HTTP or HTTPS image address.</string>
     <string name="download_image_long_url">The image address exceeds 8192 bytes.</string>
     <string name="download_image_count_limit">The article reached the limit of 60 images.</string>

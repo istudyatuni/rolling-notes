@@ -1,8 +1,87 @@
+use data_url::DataUrl;
 use dom_smoothie::{Config, Readability, ReadabilityError, dom_query::NodeRef};
 use html_escape::{encode_double_quoted_attribute, encode_text};
 use std::fmt::Write;
 
 pub(crate) const MAX_IMAGES: u8 = 60;
+const SVG_NS: &str = "http://www.w3.org/2000/svg";
+
+// Only serve the root element as an isolated image. Drop XML declarations,
+// stylesheets and legacy public doctypes. Never resolve external entities.
+pub fn prepare_svg(data: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(data)
+        .ok()?
+        .trim_start_matches('\u{feff}')
+        .trim();
+    // roxmltree estimates allocation sizes by counting '<' and '='.
+    if !text.starts_with('<') || text.matches(['<', '=']).count() > 200_000 {
+        return None;
+    }
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: !text.contains("<!ENTITY"),
+        nodes_limit: 100_000,
+        ..Default::default()
+    };
+    let doc = roxmltree::Document::parse_with_options(text, options).ok()?;
+    let root = doc.root_element();
+    if root.tag_name().name() != "svg"
+        || !matches!(root.tag_name().namespace(), None | Some(SVG_NS))
+    {
+        return None;
+    }
+    for node in root.descendants() {
+        if node.is_pi()
+            || matches!(node.tag_name().name(), "script" | "foreignObject")
+            || node.attributes().any(|a| {
+                a.name()
+                    .get(..2)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("on"))
+                    || (a.name() == "href" && !a.value().starts_with('#'))
+            })
+        {
+            return None;
+        }
+    }
+    let svg = &text[root.range()];
+    if root.tag_name().namespace().is_none() {
+        // Inline HTML SVGs inherit their namespace from the HTML parser.
+        let rest = svg.strip_prefix("<svg")?;
+        return Some(format!(r#"<svg xmlns="{SVG_NS}"{rest}"#).into_bytes());
+    }
+    Some(svg.as_bytes().to_vec())
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ArticleImage {
+    Url { url: String },
+    Svg { data: Vec<u8> },
+}
+
+impl ArticleImage {
+    fn from_img(src: &str, srcset: &str) -> Self {
+        let url = std::iter::once(src)
+            .chain(
+                srcset
+                    .split(", ")
+                    .filter_map(|s| s.split_whitespace().next()),
+            )
+            .find(|url| web_url(url));
+        if let Some(url) = url {
+            return Self::Url { url: url.into() };
+        }
+        if let Ok(data) = DataUrl::process(src)
+            && data.mime_type().matches("image", "svg+xml")
+        {
+            return Self::Svg {
+                data: data
+                    .decode_to_vec()
+                    .map(|(data, _)| data)
+                    .unwrap_or_default(),
+            };
+        }
+        Self::Url { url: String::new() }
+    }
+}
 
 #[derive(Debug)]
 pub enum SkippedImage {
@@ -15,7 +94,7 @@ pub enum SkippedImage {
 pub struct ExtractedArticle {
     pub title: String,
     pub html: String,
-    pub images: Vec<String>,
+    pub images: Vec<ArticleImage>,
     pub skipped_images: Vec<SkippedImage>,
 }
 
@@ -120,11 +199,15 @@ pub(crate) fn valid_saved_html(html: &str) -> bool {
 }
 
 impl ExtractedArticle {
-    fn image_index(&mut self, src: &str, alt: &str) -> Result<usize, SkippedImage> {
-        if let Some(index) = self.images.iter().position(|u| u == src) {
+    fn image_index(&mut self, image: ArticleImage, alt: &str) -> Result<usize, SkippedImage> {
+        if let Some(index) = self.images.iter().position(|u| *u == image) {
             return Ok(index);
         }
         // Keep inline data and unbounded URLs out of diagnostics.
+        let src = match &image {
+            ArticleImage::Url { url } => url.as_str(),
+            ArticleImage::Svg { .. } => "SVG",
+        };
         if src.is_empty() {
             return Err(SkippedImage::NoUrl {
                 alt: alt.chars().take(160).collect(),
@@ -140,7 +223,7 @@ impl ExtractedArticle {
                 url: src.chars().take(512).collect(),
             });
         }
-        self.images.push(src.to_string());
+        self.images.push(image);
         Ok(self.images.len() - 1)
     }
 
@@ -156,21 +239,29 @@ impl ExtractedArticle {
         }
         let Some(name) = node.node_name() else { return };
         let tag = match name.as_ref() {
-            "script" | "style" | "noscript" | "iframe" | "object" | "svg" | "template" => return,
-            "img" => {
-                let alt = node.attr_or("alt", "");
-                let src = node.attr_or("src", "");
-                let srcset = node.attr_or("srcset", "");
-                let src = if web_url(&src) {
-                    src.as_ref()
+            "script" | "style" | "noscript" | "iframe" | "object" | "template" => return,
+            "img" | "svg" => {
+                let (image, alt) = if name.as_ref() == "svg" {
+                    // Keep SVG markup out of the reader document, even for inline drawings.
+                    // HTML supplies the xlink namespace implicitly and serializes
+                    // non-breaking spaces as a named entity that XML doesn't know.
+                    let mut svg = node.html().replace("&nbsp;", "\u{a0}");
+                    if svg.contains("xlink:") && !node.has_attr("xlink") {
+                        svg.insert_str(
+                            "<svg".len(),
+                            r#" xmlns:xlink="http://www.w3.org/1999/xlink""#,
+                        );
+                    }
+                    let data = svg.into_bytes();
+                    (ArticleImage::Svg { data }, node.attr_or("aria-label", ""))
                 } else {
-                    srcset
-                        .split(", ")
-                        .filter_map(|item| item.split_whitespace().next())
-                        .find(|url| web_url(url))
-                        .unwrap_or_default()
+                    let image = ArticleImage::from_img(
+                        &node.attr_or("src", ""),
+                        &node.attr_or("srcset", ""),
+                    );
+                    (image, node.attr_or("alt", ""))
                 };
-                match self.image_index(src, &alt) {
+                match self.image_index(image, &alt) {
                     Ok(i) => write!(
                         self.html,
                         r#"<img src="images/{i}" alt="{}">"#,
@@ -221,24 +312,95 @@ impl ExtractedArticle {
 mod tests {
     use super::*;
 
+    fn url(value: &str) -> ArticleImage {
+        ArticleImage::Url { url: value.into() }
+    }
+
+    #[test]
+    fn keeps_svg_out_of_reader_html_and_caches_it_as_an_image() {
+        let html = format!(
+            r##"<article><p>{}</p>
+            <svg viewBox="0 0 20 20" aria-label="diagram"><circle id="c" r="5"/>
+            <use xlink:href="#c"/><text>A&nbsp;B</text></svg>
+            <img src="data:image/svg+xml,%3Csvg%2F%3E">
+            <img src="data:image/svg+xml;base64,PHN2Zy8+">
+            </article>"##,
+            "Real article, with words. ".repeat(45)
+        );
+        let result = extract(html, "https://example.com/post").unwrap();
+        assert!(valid_saved_html(&result.html));
+        assert!(
+            result
+                .html
+                .contains(r#"<img src="images/0" alt="diagram">"#)
+        );
+        assert_eq!(result.html.matches("src=\"images/1\"").count(), 2);
+        let [
+            ArticleImage::Svg { data },
+            ArticleImage::Svg { data: embedded },
+        ] = result.images.as_slice()
+        else {
+            panic!("unexpected images: {:?}", result.images);
+        };
+        let svg = String::from_utf8(prepare_svg(data).unwrap()).unwrap();
+        assert!(svg.contains("viewBox="));
+        assert!(svg.contains(SVG_NS));
+        assert!(svg.contains("<circle"));
+        assert!(svg.contains("xlink:href"));
+        assert!(svg.contains("A\u{a0}B"));
+        assert_eq!(embedded, b"<svg/>");
+    }
+
+    #[test]
+    fn validates_standalone_svg_and_discards_the_prolog() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><use href="#id"/></svg>"##;
+        let xml = format!(
+            "\u{feff}<?xml version='1.0'?><!-- diagram --><!DOCTYPE svg PUBLIC 'svg' 'svg.dtd'>{svg}"
+        );
+        assert_eq!(prepare_svg(xml.as_bytes()).unwrap(), svg.as_bytes());
+        for invalid in [
+            "<html><svg/></html>",
+            "<svgx/>",
+            "<svg>",
+            "<svg/><svg/>",
+            "<svg xmlns='urn:other'/>",
+            "<svg xmlns=''/>",
+            "<svg onload='alert()'/>",
+            "<svg><script/></svg>",
+            "<svg><foreignObject/></svg>",
+            "<svg><image href='https://example.org'/></svg>",
+            "<!DOCTYPE svg [<!ENTITY x 'test'>]><svg>&x;</svg>",
+        ] {
+            assert_eq!(prepare_svg(invalid.as_bytes()), None, "{invalid}");
+        }
+    }
+
     #[test]
     fn reports_skipped_images_and_reuses_cached_urls_at_the_limit() {
         let mut article = ExtractedArticle::default();
         for index in 0..MAX_IMAGES {
-            let url = format!("https://example.org/{index}");
-            assert_eq!(article.image_index(&url, "").unwrap(), usize::from(index));
+            let source = format!("https://example.org/{index}");
+            assert_eq!(
+                article.image_index(url(&source), "").unwrap(),
+                usize::from(index)
+            );
         }
-        assert_eq!(article.image_index("https://example.org/0", "").unwrap(), 0);
+        assert_eq!(
+            article
+                .image_index(url("https://example.org/0"), "")
+                .unwrap(),
+            0
+        );
         assert!(matches!(
-            article.image_index("https://example.org/extra", ""),
+            article.image_index(url("https://example.org/extra"), ""),
             Err(SkippedImage::Limit { url }) if url == "https://example.org/extra"
         ));
         assert!(matches!(
-            article.image_index("", "photo"),
+            article.image_index(url(""), "photo"),
             Err(SkippedImage::NoUrl { alt }) if alt == "photo"
         ));
         assert!(matches!(
-            article.image_index(&"a".repeat(8193), ""),
+            article.image_index(url(&"a".repeat(8193)), ""),
             Err(SkippedImage::LongUrl { url }) if url.len() == 256
         ));
     }
@@ -256,7 +418,7 @@ mod tests {
         let result = extract(html, "https://example.com/post").unwrap();
         assert!(valid_saved_html(&result.html));
         assert_eq!(result.title, "Example story about databases");
-        assert_eq!(result.images, ["https://example.com/photo.jpg"]);
+        assert_eq!(result.images, [url("https://example.com/photo.jpg")]);
         assert_eq!(result.html.matches("src=\"images/0\"").count(), 2);
         assert!(result.html.contains("<strong>Bold</strong>"));
         assert!(result.html.contains("https://example.com/news"));

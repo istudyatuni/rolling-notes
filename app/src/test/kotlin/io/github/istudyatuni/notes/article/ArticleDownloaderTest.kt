@@ -63,6 +63,46 @@ class ArticleDownloaderTest {
   }
 
   @Test
+  fun cachesRemoteAndEmbeddedSvgAsStandaloneImages() {
+    val directory = folder.newFolder()
+    val svg = """<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L1 1"/></svg>"""
+    val content = """
+      <article><p>${"A paragraph about diagrams. ".repeat(45)}</p>
+        <img src="/diagram">
+        <svg viewBox="0 0 10 10"><circle r="3"/></svg>
+        <img src="data:image/svg+xml,%3Csvg%3E%3Crect/%3E%3C/svg%3E">
+        <img src="/invalid.svg">
+      </article>
+    """.trimIndent()
+    val client = OkHttpClient.Builder().addInterceptor { chain ->
+      val request = chain.request()
+      val body = when (request.url.encodedPath) {
+        "/read" -> content.toResponseBody("text/html".toMediaType())
+        "/diagram" -> ("<?xml version='1.0'?>\n<!-- diagram -->" + svg).toResponseBody()
+        "/invalid.svg" -> "<svg onload='alert()'/>".toResponseBody("image/svg+xml".toMediaType())
+        else -> error("Unexpected request")
+      }
+      Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("OK").code(200).body(body).build()
+    }.build()
+    val result = runBlocking {
+      ArticleDownloader(client).download("https://example.org/read".toHttpUrl(), directory)
+    }
+    assertEquals(3, result.savedImages)
+    assertEquals(R.string.download_invalid_svg, result.failedImages.single().issue.reason)
+    assertFalse(File(directory, "3").exists())
+    assertEquals(directory.listFiles()!!.sumOf { it.length() }, result.size)
+    assertFalse(File(directory, "article.html").readText().contains("<svg"))
+    for ((index, element) in listOf("<path", "<circle", "<rect").withIndex()) {
+      val (type, stream) = requireNotNull(openArticleImage(File(directory, index.toString())))
+      assertEquals("image/svg+xml", type)
+      val text = stream.bufferedReader().use { it.readText() }
+      assertTrue(text.contains(element))
+      assertTrue(text.contains("xmlns=\"http://www.w3.org/2000/svg\""))
+      if (index == 0) assertEquals(svg, text)
+    }
+  }
+
+  @Test
   fun reportsEachFailedImageIncludingOnesSkippedBeforeFetching() {
     val content = """
       <article><p>${"A paragraph about photos. ".repeat(45)}</p>
@@ -78,7 +118,7 @@ class ArticleDownloaderTest {
         "/timeout" -> throw SocketTimeoutException("timeout")
         "/redirect" -> response.code(302).header("Location", "/gone").body("".toResponseBody())
         "/gone" -> response.code(410).body("Gone".toResponseBody())
-        "/bad" -> response.code(200).body("<svg/>".toResponseBody("image/svg+xml".toMediaType()))
+        "/bad" -> response.code(200).body("<html/>".toResponseBody("text/html".toMediaType()))
         "/too-big" -> response.code(200).body(ByteArray(5 * 1024 * 1024 + 1).toResponseBody())
         else -> error("Unexpected request")
       }.build()
@@ -96,7 +136,7 @@ class ArticleDownloaderTest {
     assertEquals("https://example.org/redirect", redirect.source)
     assertEquals("https://example.org/gone", redirect.issue.redirectedTo)
     assertEquals("HTTP 410 Test", redirect.issue.detail)
-    assertEquals("image/svg+xml", result.failedImages[2].issue.detail)
+    assertEquals("text/html", result.failedImages[2].issue.detail)
   }
 
   @Test
@@ -149,6 +189,8 @@ class ArticleDownloaderTest {
       assertFalse(ip, publicAddress(InetAddress.getByName(ip)))
     }
     assertTrue(publicAddress(InetAddress.getByName("8.8.8.8")))
-    assertEquals(null, imageMimeType("<svg onload='alert()'/>".toByteArray()))
+    val image = folder.newFile()
+    image.writeText("<svg onload='alert()'/>")
+    assertEquals(null, openArticleImage(image))
   }
 }
