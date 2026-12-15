@@ -21,6 +21,7 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.Espresso.pressBackUnconditionally
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.longClick
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import java.io.File
 import java.util.UUID
@@ -52,6 +53,24 @@ class ArticleReaderTest {
       pressBack()
       source.assertDoesNotExist()
       menu.assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun longPressShowsTheTappedLinksTextAboveTheAddress() {
+    val url = "https://example.org/details"
+    val body = """
+      <a href="$url" style="display:block;height:100vh">Подробнее</a>
+      <h2>Раздел</h2><a href="$url">Другая подпись</a>
+    """.trimIndent()
+    withReader(body) {
+      val ready = hasContentDescription(app.getString(R.string.article_contents)) and isEnabled()
+      compose.waitUntil(5_000) { compose.onAllNodes(ready).fetchSemanticsNodes().isNotEmpty() }
+      onView(isAssignableFrom(WebView::class.java)).perform(longClick())
+      compose.waitUntil(5_000) { compose.onAllNodesWithText(url).fetchSemanticsNodes().isNotEmpty() }
+      val label = compose.onNodeWithText("Подробнее").assertIsDisplayed()
+      val address = compose.onNodeWithText(url).assertIsDisplayed()
+      assertTrue(label.fetchSemanticsNode().boundsInRoot.bottom <= address.fetchSemanticsNode().boundsInRoot.top)
     }
   }
 

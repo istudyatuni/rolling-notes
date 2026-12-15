@@ -18,7 +18,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -53,6 +55,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import io.github.istudyatuni.notes.article.openArticleImage
@@ -61,6 +64,7 @@ import io.github.istudyatuni.notes.ui.main.copyTextToClipboard
 import io.github.istudyatuni.notes.ui.theme.RollingNotesTheme
 import java.io.File
 import java.io.IOException
+import java.io.Serializable
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,7 +108,7 @@ class ArticleActivity : ComponentActivity() {
       }
       setContent {
         RollingNotesTheme {
-          var selectedLink by rememberSaveable { mutableStateOf<String?>(null) }
+          var selectedLink by rememberSaveable { mutableStateOf<SelectedArticleLink?>(null) }
           var showSource by rememberSaveable { mutableStateOf(false) }
           var showContents by rememberSaveable { mutableStateOf(false) }
           var query by rememberSaveable { mutableStateOf<String?>(null) }
@@ -152,8 +156,8 @@ class ArticleActivity : ComponentActivity() {
                 factory = { context ->
                   WebView(context).apply {
                     setBackgroundColor(colors.background.toArgb())
-                    loadOfflineArticle(dir, html, onReady = { reader = it }) {
-                      selectedLink = articleLinkUrl(url, it).toString()
+                    loadOfflineArticle(dir, html, onReady = { reader = it }) { link, text ->
+                      selectedLink = SelectedArticleLink(articleLinkUrl(url, link).toString(), text)
                     }
                   }
                 },
@@ -242,17 +246,26 @@ internal fun articleLinkPreview(link: String): String {
   return link.take(link.offsetByCodePoints(0, LINK_PREVIEW_LIMIT - 1)) + "…"
 }
 
+private data class SelectedArticleLink(val url: String, val text: String?) : Serializable
+
 @Composable
-private fun ArticleLinkDialog(link: String, onDismiss: () -> Unit) {
+private fun ArticleLinkDialog(link: SelectedArticleLink, onDismiss: () -> Unit) {
   val context = LocalContext.current
   val title = stringResource(R.string.article_link)
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
-    text = { Text(articleLinkPreview(link), maxLines = 5, overflow = TextOverflow.Ellipsis) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        link.text?.let {
+          Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        }
+        Text(articleLinkPreview(link.url), maxLines = 5, overflow = TextOverflow.Ellipsis)
+      }
+    },
     confirmButton = {
       TextButton(onClick = {
-        copyTextToClipboard(context, title, link, R.string.article_link_copy_error)
+        copyTextToClipboard(context, title, link.url, R.string.article_link_copy_error)
         onDismiss()
       }) { Text(stringResource(R.string.copy)) }
     },
@@ -275,7 +288,7 @@ internal fun WebView.loadOfflineArticle(
   directory: File,
   html: String,
   onReady: (WebView) -> Unit = {},
-  onLinkLongPress: (HttpUrl) -> Unit,
+  onLinkLongPress: (HttpUrl, String?) -> Unit,
 ) {
   settings.apply {
     setSupportZoom(true)
@@ -288,7 +301,11 @@ internal fun WebView.loadOfflineArticle(
     cacheMode = WebSettings.LOAD_NO_CACHE
   }
   val linkHandler = Handler(Looper.getMainLooper()) { message ->
-    if (isAttachedToWindow) message.data.getString("url")?.toHttpUrlOrNull()?.let(onLinkLongPress)
+    if (isAttachedToWindow) message.data.getString("url")?.toHttpUrlOrNull()?.let { link ->
+      // WebView returns the tapped anchor's text under "title".
+      val text = message.data.getString("title")?.trim()?.ifEmpty { null }
+      onLinkLongPress(link, text)
+    }
     true
   }
   setOnLongClickListener {

@@ -56,7 +56,7 @@ class OfflineArticleTest {
           view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
             override fun onComplete(requestId: Long) = rendered.countDown()
           })
-        }) {}
+        }) { _, _ -> }
       }
       try {
         assertTrue(rendered.await(10, TimeUnit.SECONDS))
@@ -76,20 +76,20 @@ class OfflineArticleTest {
   }
 
   @Test
-  fun longPressOnArticleLinkReturnsTheFullUrl() {
-    checkLinkLongPress("Текст ссылки")
+  fun longPressOnArticleLinkReturnsItsTextAndFullUrl() {
+    checkLinkLongPress("<strong>Текст ссылки</strong>", expectedText = "Текст ссылки")
   }
 
   @Test
   fun longPressOnLinkedImageReturnsTheAnchorInsteadOfTheCachedImageUrl() {
-    checkLinkLongPress("""<img src="images/0" style="width:100%;height:100%">""")
+    checkLinkLongPress("""<img src="images/0" style="width:100%;height:100%">""", expectedText = null)
   }
 
-  private fun checkLinkLongPress(linkContent: String) {
+  private fun checkLinkLongPress(linkContent: String, expectedText: String?) {
     val rendered = CountDownLatch(1)
     val title = "Сохранённая статья"
     val url = "https://example.com/" + "a".repeat(150) + "?query=42#part"
-    val links = LinkedBlockingQueue<String>()
+    val links = LinkedBlockingQueue<Pair<String, String?>>()
     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
       lateinit var reader: WebView
       lateinit var directory: File
@@ -114,14 +114,14 @@ class OfflineArticleTest {
           <a href="$url" style="position:fixed;top:0;left:0;width:100%;height:100%;
              display:flex;align-items:center;justify-content:center">$linkContent</a>
         """.trimIndent()
-        reader.loadOfflineArticle(directory, html) { links.offer(it.toString()) }
+        reader.loadOfflineArticle(directory, html) { link, text -> links.offer(link.toString() to text) }
         assertTrue(reader.settings.blockNetworkLoads)
         assertFalse(reader.settings.javaScriptEnabled)
       }
       try {
         assertTrue("WebView did not render the saved HTML", rendered.await(10, TimeUnit.SECONDS))
         onView(isAssignableFrom(WebView::class.java)).perform(longClick())
-        assertEquals(url, links.poll(5, TimeUnit.SECONDS))
+        assertEquals(url to expectedText, links.poll(5, TimeUnit.SECONDS))
       } finally {
         scenario.onActivity {
           (reader.parent as? ViewGroup)?.removeView(reader)
