@@ -15,13 +15,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -29,15 +31,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,7 +83,6 @@ class ArticleActivity : ComponentActivity() {
     }
   }
 
-  @OptIn(ExperimentalMaterial3Api::class)
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
@@ -103,30 +103,39 @@ class ArticleActivity : ComponentActivity() {
         RollingNotesTheme {
           var selectedLink by rememberSaveable { mutableStateOf<String?>(null) }
           var showSource by rememberSaveable { mutableStateOf(false) }
+          var query by rememberSaveable { mutableStateOf<String?>(null) }
+          var reader by remember { mutableStateOf<WebView?>(null) }
+          val result = rememberArticleSearch(reader, query)
+          BackHandler(enabled = query != null) { query = null }
           val colors = MaterialTheme.colorScheme
           val html = remember { readerHtml(heading, content, colors, app.notesRepository.articleTabSize.value) }
           Scaffold(topBar = {
-            TopAppBar(
-              navigationIcon = {
-                IconButton(onClick = { finish() }) {
-                  Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close))
-                }
-              },
-              title = { Text(url.host, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-              actions = {
-                ReaderMenu(url, onViewSource = { showSource = true })
-              },
-            )
+            ArticleTopBar(
+              title = url.host,
+              searchLabel = stringResource(R.string.article_search),
+              query = query,
+              result = result,
+              onQueryChange = { query = it },
+              onFindNext = { forward -> reader?.findNext(forward) },
+              onBack = { finish() },
+              backLabel = R.string.close,
+            ) {
+              ReaderMenu(url, onViewSource = { showSource = true })
+            }
           }) { padding ->
             AndroidView(
-              modifier = Modifier.fillMaxSize().padding(padding),
+              modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
               factory = { context ->
                 WebView(context).apply {
                   setBackgroundColor(colors.background.toArgb())
-                  loadOfflineArticle(dir, html) { selectedLink = it.toString() }
+                  loadOfflineArticle(dir, html, onReady = { reader = it }) { selectedLink = it.toString() }
                 }
               },
-              onRelease = WebView::destroy,
+              onRelease = {
+                reader = null
+                it.setFindListener(null)
+                it.destroy()
+              },
             )
           }
           if (showSource) ArticleSourceDialog(html, onDismiss = { showSource = false })
@@ -137,6 +146,24 @@ class ArticleActivity : ComponentActivity() {
       }
     }
   }
+}
+
+@Composable
+private fun rememberArticleSearch(reader: WebView?, query: String?): ArticleSearchResult? {
+  var result by remember(reader, query) { mutableStateOf<ArticleSearchResult?>(null) }
+  LaunchedEffect(reader, query) {
+    if (reader == null) return@LaunchedEffect
+    if (query.isNullOrEmpty()) {
+      reader.setFindListener(null)
+      reader.clearMatches()
+    } else {
+      reader.setFindListener { index, count, done ->
+        if (done) result = ArticleSearchResult(index, count)
+      }
+      reader.findAllAsync(query)
+    }
+  }
+  return result
 }
 
 @Composable
@@ -197,7 +224,12 @@ private const val READER_HOST = "articles.invalid"
 private const val ARTICLE_URL = "https://$READER_HOST/article.html"
 private val localImage = Regex("""/images/([0-9]{1,2})""")
 
-internal fun WebView.loadOfflineArticle(directory: File, html: String, onLinkLongPress: (HttpUrl) -> Unit) {
+internal fun WebView.loadOfflineArticle(
+  directory: File,
+  html: String,
+  onReady: (WebView) -> Unit = {},
+  onLinkLongPress: (HttpUrl) -> Unit,
+) {
   settings.apply {
     javaScriptEnabled = false
     allowFileAccess = false
@@ -220,11 +252,19 @@ internal fun WebView.loadOfflineArticle(directory: File, html: String, onLinkLon
     }
   }
   // Serve the document and its relative image URLs through the same offline client.
-  webViewClient = OfflineArticleClient(directory, html)
+  webViewClient = OfflineArticleClient(directory, html, onReady)
   loadUrl(ARTICLE_URL)
 }
 
-private class OfflineArticleClient(private val directory: File, private val html: String) : WebViewClient() {
+private class OfflineArticleClient(
+  private val directory: File,
+  private val html: String,
+  private val onReady: (WebView) -> Unit,
+) : WebViewClient() {
+  override fun onPageFinished(view: WebView, url: String) {
+    if (url == ARTICLE_URL) onReady(view)
+  }
+
   override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
     if (request.isForMainFrame && request.hasGesture()) {
       request.url.toString().toHttpUrlOrNull()?.let { openArticleUrl(view.context, it) }

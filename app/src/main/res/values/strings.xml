@@ -231,10 +231,11 @@
     <string name="article_browser">Open in browser</string>
     <string name="article_view_source">View page source</string>
     <string name="article_source">Page source</string>
+    <string name="article_search">Find in article</string>
     <string name="article_source_search">Find in source</string>
-    <string name="article_source_count">%1$d/%2$d</string>
-    <string name="article_source_previous">Previous match</string>
-    <string name="article_source_next">Next match</string>
+    <string name="article_search_count">%1$d/%2$d</string>
+    <string name="article_search_previous">Previous match</string>
+    <string name="article_search_next">Next match</string>
     <string name="article_delete">Delete article</string>
     <string name="article_delete_title">Delete the saved article?</string>
     <string name="article_unlinked">Link removed. Delete the saved article?</string>

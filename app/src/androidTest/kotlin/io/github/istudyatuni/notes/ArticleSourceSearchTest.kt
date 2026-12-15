@@ -26,8 +26,8 @@ class ArticleSourceSearchTest {
     field.performTextReplacement("<p>")
     waitForCount(1, 2)
 
-    val previous = compose.onNodeWithContentDescription(context.getString(R.string.article_source_previous))
-    val next = compose.onNodeWithContentDescription(context.getString(R.string.article_source_next))
+    val previous = compose.onNodeWithContentDescription(context.getString(R.string.article_search_previous))
+    val next = compose.onNodeWithContentDescription(context.getString(R.string.article_search_next))
     previous.performClick()
     waitForCount(2, 2)
     compose.onNodeWithText("Last", substring = true).assertIsDisplayed()
@@ -44,7 +44,7 @@ class ArticleSourceSearchTest {
   }
 
   private fun waitForCount(current: Int, total: Int) {
-    val label = context.getString(R.string.article_source_count, current, total)
+    val label = context.getString(R.string.article_search_count, current, total)
     compose.waitUntil(5_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
   }
 }
