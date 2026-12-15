@@ -17,13 +17,21 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +43,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,8 +51,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
 import io.github.istudyatuni.notes.article.imageMimeType
 import io.github.istudyatuni.notes.data.ArticlePreview
@@ -96,6 +109,9 @@ class ArticleActivity : ComponentActivity() {
       setContent {
         RollingNotesTheme {
           var selectedLink by rememberSaveable { mutableStateOf<String?>(null) }
+          var showSource by rememberSaveable { mutableStateOf(false) }
+          val colors = MaterialTheme.colorScheme
+          val html = remember { readerHtml(heading, content, colors, app.notesRepository.articleTabSize.value) }
           Scaffold(topBar = {
             TopAppBar(
               navigationIcon = {
@@ -105,25 +121,22 @@ class ArticleActivity : ComponentActivity() {
               },
               title = { Text(url.host, maxLines = 1, overflow = TextOverflow.Ellipsis) },
               actions = {
-                IconButton(onClick = { openArticleUrl(this@ArticleActivity, url) }) {
-                  Icon(Icons.Default.OpenInBrowser, stringResource(R.string.article_browser))
-                }
+                ReaderMenu(url, onViewSource = { showSource = true })
               },
             )
           }) { padding ->
-            val colors = MaterialTheme.colorScheme
             AndroidView(
               modifier = Modifier.fillMaxSize().padding(padding),
               factory = { context ->
                 WebView(context).apply {
                   setBackgroundColor(colors.background.toArgb())
-                  val html = readerHtml(heading, content, colors, app.notesRepository.articleTabSize.value)
                   loadOfflineArticle(dir, html) { selectedLink = it.toString() }
                 }
               },
               onRelease = WebView::destroy,
             )
           }
+          if (showSource) ArticleSourceDialog(html, onDismiss = { showSource = false })
           selectedLink?.let { link ->
             ArticleLinkDialog(link, onDismiss = { selectedLink = null })
           }
@@ -131,6 +144,79 @@ class ArticleActivity : ComponentActivity() {
       }
     }
   }
+}
+
+@Composable
+private fun ReaderMenu(url: HttpUrl, onViewSource: () -> Unit) {
+  val context = LocalContext.current
+  var expanded by remember { mutableStateOf(false) }
+  Box {
+    IconButton(onClick = { expanded = true }) {
+      Icon(Icons.Default.MoreVert, stringResource(R.string.article_options))
+    }
+    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.article_browser)) },
+        leadingIcon = { Icon(Icons.Default.OpenInBrowser, null) },
+        onClick = {
+          expanded = false
+          openArticleUrl(context, url)
+        },
+      )
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.article_view_source)) },
+        leadingIcon = { Icon(Icons.Default.Code, null) },
+        onClick = {
+          expanded = false
+          onViewSource()
+        },
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArticleSourceDialog(html: String, onDismiss: () -> Unit) {
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+  ) {
+    Scaffold(topBar = {
+      TopAppBar(
+        navigationIcon = {
+          IconButton(onClick = onDismiss) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+          }
+        },
+        title = { Text(stringResource(R.string.article_source)) },
+      )
+    }) { padding ->
+      SelectionContainer(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+          items((html.length + SOURCE_BLOCK_SIZE - 1) / SOURCE_BLOCK_SIZE) { index ->
+            Text(
+              articleSourceBlock(html, index),
+              fontFamily = FontFamily.Monospace,
+              style = MaterialTheme.typography.bodySmall,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+// The extracted body can be one long line. Only lay out the visible blocks.
+internal const val SOURCE_BLOCK_SIZE = 4096
+
+internal fun articleSourceBlock(html: String, index: Int): String {
+  fun boundary(offset: Int): Int = when {
+    offset >= html.length -> html.length
+    html[offset].isLowSurrogate() -> offset + 1
+    else -> offset
+  }
+  return html.substring(boundary(index * SOURCE_BLOCK_SIZE), boundary((index + 1) * SOURCE_BLOCK_SIZE))
 }
 
 private const val LINK_PREVIEW_LIMIT = 120

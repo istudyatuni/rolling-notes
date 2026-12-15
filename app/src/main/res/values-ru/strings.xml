@@ -233,6 +233,8 @@
     <string name="article_size">На диске %1$s</string>
     <string name="article_refresh">Обновить статью</string>
     <string name="article_browser">Открыть в браузере</string>
+    <string name="article_view_source">Показать исходный код</string>
+    <string name="article_source">Исходный код страницы</string>
     <string name="article_delete">Удалить статью</string>
     <string name="article_delete_title">Удалить сохранённую статью?</string>
     <string name="article_unlinked">Ссылка удалена. Удалить сохранённую статью?</string>
