@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use uuid::Uuid;
 
 use super::{Error, NotesStore, Result};
@@ -32,7 +32,10 @@ impl NotesStore {
         let db = directory.join("articles.db");
         self.connection
             .execute("ATTACH DATABASE ?1 AS cache", [db.to_string_lossy()])?;
-        self.connection.execute_batch(
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS cache.articles (
                 uuid TEXT NOT NULL PRIMARY KEY, noteId INTEGER NOT NULL,
                 url TEXT NOT NULL, title TEXT NOT NULL, sizeBytes INTEGER NOT NULL,
@@ -42,6 +45,29 @@ impl NotesStore {
                 DELETE FROM articles WHERE noteId = OLD.id;
             END;",
         )?;
+        // Keep the index beside the cache so titles stay out of Android backups.
+        // Rebuild once for articles downloaded before title search was introduced.
+        if !tx.table_exists(Some("cache"), "articles_fts")? {
+            tx.execute_batch(
+                "CREATE VIRTUAL TABLE cache.articles_fts USING FTS4(
+                    title, noteId, notindexed=noteId, tokenize=unicode61, content=articles
+                );
+                INSERT INTO cache.articles_fts(articles_fts) VALUES ('rebuild');
+                CREATE TRIGGER cache.articles_fts_before_update BEFORE UPDATE ON articles BEGIN
+                    DELETE FROM articles_fts WHERE docid = OLD.rowid;
+                END;
+                CREATE TRIGGER cache.articles_fts_before_delete BEFORE DELETE ON articles BEGIN
+                    DELETE FROM articles_fts WHERE docid = OLD.rowid;
+                END;
+                CREATE TRIGGER cache.articles_fts_after_update AFTER UPDATE ON articles BEGIN
+                    INSERT INTO articles_fts(docid, title) VALUES (NEW.rowid, NEW.title);
+                END;
+                CREATE TRIGGER cache.articles_fts_after_insert AFTER INSERT ON articles BEGIN
+                    INSERT INTO articles_fts(docid, title) VALUES (NEW.rowid, NEW.title);
+                END;",
+            )?;
+        }
+        tx.commit()?;
         self.articles = Some(directory.to_owned());
         self.collect_orphan_articles();
         Ok(())

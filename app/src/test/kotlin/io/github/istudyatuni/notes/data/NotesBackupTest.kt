@@ -62,7 +62,7 @@ class NotesBackupTest {
       val uuid = UUID.randomUUID().toString()
       val page = articles.resolve(uuid).apply { mkdir() }.resolve("article.html")
       page.writeText(html)
-      store.saveArticle(id, url, null, StoreArticlePreview(uuid, url, "News", page.length()))
+      store.saveArticle(id, url, null, StoreArticlePreview(uuid, url, "События недели", page.length()))
       val attachments = BackupAttachments(store.hasAudio(), store.hasArticles())
       store.exportBackup(backup.path, attachments.format(includeArticles = true))
     }
@@ -72,7 +72,11 @@ class NotesBackupTest {
       store.attachArticles(articles.path)
       store.importBackup(backup.path, validator)
       assertTrue(store.hasArticles())
-      val article = store.notes(store.groups().first().id, null).single().note.articles.single()
+      val group = store.groups().first().id
+      val article = store.notes(group, null).single().note.articles.single()
+      val result = store.searchNotes(group, null, "событ", null)
+      assertEquals(article, result.trees.single().note.articles.single())
+      assertTrue(store.searchNotes(group, null, "Новости", null).trees.isEmpty())
       assertEquals(url, article.url)
       assertEquals(html, articles.resolve(article.uuid).resolve("article.html").readText())
     }

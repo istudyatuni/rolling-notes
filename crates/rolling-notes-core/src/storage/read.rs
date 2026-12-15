@@ -149,7 +149,15 @@ impl NotesStore {
                 return Ok(SearchResult::default());
             }
             args.push(&expression);
-            conditions.push("s.id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)");
+            conditions.push(if self.articles.is_some() {
+                "s.id IN (
+                    SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?3
+                    UNION ALL
+                    SELECT noteId FROM cache.articles_fts WHERE articles_fts MATCH ?3
+                )"
+            } else {
+                "s.id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?3)"
+            });
         }
         let ids_json;
         let required;

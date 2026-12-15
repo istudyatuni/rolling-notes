@@ -132,6 +132,63 @@ fn search_keeps_context_and_marks_hits_in_archive_order() {
 }
 
 #[test]
+fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
+    use rolling_notes_core::storage::TagFilter;
+    let (dir, mut store) = fixture();
+    let tag = store.add_tag("Читать", 0).unwrap();
+    store.set_note_tags(14, &[tag], &[]).unwrap();
+    // Simulate an existing cache from before title search.
+    Connection::open(dir.path().join("articles.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE articles (
+            uuid TEXT NOT NULL PRIMARY KEY, noteId INTEGER NOT NULL,
+            url TEXT NOT NULL, title TEXT NOT NULL, sizeBytes INTEGER NOT NULL,
+            UNIQUE (noteId, url)
+        );
+        INSERT INTO articles VALUES
+            ('a', 14, 'https://example.org/a', 'История печати', 1),
+            ('b', 14, 'https://example.org/b', 'Печатные машины', 1),
+            ('c', 10, 'https://example.org/c', 'Касса и печать', 1),
+            ('d', 16, 'https://example.org/d', 'Печать в другой группе', 1);",
+        )
+        .unwrap();
+    store.attach_articles(dir.path()).unwrap();
+
+    let result = store.search_notes(1, None, "ПеЧаТ", None).unwrap();
+    assert_eq!(result.matched_ids, [10, 14]);
+    assert_eq!(result.trees[1].note.id, 11);
+    assert_eq!(result.trees[1].children[1].articles.len(), 2);
+    let hits = |query, day, filter| {
+        store
+            .search_notes(1, day, query, filter)
+            .unwrap()
+            .matched_ids
+    };
+    assert_eq!(hits("истор печ", None, None), [14]);
+    assert_eq!(hits("печат", Some(DAY), None), [10]);
+    assert_eq!(
+        hits("печат", None, Some(TagFilter::Any { ids: vec![tag] })),
+        [14]
+    );
+    assert_eq!(hits("печат", None, Some(TagFilter::Untagged)), [10]);
+    assert_eq!(hits("кас", None, None), [12, 10, 17, 15, 13]);
+    assert!(hits("example", None, None).is_empty());
+    assert!(hits("14", None, None).is_empty());
+
+    drop(store);
+    let mut store = NotesStore::open(dir.path().join("notes.db")).unwrap();
+    store.attach_articles(dir.path()).unwrap();
+    assert_eq!(
+        store
+            .search_notes(1, None, "печат", None)
+            .unwrap()
+            .matched_ids,
+        [10, 14]
+    );
+}
+
+#[test]
 fn filters_apply_to_one_record_and_return_full_context() {
     use rolling_notes_core::storage::{TagFilter::*, Timestamp};
     let mut store = NotesStore::in_memory().unwrap();

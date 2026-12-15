@@ -354,7 +354,7 @@ fn tag_catalog_and_links_round_trip_and_legacy_restore_clears_them() {
 }
 
 #[test]
-fn saved_articles_follow_notes_but_stay_out_of_search_and_backups_without_articles() {
+fn article_titles_follow_cache_changes_and_stay_out_of_backups_without_articles() {
     let mut f = Fixture::new();
     let dir = f.dir.path().join("articles");
     f.store.attach_articles(&dir).unwrap();
@@ -376,29 +376,34 @@ fn saved_articles_follow_notes_but_stay_out_of_search_and_backups_without_articl
         .unwrap();
     let tree = f.store.notes(7, None).unwrap().pop().unwrap();
     assert_eq!(tree.children[0].articles, std::slice::from_ref(&article));
-    assert!(
-        f.store
-            .search_notes(7, None, "SecretArticle", None)
+    let hits = |store: &NotesStore, query| {
+        store
+            .search_notes(7, None, query, None)
             .unwrap()
-            .trees
-            .is_empty()
-    );
-    let updated = write();
+            .matched_ids
+    };
+    assert_eq!(hits(&f.store, "secret"), [12]);
+    assert!(hits(&f.store, "sample").is_empty());
+    let mut updated = write();
+    updated.title = "Updated".into();
     assert!(
         f.store
             .save_article(12, "stale", Some(&article.uuid), &updated)
             .is_err()
     );
     assert!(dir.join(&article.uuid).exists());
+    assert!(hits(&f.store, "updated").is_empty());
     f.store
         .save_article(12, "Расписание", Some(&article.uuid), &updated)
         .unwrap();
     assert!(!dir.join(&article.uuid).exists());
+    assert!(hits(&f.store, "secret").is_empty());
+    assert_eq!(hits(&f.store, "updated"), [12]);
     let mut json = vec![];
     f.store
         .export_backup(&mut json, BackupFormat::Json)
         .unwrap();
-    assert!(!String::from_utf8_lossy(&json).contains("SecretArticle"));
+    assert!(!String::from_utf8_lossy(&json).contains("Updated"));
     let mut zip = vec![];
     f.store.export_backup(&mut zip, BackupFormat::Zip).unwrap();
     assert_eq!(ZipArchive::new(Cursor::new(zip)).unwrap().len(), 1);
@@ -415,6 +420,7 @@ fn saved_articles_follow_notes_but_stay_out_of_search_and_backups_without_articl
     assert!(dir.join(&updated.uuid).exists());
     f.store.import_backup(&json[..], &Validator).unwrap();
     assert!(f.store.article_previews(12).unwrap().is_empty());
+    assert!(hits(&f.store, "updated").is_empty());
     assert!(!dir.join(&updated.uuid).exists());
     let article = write();
     f.store
@@ -422,10 +428,12 @@ fn saved_articles_follow_notes_but_stay_out_of_search_and_backups_without_articl
         .unwrap();
     let root = write();
     f.store.save_article(11, "Поездка", None, &root).unwrap();
+    assert_eq!(hits(&f.store, "secret"), [11, 12]);
     f.store
         .delete_articles(std::slice::from_ref(&root.uuid))
         .unwrap();
     assert!(!dir.join(&root.uuid).exists());
+    assert_eq!(hits(&f.store, "secret"), [12]);
     assert!(dir.join(&article.uuid).exists());
     f.store.delete_note(11).unwrap();
     assert!(!dir.join(&article.uuid).exists());
