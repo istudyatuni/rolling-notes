@@ -4,12 +4,19 @@ use std::fmt::Write;
 
 pub(crate) const MAX_IMAGES: u8 = 60;
 
+#[derive(Debug)]
+pub enum SkippedImage {
+    NoUrl { alt: String },
+    LongUrl { url: String },
+    Limit { url: String },
+}
+
 #[derive(Debug, Default)]
 pub struct ExtractedArticle {
     pub title: String,
     pub html: String,
     pub images: Vec<String>,
-    pub skipped_images: bool,
+    pub skipped_images: Vec<SkippedImage>,
 }
 
 pub fn extract(html: String, url: &str) -> Result<ExtractedArticle, ReadabilityError> {
@@ -113,6 +120,30 @@ pub(crate) fn valid_saved_html(html: &str) -> bool {
 }
 
 impl ExtractedArticle {
+    fn image_index(&mut self, src: &str, alt: &str) -> Result<usize, SkippedImage> {
+        if let Some(index) = self.images.iter().position(|u| u == src) {
+            return Ok(index);
+        }
+        // Keep inline data and unbounded URLs out of diagnostics.
+        if src.is_empty() {
+            return Err(SkippedImage::NoUrl {
+                alt: alt.chars().take(160).collect(),
+            });
+        }
+        if src.len() > 8192 {
+            return Err(SkippedImage::LongUrl {
+                url: src.chars().take(256).collect(),
+            });
+        }
+        if self.images.len() >= usize::from(MAX_IMAGES) {
+            return Err(SkippedImage::Limit {
+                url: src.chars().take(512).collect(),
+            });
+        }
+        self.images.push(src.to_string());
+        Ok(self.images.len() - 1)
+    }
+
     // Readability chooses the content, but its DOM still includes untrusted markup.
     // Rebuild a small set of elements, never copying raw HTML or remote image sources.
     fn render(&mut self, node: NodeRef<'_>, depth: usize) {
@@ -139,26 +170,17 @@ impl ExtractedArticle {
                         .find(|url| web_url(url))
                         .unwrap_or_default()
                 };
-                let index = self.images.iter().position(|u| u == src).or_else(|| {
-                    if self.images.len() >= usize::from(MAX_IMAGES)
-                        || src.len() > 8192
-                        || src.is_empty()
-                    {
-                        return None;
-                    }
-                    self.images.push(src.to_string());
-                    Some(self.images.len() - 1)
-                });
-                if let Some(i) = index {
-                    write!(
+                match self.image_index(src, &alt) {
+                    Ok(i) => write!(
                         self.html,
                         r#"<img src="images/{i}" alt="{}">"#,
                         encode_double_quoted_attribute(&alt)
                     )
-                    .unwrap();
-                } else {
-                    self.skipped_images = true;
-                    self.html.push_str(&encode_text(&alt));
+                    .unwrap(),
+                    Err(skipped) => {
+                        self.skipped_images.push(skipped);
+                        self.html.push_str(&encode_text(&alt));
+                    }
                 }
                 return;
             }
@@ -198,6 +220,28 @@ impl ExtractedArticle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_skipped_images_and_reuses_cached_urls_at_the_limit() {
+        let mut article = ExtractedArticle::default();
+        for index in 0..MAX_IMAGES {
+            let url = format!("https://example.org/{index}");
+            assert_eq!(article.image_index(&url, "").unwrap(), usize::from(index));
+        }
+        assert_eq!(article.image_index("https://example.org/0", "").unwrap(), 0);
+        assert!(matches!(
+            article.image_index("https://example.org/extra", ""),
+            Err(SkippedImage::Limit { url }) if url == "https://example.org/extra"
+        ));
+        assert!(matches!(
+            article.image_index("", "photo"),
+            Err(SkippedImage::NoUrl { alt }) if alt == "photo"
+        ));
+        assert!(matches!(
+            article.image_index(&"a".repeat(8193), ""),
+            Err(SkippedImage::LongUrl { url }) if url.len() == 256
+        ));
+    }
 
     #[test]
     fn keeps_content_and_localizes_images_without_inheriting_active_markup() {

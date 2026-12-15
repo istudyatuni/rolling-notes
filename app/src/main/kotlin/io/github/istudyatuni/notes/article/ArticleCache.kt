@@ -28,6 +28,12 @@ internal class ArticleCache(
   private val downloader by lazy { ArticleDownloader() }
   private val active = MutableStateFlow<Set<Pair<Long, HttpUrl>>>(emptySet())
   val downloads = active.asStateFlow()
+  private val pendingReports = MutableStateFlow<List<DownloadReport>>(emptyList())
+  val reports = pendingReports.asStateFlow()
+
+  fun dismissReport(report: DownloadReport) {
+    pendingReports.value -= report
+  }
 
   fun download(note: Note, url: HttpUrl, previous: ArticlePreview? = null) {
     val key = note.id to url
@@ -36,7 +42,7 @@ internal class ArticleCache(
     val generation = session.restoreGeneration
     scope.launch {
       try {
-        val incomplete = withContext(Dispatchers.IO) {
+        val article = withContext(Dispatchers.IO) {
           val staging = File(directory, "staging")
           Files.createDirectories(staging.toPath())
           val temp = Files.createTempDirectory(staging.toPath(), "download").toFile()
@@ -46,7 +52,9 @@ internal class ArticleCache(
             val target = File(directory, uuid)
             val stored = StoreArticlePreview(uuid, previous?.storedUrl ?: url.toString(), result.title, result.size)
             session.write {
-              check(generation == session.restoreGeneration)
+              if (generation != session.restoreGeneration) {
+                throw DownloadFailure(DownloadIssue(R.string.download_restored))
+              }
               Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
               try {
                 saveArticle(note.id, note.text, previous?.uuid, stored)
@@ -55,16 +63,18 @@ internal class ArticleCache(
                 throw e
               }
             }
-            result.incomplete
+            result
           } finally {
             temp.deleteRecursively()
           }
         }
-        if (incomplete) message(R.string.article_missing_images)
+        if (article.failedImages.isNotEmpty()) {
+          pendingReports.value += DownloadReport(url.displayUrl(), article = article)
+        }
       } catch (e: CancellationException) {
         throw e
-      } catch (_: Exception) {
-        message(R.string.article_download_failed)
+      } catch (e: Exception) {
+        pendingReports.value += DownloadReport(url.displayUrl(), failure = e.downloadIssue())
       } finally {
         active.value -= key
       }

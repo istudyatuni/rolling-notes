@@ -1,6 +1,6 @@
 mod store;
 
-use rolling_notes_core::article::{self, ExtractedArticle};
+use rolling_notes_core::article::{self, ExtractedArticle, SkippedImage};
 use rolling_notes_core::audio;
 use rolling_notes_core::markdown::{
     self, MarkdownEntry, MarkdownNote, MarkdownOptions, MarkdownPreview,
@@ -10,12 +10,19 @@ use std::path::Path;
 
 uniffi::setup_scaffolding!();
 
+#[uniffi::remote(Enum)]
+pub enum SkippedImage {
+    NoUrl { alt: String },
+    LongUrl { url: String },
+    Limit { url: String },
+}
+
 #[uniffi::remote(Record)]
 pub struct ExtractedArticle {
     pub title: String,
     pub html: String,
     pub images: Vec<String>,
-    pub skipped_images: bool,
+    pub skipped_images: Vec<SkippedImage>,
 }
 
 #[uniffi::export]

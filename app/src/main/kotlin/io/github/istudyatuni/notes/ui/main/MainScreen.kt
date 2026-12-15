@@ -145,6 +145,13 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
   }
   val snackbarHost = remember { SnackbarHostState() }
   val undoSnackbar by viewModel.undoSnackbar.collectAsStateWithLifecycle()
+  val app = context.applicationContext as NotesApplication
+  val reports by app.articles.reports.collectAsStateWithLifecycle()
+  reports.firstOrNull()?.let { report ->
+    ArticleDownloadFeedback(report, snackbarHost, undoPending = undoSnackbar != null) {
+      app.articles.dismissReport(report)
+    }
+  }
   LaunchedEffect(undoSnackbar) {
     val snackbar = undoSnackbar ?: return@LaunchedEffect
     val result = snackbarHost.showSnackbar(
@@ -156,7 +163,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     viewModel.finishUndoSnackbar(snackbar, undo = result == SnackbarResult.ActionPerformed)
   }
   MainScreen(
-    recording = (context.applicationContext as NotesApplication).recording,
+    recording = app.recording,
     snackbarHost = {
       SnackbarHost(
         hostState = snackbarHost,

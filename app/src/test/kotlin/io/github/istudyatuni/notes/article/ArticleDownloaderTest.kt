@@ -1,8 +1,10 @@
 package io.github.istudyatuni.notes.article
 
+import io.github.istudyatuni.notes.R
 import java.io.File
-import java.io.IOException
 import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -48,7 +50,12 @@ class ArticleDownloaderTest {
     val result = runBlocking { ArticleDownloader(client).download("http://example.org/redirect".toHttpUrl(), directory) }
     val page = File(directory, "article.html")
     assertEquals("Статья для чтения", result.title)
-    assertTrue(result.incomplete)
+    assertEquals(1, result.savedImages)
+    val failure = result.failedImages.single()
+    assertEquals(1, failure.index)
+    assertEquals("https://example.org/missing", failure.source)
+    assertEquals(R.string.download_http, failure.issue.reason)
+    assertEquals("HTTP 404 Test", failure.issue.detail)
     assertTrue(page.readText().contains("images/0"))
     assertArrayEquals(png, File(directory, "0").readBytes())
     assertFalse(File(directory, "1").exists())
@@ -56,16 +63,83 @@ class ArticleDownloaderTest {
   }
 
   @Test
+  fun reportsEachFailedImageIncludingOnesSkippedBeforeFetching() {
+    val content = """
+      <article><p>${"A paragraph about photos. ".repeat(45)}</p>
+        <img src="/timeout"><img src="/redirect"><img src="/bad"><img src="/too-big">
+        <img src="https://example.org/${"x".repeat(8192)}">
+      </article>
+    """.trimIndent()
+    val client = OkHttpClient.Builder().addInterceptor { chain ->
+      val request = chain.request()
+      val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Test")
+      when (request.url.encodedPath) {
+        "/read" -> response.code(200).body(content.toResponseBody("text/html".toMediaType()))
+        "/timeout" -> throw SocketTimeoutException("timeout")
+        "/redirect" -> response.code(302).header("Location", "/gone").body("".toResponseBody())
+        "/gone" -> response.code(410).body("Gone".toResponseBody())
+        "/bad" -> response.code(200).body("<svg/>".toResponseBody("image/svg+xml".toMediaType()))
+        "/too-big" -> response.code(200).body(ByteArray(5 * 1024 * 1024 + 1).toResponseBody())
+        else -> error("Unexpected request")
+      }.build()
+    }.build()
+    val result = runBlocking {
+      ArticleDownloader(client).download("https://example.org/read".toHttpUrl(), folder.newFolder())
+    }
+    assertEquals(0, result.savedImages)
+    assertEquals(
+      listOf(R.string.download_timeout, R.string.download_http, R.string.download_image_format,
+        R.string.download_image_limit, R.string.download_image_long_url),
+      result.failedImages.map { it.issue.reason },
+    )
+    val redirect = result.failedImages[1]
+    assertEquals("https://example.org/redirect", redirect.source)
+    assertEquals("https://example.org/gone", redirect.issue.redirectedTo)
+    assertEquals("HTTP 410 Test", redirect.issue.detail)
+    assertEquals("image/svg+xml", result.failedImages[2].issue.detail)
+  }
+
+  @Test
+  fun reportsWhyThePageFailedToDownloadOrParse() {
+    val client = OkHttpClient.Builder().addInterceptor { chain ->
+      val request = chain.request()
+      val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Test")
+      when (request.url.encodedPath) {
+        "/dns" -> throw UnknownHostException()
+        "/error" -> response.code(403).body("not included in report".toResponseBody())
+        "/loop" -> response.code(302).header("Location", "/loop").body("".toResponseBody())
+        "/file" -> response.code(200).body("pdf".toResponseBody("application/pdf".toMediaType()))
+        "/parse" -> response.code(200).body("<html></html>".toResponseBody("text/html".toMediaType()))
+        else -> error("Unexpected request")
+      }.build()
+    }.build()
+    fun failure(path: String) = assertThrows(DownloadFailure::class.java) {
+      runBlocking { ArticleDownloader(client).download("https://example.org/$path".toHttpUrl(), folder.newFolder()) }
+    }.issue
+    assertEquals(R.string.download_dns, failure("dns").reason)
+    assertEquals(DownloadIssue(R.string.download_http, "HTTP 403 Test"), failure("error"))
+    assertEquals(R.string.download_redirect_limit, failure("loop").reason)
+    assertEquals(DownloadIssue(R.string.download_not_html, "application/pdf"), failure("file"))
+    assertEquals(R.string.download_extract, failure("parse").reason)
+  }
+
+  @Test
   fun rejectsLocalAndCleartextRedirectsBeforeFetchingContent() {
-    for (location in listOf("https://127.0.0.1/local", "http://example.org/insecure")) {
+    for ((location, reason) in listOf(
+      "https://127.0.0.1/local" to R.string.download_blocked_address,
+      "http://example.org/insecure" to R.string.download_insecure_redirect,
+      "https://name:secret@example.org/private" to R.string.download_credentials,
+    )) {
       val client = OkHttpClient.Builder().addInterceptor { chain ->
         assertEquals("/start", chain.request().url.encodedPath)
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("Moved")
           .code(302).header("Location", location).body("".toResponseBody()).build()
       }.build()
-      assertThrows(IOException::class.java) {
+      val error = assertThrows(DownloadFailure::class.java) {
         runBlocking { ArticleDownloader(client).download("https://example.org/start".toHttpUrl(), folder.newFolder()) }
       }
+      assertEquals(reason, error.issue.reason)
+      assertEquals(location.replace("name:secret@", ""), error.issue.redirectedTo)
     }
   }
 

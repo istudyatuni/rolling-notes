@@ -1,10 +1,10 @@
 package io.github.istudyatuni.notes.article
 
+import io.github.istudyatuni.notes.R
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
+import uniffi.rolling_notes_ffi.StoreException
 import uniffi.rolling_notes_ffi.extractArticle
 
 private const val MIB = 1024 * 1024
@@ -31,7 +32,7 @@ private const val ARTICLE_LIMIT = 25 * MIB
 // to the addresses actually used for each connection, including after redirects.
 private object PublicDns : Dns {
   override fun lookup(hostname: String): List<InetAddress> =
-    Dns.SYSTEM.lookup(hostname).filter(::publicAddress).ifEmpty { throw UnknownHostException() }
+    Dns.SYSTEM.lookup(hostname).filter(::publicAddress).ifEmpty { throw BlockedHost() }
 }
 
 internal fun publicAddress(address: InetAddress): Boolean {
@@ -52,75 +53,106 @@ private val http by lazy {
     .build()
 }
 
-internal data class DownloadedArticle(val title: String, val size: Long, val incomplete: Boolean)
+private fun fail(reason: Int, detail: String? = null): Nothing =
+  throw DownloadFailure(DownloadIssue(reason, detail))
 
 internal class ArticleDownloader(private val client: OkHttpClient = http) {
   private val permits = Semaphore(4)
 
-  private fun <T> fetch(url: HttpUrl, limit: Int, read: (Response, Buffer) -> T): T {
+  private fun <T> fetch(url: HttpUrl, limit: Int, limitError: Int, read: (Response, Buffer) -> T): T {
     // Never enable cleartext traffic for the entire app to accommodate old links.
     var target = if (url.isHttps) url else url.newBuilder().scheme("https").build()
-    repeat(6) {
-      if (!target.isHttps || target.username.isNotEmpty() || target.password.isNotEmpty()) throw IOException()
-      // OkHttp can skip Dns.lookup for IP literals.
-      val host = target.host
-      if ((':' in host || host.all { it.isDigit() || it == '.' }) && !publicAddress(InetAddress.getByName(host))) {
-        throw IOException()
-      }
-      val request = Request.Builder().url(target).header("User-Agent", "RollingNotes/1.0").build()
-      client.newCall(request).execute().use { response ->
-        if (response.isRedirect) {
-          val location = response.header("Location") ?: throw IOException()
-          target = target.resolve(location) ?: throw IOException()
-          return@repeat
+    try {
+      repeat(6) {
+        if (!target.isHttps) fail(R.string.download_insecure_redirect)
+        if (target.username.isNotEmpty() || target.password.isNotEmpty()) fail(R.string.download_credentials)
+        // OkHttp can skip Dns.lookup for IP literals.
+        val host = target.host
+        if ((':' in host || host.all { it.isDigit() || it == '.' }) && !publicAddress(InetAddress.getByName(host))) {
+          fail(R.string.download_blocked_address)
         }
-        if (!response.isSuccessful || response.body.contentLength() > limit) throw IOException()
-        val source = response.body.source()
-        val buffer = Buffer()
-        while (source.read(buffer, limit + 1L - buffer.size) != -1L) {
-          if (buffer.size > limit) throw IOException()
+        val request = Request.Builder().url(target).header("User-Agent", "RollingNotes/1.0").build()
+        client.newCall(request).execute().use { response ->
+          if (response.isRedirect) {
+            target = response.header("Location")?.let { target.resolve(it) }
+              ?: fail(R.string.download_bad_redirect, "HTTP ${response.code}")
+            return@repeat
+          }
+          if (!response.isSuccessful) {
+            fail(R.string.download_http, "HTTP ${response.code} ${response.message.take(120)}".trimEnd())
+          }
+          if (response.body.contentLength() > limit) fail(limitError)
+          val source = response.body.source()
+          val buffer = Buffer()
+          while (source.read(buffer, limit + 1L - buffer.size) != -1L) {
+            if (buffer.size > limit) fail(limitError)
+          }
+          if (buffer.size == 0L) fail(R.string.download_empty)
+          return read(response, buffer)
         }
-        return read(response, buffer)
       }
+      fail(R.string.download_redirect_limit)
+    } catch (e: IOException) {
+      val redirected = target.takeIf { it != url }?.displayUrl()
+      throw DownloadFailure(e.networkIssue().copy(redirectedTo = redirected))
     }
-    throw IOException("Too many redirects")
   }
 
   suspend fun download(url: HttpUrl, directory: File): DownloadedArticle = coroutineScope {
     val article = permits.withPermit {
-      fetch(url, PAGE_LIMIT) { response, body ->
+      fetch(url, PAGE_LIMIT, R.string.download_page_limit) { response, body ->
         val type = response.body.contentType()
-        if (type != null && type.subtype !in setOf("html", "xhtml+xml")) throw IOException()
+        if (type != null && type.subtype !in setOf("html", "xhtml+xml")) {
+          fail(R.string.download_not_html, "${type.type}/${type.subtype}")
+        }
         val html = body.readString(type?.charset() ?: Charsets.UTF_8)
-        extractArticle(html, response.request.url.toString())
+        try {
+          extractArticle(html, response.request.url.toString())
+        } catch (e: StoreException.Failed) {
+          fail(R.string.download_extract, e.reason)
+        }
       }
     }
     val page = File(directory, "article.html")
     page.writeText(article.html)
     var size = page.length()
-    if (size > ARTICLE_LIMIT) throw IOException()
-    val results = article.images.mapIndexed { index, image ->
+    if (size > ARTICLE_LIMIT) fail(R.string.download_article_limit)
+    val failures = article.images.mapIndexed { index, image ->
       async(Dispatchers.IO) {
         permits.withPermit {
           ensureActive()
           val limit = synchronized(page) { minOf(IMAGE_LIMIT.toLong(), ARTICLE_LIMIT - size).toInt() }
-          if (limit <= 0) return@withPermit false
-          val bytes = try {
-            fetch(image.toHttpUrlOrNull() ?: return@withPermit false, limit) { _, body -> body.readByteArray() }
-          } catch (_: IOException) {
-            return@withPermit false
+          try {
+            val bytes = downloadImage(image, limit)
+            synchronized(page) {
+              if (size + bytes.size > ARTICLE_LIMIT) fail(R.string.download_article_limit)
+              size += bytes.size
+            }
+            File(directory, index.toString()).writeBytes(bytes)
+            null
+          } catch (e: DownloadFailure) {
+            ImageFailure(image.safeImageUrl(), e.issue, index)
           }
-          if (imageMimeType(bytes) == null) return@withPermit false
-          synchronized(page) {
-            if (size + bytes.size > ARTICLE_LIMIT) return@withPermit false
-            size += bytes.size
-          }
-          File(directory, index.toString()).writeBytes(bytes)
-          true
         }
       }
-    }.awaitAll()
-    DownloadedArticle(article.title, size, article.skippedImages || false in results)
+    }.awaitAll().filterNotNull()
+    DownloadedArticle(
+      article.title, size, article.images.size - failures.size,
+      failures + article.skippedImages.map { it.imageFailure() },
+    )
+  }
+
+  private fun downloadImage(image: String, limit: Int): ByteArray {
+    if (limit <= 0) fail(R.string.download_article_limit)
+    val url = image.toHttpUrlOrNull() ?: fail(R.string.download_image_no_url)
+    val limitError = if (limit < IMAGE_LIMIT) R.string.download_article_limit else R.string.download_image_limit
+    return fetch(url, limit, limitError) { response, body ->
+      val bytes = body.readByteArray()
+      if (imageMimeType(bytes) == null) {
+        fail(R.string.download_image_format, response.body.contentType()?.let { "${it.type}/${it.subtype}" })
+      }
+      bytes
+    }
   }
 }
 
