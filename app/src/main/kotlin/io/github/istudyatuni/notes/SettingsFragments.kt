@@ -36,6 +36,8 @@ import io.github.istudyatuni.notes.ui.settings.BackupSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.BackupSettingsViewModel
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsScreen
 import io.github.istudyatuni.notes.ui.settings.GroupSettingsViewModel
+import io.github.istudyatuni.notes.ui.settings.ManageArticlesScreen
+import io.github.istudyatuni.notes.ui.settings.ManageArticlesViewModel
 import io.github.istudyatuni.notes.ui.settings.SettingsScreen
 import io.github.istudyatuni.notes.ui.settings.TagOptionsScreen
 import io.github.istudyatuni.notes.ui.settings.TagSettingsScreen
@@ -100,8 +102,19 @@ class ArticleSettingsFragment : Fragment() {
       ArticleSettingsScreen(
         tabSize = tabSize,
         onTabSizeChange = repository::setArticleTabSize,
+        onManageArticles = { activity.openSection(ManageArticlesFragment::class.java) },
         onBack = activity::closeSection,
       )
+    }
+  }
+}
+
+class ManageArticlesFragment : Fragment() {
+  override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+    val activity = requireActivity() as SettingsActivity
+    val cache = (activity.application as NotesApplication).articles
+    return settingsContent(R.id.settings_manage_articles_body) {
+      ManageArticlesScreen(viewModel { ManageArticlesViewModel(cache) }, activity::closeSection)
     }
   }
 }

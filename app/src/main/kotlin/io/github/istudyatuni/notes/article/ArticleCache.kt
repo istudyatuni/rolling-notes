@@ -15,17 +15,26 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import uniffi.rolling_notes_ffi.SavedArticle
 import uniffi.rolling_notes_ffi.ArticlePreview as StoreArticlePreview
 
 internal class ArticleCache(
   private val session: StoreSession,
   val directory: File,
+  downloader: ArticleDownloader? = null,
   private val message: (Int) -> Unit,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-  private val downloader by lazy { ArticleDownloader() }
+  private val downloader by lazy { downloader ?: ArticleDownloader() }
+  // Limit whole articles as well as requests so a bulk refresh bounds the number
+  // of extracted pages and image queues held in memory.
+  private val downloadSlots = Semaphore(2)
+  val saved = session.observe { savedArticles() }
   private val active = MutableStateFlow<Set<Pair<Long, HttpUrl>>>(emptySet())
   val downloads = active.asStateFlow()
   private val pendingReports = MutableStateFlow<List<DownloadReport>>(emptyList())
@@ -35,39 +44,36 @@ internal class ArticleCache(
     pendingReports.value -= report
   }
 
-  fun download(note: Note, url: HttpUrl, previous: ArticlePreview? = null) {
-    val key = note.id to url
+  fun download(note: Note, url: HttpUrl, previous: ArticlePreview? = null) =
+    download(note.id, note.text, url, previous?.uuid, previous?.storedUrl ?: url.toString())
+
+  fun refresh(articles: List<SavedArticle>) {
+    for (article in articles) {
+      val stored = article.preview
+      val url = stored.url.toHttpUrlOrNull()
+      if (url == null) {
+        pendingReports.value += DownloadReport(stored.url.safeImageUrl(), DownloadIssue(R.string.download_bad_url))
+        continue
+      }
+      download(article.noteId, article.noteText, url, stored.uuid, stored.url)
+    }
+  }
+
+  private fun download(noteId: Long, text: String, url: HttpUrl, previous: String?, storedUrl: String) {
+    val key = noteId to url
     if (key in active.value) return
     active.value += key
     val generation = session.restoreGeneration
     scope.launch {
       try {
-        val article = withContext(Dispatchers.IO) {
-          val staging = File(directory, "staging")
-          Files.createDirectories(staging.toPath())
-          val temp = Files.createTempDirectory(staging.toPath(), "download").toFile()
-          try {
+        val article = downloadSlots.withPermit {
+          stage { temp ->
             val result = downloader.download(url, temp)
-            val uuid = UUID.randomUUID().toString()
-            val target = File(directory, uuid)
             val stored = StoreArticlePreview(
-              uuid, previous?.storedUrl ?: url.toString(), result.title, result.size, result.hadDownloadErrors,
+              UUID.randomUUID().toString(), storedUrl, result.title, result.size, result.hadDownloadErrors,
             )
-            session.write {
-              if (generation != session.restoreGeneration) {
-                throw DownloadFailure(DownloadIssue(R.string.download_restored))
-              }
-              Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-              try {
-                saveArticle(note.id, note.text, previous?.uuid, stored)
-              } catch (e: Exception) {
-                target.deleteRecursively()
-                throw e
-              }
-            }
+            publish(temp, noteId, text, previous, stored, generation)
             result
-          } finally {
-            temp.deleteRecursively()
           }
         }
         if (article.hadDownloadErrors) {
@@ -83,10 +89,62 @@ internal class ArticleCache(
     }
   }
 
-  fun delete(article: ArticlePreview) {
+  suspend fun <T> stage(block: suspend (File) -> T): T = withContext(Dispatchers.IO) {
+    val staging = Files.createDirectories(File(directory, "staging").toPath())
+    val temp = Files.createTempDirectory(staging, "article").toFile()
+    try {
+      block(temp)
+    } finally {
+      temp.deleteRecursively()
+    }
+  }
+
+  // Publish a complete new version. saveArticle checks that the note and the
+  // previous article still match, then removes the old directory after commit.
+  private suspend fun publish(
+    temp: File, noteId: Long, text: String, previous: String?, stored: StoreArticlePreview, generation: Long,
+  ) {
+    session.write {
+      if (generation != session.restoreGeneration) throw DownloadFailure(DownloadIssue(R.string.download_restored))
+      val target = File(directory, stored.uuid)
+      Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+      try {
+        saveArticle(noteId, text, previous, stored)
+      } catch (e: Exception) {
+        target.deleteRecursively()
+        throw e
+      }
+    }
+  }
+
+  suspend fun replaceImages(article: SavedArticle, replacements: Map<String, File>) {
+    if (replacements.isEmpty()) return
+    val generation = session.restoreGeneration
+    val previous = article.preview
+    stage { temp ->
+      val original = File(directory, previous.uuid)
+      val files = checkNotNull(original.listFiles())
+      check(files.sumOf { it.length() } == previous.sizeBytes)
+      check(replacements.all { (name, replacement) ->
+        name.toIntOrNull() != null && replacement.length() in 1 until File(original, name).length()
+      })
+      var size = 0L
+      for (file in files) {
+        val source = replacements[file.name] ?: file
+        size += source.copyTo(File(temp, file.name)).length()
+      }
+      check(size < previous.sizeBytes)
+      val stored = previous.copy(uuid = UUID.randomUUID().toString(), sizeBytes = size)
+      publish(temp, article.noteId, article.noteText, previous.uuid, stored, generation)
+    }
+  }
+
+  fun delete(article: ArticlePreview) = delete(listOf(article.uuid))
+
+  fun delete(uuids: List<String>) {
     scope.launch {
       try {
-        session.write { deleteArticles(listOf(article.uuid)) }
+        session.write { deleteArticles(uuids) }
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {

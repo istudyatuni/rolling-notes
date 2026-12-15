@@ -16,7 +16,7 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::sync::Arc;
 
-pub use articles::ArticlePreview;
+pub use articles::{ArticlePreview, SavedArticle};
 pub use audio_deletion::AudioDeletion;
 pub use backup::{BackupFormat, BackupValidator};
 pub use groups::GroupDeletionResult;

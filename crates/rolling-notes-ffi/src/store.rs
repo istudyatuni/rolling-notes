@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
     self, ArticlePreview, BackupFormat, DraftIntent, Group as StoreGroup, GroupDeletionResult,
-    InterruptedRecording, NewTag, Tag as StoreTag, TagFilter, TagUsage, VoiceDraft,
+    InterruptedRecording, NewTag, SavedArticle, Tag as StoreTag, TagFilter, TagUsage, VoiceDraft,
 };
 
 #[derive(Debug, uniffi::Error)]
@@ -162,6 +162,14 @@ pub struct ArticlePreview {
     pub had_download_errors: bool,
 }
 
+#[uniffi::remote(Record)]
+pub struct SavedArticle {
+    pub preview: ArticlePreview,
+    pub note_id: i64,
+    pub note_text: String,
+    pub group_name: Option<String>,
+}
+
 #[derive(uniffi::Record)]
 pub struct StoreNote {
     pub id: i64,
@@ -299,6 +307,10 @@ impl NotesStore {
 
     pub fn delete_articles(&self, uuids: Vec<String>) -> Result<()> {
         Ok(lock(&self.0)?.delete_articles(&uuids)?)
+    }
+
+    pub fn saved_articles(&self) -> Result<Vec<SavedArticle>> {
+        Ok(lock(&self.0)?.saved_articles()?)
     }
 
     pub fn tags(&self) -> Result<Vec<TagUsage>> {

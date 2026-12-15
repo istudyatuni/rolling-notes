@@ -16,6 +16,24 @@ pub struct ArticlePreview {
     pub had_download_errors: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedArticle {
+    pub preview: ArticlePreview,
+    pub note_id: i64,
+    pub note_text: String,
+    pub group_name: Option<String>,
+}
+
+fn read_preview(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArticlePreview> {
+    Ok(ArticlePreview {
+        uuid: row.get(0)?,
+        url: row.get(1)?,
+        title: row.get(2)?,
+        size_bytes: row.get(3)?,
+        had_download_errors: row.get(4)?,
+    })
+}
+
 impl NotesStore {
     pub fn has_articles(&self) -> Result<bool> {
         Ok(self.articles.is_some()
@@ -178,13 +196,29 @@ impl NotesStore {
              FROM cache.articles WHERE noteId = ?1 ORDER BY rowid",
         )?;
         Ok(stmt
-            .query_map([id], |r| {
-                Ok(ArticlePreview {
-                    uuid: r.get(0)?,
-                    url: r.get(1)?,
-                    title: r.get(2)?,
-                    size_bytes: r.get(3)?,
-                    had_download_errors: r.get(4)?,
+            .query_map([id], read_preview)?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn saved_articles(&self) -> Result<Vec<SavedArticle>> {
+        if self.articles.is_none() {
+            return Ok(vec![]);
+        }
+        let mut stmt = self.connection.prepare_cached(
+            "SELECT a.uuid, a.url, a.title, a.sizeBytes, a.hadDownloadErrors, n.id, n.text, g.name
+             FROM cache.articles AS a
+             JOIN main.notes AS n ON n.id = a.noteId
+             LEFT JOIN main.notes AS parent ON parent.id = n.parentId
+             JOIN main.note_groups AS g ON g.id = coalesce(n.groupId, parent.groupId)
+             ORDER BY a.sizeBytes DESC, a.rowid",
+        )?;
+        Ok(stmt
+            .query_map([], |row| {
+                Ok(SavedArticle {
+                    preview: read_preview(row)?,
+                    note_id: row.get(5)?,
+                    note_text: row.get(6)?,
+                    group_name: row.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)

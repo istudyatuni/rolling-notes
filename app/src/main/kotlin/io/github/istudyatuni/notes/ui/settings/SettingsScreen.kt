@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
@@ -120,7 +121,12 @@ internal fun TagOptionsScreen(
 }
 
 @Composable
-internal fun ArticleSettingsScreen(tabSize: Int, onTabSizeChange: (Int) -> Unit, onBack: () -> Unit) {
+internal fun ArticleSettingsScreen(
+  tabSize: Int,
+  onTabSizeChange: (Int) -> Unit,
+  onManageArticles: () -> Unit,
+  onBack: () -> Unit,
+) {
   UpdateSettingsToolbar(R.string.article_settings, onBack)
   var expanded by remember { mutableStateOf(false) }
   SettingsList {
@@ -152,6 +158,7 @@ internal fun ArticleSettingsScreen(tabSize: Int, onTabSizeChange: (Int) -> Unit,
         }
       },
     )
+    SettingsItem(title = R.string.manage_articles, icon = Icons.Filled.LibraryBooks, onClick = onManageArticles)
   }
 }
 

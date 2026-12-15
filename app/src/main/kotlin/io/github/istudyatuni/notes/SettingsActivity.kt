@@ -69,7 +69,8 @@ class SettingsActivity : FragmentActivity() {
     if (openingSection || manager.isStateSaved) return
     val current = manager.findFragmentById(R.id.settings_content)
     if (current !is SettingsRootFragment &&
-      !(current is TagOptionsFragment && section == TagSettingsFragment::class.java)
+      !(current is TagOptionsFragment && section == TagSettingsFragment::class.java) &&
+      !(current is ArticleSettingsFragment && section == ManageArticlesFragment::class.java)
     ) return
 
     openingSection = true
