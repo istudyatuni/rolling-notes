@@ -299,6 +299,7 @@ private fun readerHtml(title: String, body: String, colors: ColorScheme, tabSize
   <html><head><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <style>
     body { margin: auto; padding: 8px 20px 48px; max-width: 42em; color: ${colors.onBackground.css()};
            font: 18px/1.6 sans-serif; overflow-wrap: anywhere }

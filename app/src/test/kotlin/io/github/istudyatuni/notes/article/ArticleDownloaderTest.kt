@@ -103,6 +103,49 @@ class ArticleDownloaderTest {
   }
 
   @Test
+  fun cachesBothPictureThemesAndUsesTheSurvivingVariantIfOneFails() {
+    val content = """
+      <article><p>${"A paragraph about diagrams. ".repeat(45)}</p>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="/assets/dark.svg" type="image/svg+xml">
+          <img src="/assets/light.svg" alt="First, compute all the work." width="1280" height="470" loading="lazy">
+        </picture>
+      </article>
+    """.trimIndent()
+    for (missing in listOf(null, "/assets/light.svg", "/assets/dark.svg")) {
+      val directory = folder.newFolder()
+      val client = OkHttpClient.Builder().addInterceptor { chain ->
+        val request = chain.request()
+        val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Test")
+        when (val path = request.url.encodedPath) {
+          "/read" -> response.code(200).body(content.toResponseBody("text/html".toMediaType()))
+          missing -> response.code(404).body("".toResponseBody())
+          else -> response.code(200).body("<svg><title>$path</title></svg>".toResponseBody("image/svg+xml".toMediaType()))
+        }.build()
+      }.build()
+      val result = runBlocking {
+        ArticleDownloader(client).download("https://example.org/read".toHttpUrl(), directory)
+      }
+      val html = File(directory, "article.html").readText()
+      assertEquals(directory.listFiles()!!.sumOf { it.length() }, result.size)
+      assertTrue(html.contains("""alt="First, compute all the work.">"""))
+      if (missing == null) {
+        assertEquals(2, result.savedImages)
+        assertTrue(result.failedImages.isEmpty())
+        assertTrue(html.contains("""<source media="(prefers-color-scheme: dark)" srcset="images/1">"""))
+        assertTrue(File(directory, "0").readText().contains("/assets/light.svg"))
+        assertTrue(File(directory, "1").readText().contains("/assets/dark.svg"))
+      } else {
+        assertEquals(1, result.savedImages)
+        assertEquals("https://example.org$missing", result.failedImages.single().source)
+        assertFalse(html.contains("<source"))
+      }
+      val fallback = if (missing == "/assets/light.svg") 1 else 0
+      assertTrue(html.contains("""<img src="images/$fallback""""))
+    }
+  }
+
+  @Test
   fun reportsEachFailedImageIncludingOnesSkippedBeforeFetching() {
     val content = """
       <article><p>${"A paragraph about photos. ".repeat(45)}</p>

@@ -3,6 +3,7 @@ package io.github.istudyatuni.notes
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -23,21 +24,34 @@ import org.junit.Test
 
 class OfflineArticleTest {
   @Test
-  fun rendersCachedSvgOffline() {
+  fun rendersCachedSvgForTheReaderTheme() {
+    checkPicture(android.R.style.Theme_Material_Light_NoActionBar, Color.RED)
+    checkPicture(android.R.style.Theme_Material_NoActionBar, Color.BLUE)
+  }
+
+  private fun checkPicture(theme: Int, expectedColor: Int) {
     val rendered = CountDownLatch(1)
     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
       lateinit var reader: WebView
       lateinit var directory: File
       scenario.onActivity { activity ->
         directory = Files.createTempDirectory(activity.cacheDir.toPath(), "article").toFile()
-        File(directory, "0").writeText("""
-          <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
-            <rect width="100" height="100" fill="#ff0000"/>
-          </svg>
-        """.trimIndent())
-        reader = WebView(activity)
+        for ((index, color) in listOf("#ff0000", "#0000ff").withIndex()) {
+          File(directory, index.toString()).writeText("""
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+              <rect width="100" height="100" fill="$color"/>
+            </svg>
+          """.trimIndent())
+        }
+        reader = WebView(ContextThemeWrapper(activity, theme))
         activity.setContentView(reader)
-        val html = """<body style="margin:0"><img src="images/0"></body>"""
+        val html = """
+          <meta name="color-scheme" content="light dark">
+          <body style="margin:0"><picture>
+            <source media="(prefers-color-scheme: dark)" srcset="images/1">
+            <img src="images/0" alt="">
+          </picture></body>
+        """.trimIndent()
         reader.loadOfflineArticle(directory, html, onReady = { view ->
           view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
             override fun onComplete(requestId: Long) = rendered.countDown()
@@ -49,7 +63,7 @@ class OfflineArticleTest {
         scenario.onActivity {
           val bitmap = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
           reader.draw(Canvas(bitmap))
-          assertEquals(Color.RED, bitmap.getPixel(10, 10))
+          assertEquals(expectedColor, bitmap.getPixel(10, 10))
         }
       } finally {
         scenario.onActivity {

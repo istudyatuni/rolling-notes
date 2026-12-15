@@ -57,7 +57,25 @@ pub enum ArticleImage {
     Svg { data: Vec<u8> },
 }
 
+fn picture_scheme(media: &str) -> Option<&'static str> {
+    let (key, value) = media
+        .trim()
+        .strip_prefix('(')?
+        .strip_suffix(')')?
+        .split_once(':')?;
+    if !key.trim().eq_ignore_ascii_case("prefers-color-scheme") {
+        return None;
+    }
+    ["dark", "light"]
+        .into_iter()
+        .find(|name| value.trim().eq_ignore_ascii_case(name))
+}
+
 impl ArticleImage {
+    fn from_node(img: NodeRef<'_>) -> Self {
+        Self::from_img(&img.attr_or("src", ""), &img.attr_or("srcset", ""))
+    }
+
     fn from_img(src: &str, srcset: &str) -> Self {
         let url = std::iter::once(src)
             .chain(
@@ -69,7 +87,12 @@ impl ArticleImage {
         if let Some(url) = url {
             return Self::Url { url: url.into() };
         }
-        if let Ok(data) = DataUrl::process(src)
+        let embedded = if src.is_empty() {
+            srcset.split_whitespace().next().unwrap_or_default()
+        } else {
+            src
+        };
+        if let Ok(data) = DataUrl::process(embedded)
             && data.mime_type().matches("image", "svg+xml")
         {
             return Self::Svg {
@@ -148,6 +171,7 @@ fn container_tag(tag: &str) -> bool {
         "ol",
         "li",
         "figure",
+        "picture",
         "figcaption",
         "em",
         "i",
@@ -186,6 +210,15 @@ pub(crate) fn valid_saved_html(html: &str) -> bool {
             .and_then(|s| s.strip_suffix('"'))
         {
             return web_url(href) && !href.contains('"');
+        }
+        if let Some(source) = tag.strip_prefix("source media=\"(prefers-color-scheme: ") {
+            return source
+                .strip_suffix('"')
+                .and_then(|s| s.split_once(")\" srcset=\"images/"))
+                .is_some_and(|(scheme, index)| {
+                    matches!(scheme, "dark" | "light")
+                        && index.parse::<u8>().is_ok_and(|i| i < MAX_IMAGES)
+                });
         }
         if let Some((index, alt)) = tag
             .strip_prefix("img src=\"images/")
@@ -227,6 +260,71 @@ impl ExtractedArticle {
         Ok(self.images.len() - 1)
     }
 
+    fn add_image(&mut self, image: ArticleImage, alt: &str) -> Option<usize> {
+        match self.image_index(image, alt) {
+            Ok(index) => Some(index),
+            Err(skipped) => {
+                self.skipped_images.push(skipped);
+                None
+            }
+        }
+    }
+
+    fn render_image(&mut self, index: Option<usize>, alt: &str) {
+        if let Some(i) = index {
+            write!(
+                self.html,
+                r#"<img src="images/{i}" alt="{}">"#,
+                encode_double_quoted_attribute(alt)
+            )
+            .unwrap();
+        } else {
+            self.html.push_str(&encode_text(alt));
+        }
+    }
+
+    fn render_picture(&mut self, picture: NodeRef<'_>) -> bool {
+        let mut sources = Vec::new();
+        let mut fallback_image = None;
+        for node in picture.children_it(false) {
+            if node.has_name("img") {
+                fallback_image = Some(node);
+                break;
+            }
+            if node.has_name("source")
+                && let Some(scheme) = picture_scheme(&node.attr_or("media", ""))
+                && !sources.iter().any(|(name, _)| *name == scheme)
+                && let Some(srcset) = node.attr("srcset")
+            {
+                sources.push((scheme, ArticleImage::from_img("", &srcset)));
+            }
+        }
+        let Some(img) = fallback_image else {
+            return false;
+        };
+        if sources.is_empty() {
+            return false;
+        }
+
+        // Reserve the ordinary image first so it survives the per-article limit.
+        let alt = img.attr_or("alt", "");
+        let mut fallback = self.add_image(ArticleImage::from_node(img), &alt);
+        self.html.push_str("<picture>");
+        for (scheme, image) in sources {
+            if let Some(i) = self.add_image(image, &alt) {
+                fallback.get_or_insert(i);
+                write!(
+                    self.html,
+                    r#"<source media="(prefers-color-scheme: {scheme})" srcset="images/{i}">"#
+                )
+                .unwrap();
+            }
+        }
+        self.render_image(fallback, &alt);
+        self.html.push_str("</picture>");
+        true
+    }
+
     // Readability chooses the content, but its DOM still includes untrusted markup.
     // Rebuild a small set of elements, never copying raw HTML or remote image sources.
     fn render(&mut self, node: NodeRef<'_>, depth: usize) {
@@ -240,6 +338,8 @@ impl ExtractedArticle {
         let Some(name) = node.node_name() else { return };
         let tag = match name.as_ref() {
             "script" | "style" | "noscript" | "iframe" | "object" | "template" => return,
+            "picture" if self.render_picture(node) => return,
+            "picture" => "",
             "img" | "svg" => {
                 let (image, alt) = if name.as_ref() == "svg" {
                     // Keep SVG markup out of the reader document, even for inline drawings.
@@ -255,24 +355,10 @@ impl ExtractedArticle {
                     let data = svg.into_bytes();
                     (ArticleImage::Svg { data }, node.attr_or("aria-label", ""))
                 } else {
-                    let image = ArticleImage::from_img(
-                        &node.attr_or("src", ""),
-                        &node.attr_or("srcset", ""),
-                    );
-                    (image, node.attr_or("alt", ""))
+                    (ArticleImage::from_node(node), node.attr_or("alt", ""))
                 };
-                match self.image_index(image, &alt) {
-                    Ok(i) => write!(
-                        self.html,
-                        r#"<img src="images/{i}" alt="{}">"#,
-                        encode_double_quoted_attribute(&alt)
-                    )
-                    .unwrap(),
-                    Err(skipped) => {
-                        self.skipped_images.push(skipped);
-                        self.html.push_str(&encode_text(&alt));
-                    }
-                }
+                let index = self.add_image(image, &alt);
+                self.render_image(index, &alt);
                 return;
             }
             "br" | "hr" => {
@@ -314,6 +400,51 @@ mod tests {
 
     fn url(value: &str) -> ArticleImage {
         ArticleImage::Url { url: value.into() }
+    }
+
+    #[test]
+    fn keeps_local_theme_sources_and_the_fallback_in_pictures() {
+        let html = format!(
+            r#"<article><p>{}</p>
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="/assets/dark.svg" type="image/svg+xml">
+              <img src="/assets/light.svg" alt="First, compute all the work." width="1280" loading="lazy">
+            </picture>
+            <picture>
+              <source media="(PREFERS-COLOR-SCHEME:light)" srcset="/assets/light.svg 1x, /large.svg 2x">
+              <source media="(min-width: 600px)" srcset="/wide.svg">
+              <source media="(prefers-color-scheme: dark)" srcset="/assets/dark.svg" onerror="evil()">
+              <img src="/other.png" alt="&quot; &amp;">
+            </picture></article>"#,
+            "Real article, with words. ".repeat(45)
+        );
+        let result = extract(html, "https://example.com/post").unwrap();
+        assert_eq!(
+            result.images,
+            [
+                url("https://example.com/assets/light.svg"),
+                url("https://example.com/assets/dark.svg"),
+                url("https://example.com/other.png"),
+            ]
+        );
+        assert!(result.skipped_images.is_empty());
+        assert!(valid_saved_html(&result.html));
+        assert!(result.html.contains(r#"<picture><source media="(prefers-color-scheme: dark)" srcset="images/1"><img src="images/0" alt="First, compute all the work."></picture>"#));
+        assert!(
+            result
+                .html
+                .contains(r#"<source media="(prefers-color-scheme: light)" srcset="images/0">"#)
+        );
+        assert!(!result.html.contains("evil"));
+        assert!(!valid_saved_html(
+            &result.html.replace("images/1", "https://example.org/a")
+        ));
+        assert!(!valid_saved_html(
+            &result.html.replace("images/1", "images/60")
+        ));
+        assert!(!valid_saved_html(
+            &result.html.replace("dark", "dark\" onerror=\"bad")
+        ));
     }
 
     #[test]

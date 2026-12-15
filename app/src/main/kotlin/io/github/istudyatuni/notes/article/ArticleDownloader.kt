@@ -144,6 +144,14 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
         }
       }
     }.awaitAll().filterNotNull()
+    if (failures.isNotEmpty() && "<picture>" in article.html) {
+      val repaired = repairPictures(article.html, failures.mapNotNull { it.index }.toSet())
+      if (repaired != article.html) {
+        val originalSize = page.length()
+        page.writeText(repaired)
+        size += page.length() - originalSize
+      }
+    }
     DownloadedArticle(
       article.title, size, article.images.size - failures.size,
       failures + article.skippedImages.map { it.imageFailure() },
@@ -172,6 +180,21 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
       }
     }
   }
+}
+
+// WebView won't retry the fallback after a selected source fails to load.
+// Match only the local picture prefix produced by the article renderer.
+private val picture = Regex("""<picture>((?:<source [^>]+>){1,2})<img src="images/([0-9]+)"""")
+private val pictureSource = Regex("""<source [^>]+ srcset="images/([0-9]+)">""")
+
+private fun repairPictures(html: String, missing: Set<Int>): String = picture.replace(html) { match ->
+  val (sources, fallback) = match.destructured
+  val available = pictureSource.findAll(sources).filter { it.groupValues[1].toInt() !in missing }.toList()
+  val replacement = if (fallback.toInt() in missing && available.isNotEmpty()) {
+    available.first().groupValues[1]
+  } else fallback
+  val remaining = available.filter { it.groupValues[1] != replacement }.joinToString("") { it.value }
+  """<picture>$remaining<img src="images/$replacement""""
 }
 
 // A backup can supply arbitrary bytes. Check SVGs again before serving them,
