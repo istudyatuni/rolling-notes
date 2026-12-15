@@ -7,6 +7,10 @@ use std::fmt::Write;
 
 pub(crate) const MAX_IMAGES: u8 = 60;
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
+const SVG_NODE_LIMIT: u32 = 100_000;
+// roxmltree reserves one slot per '<' or '=' before applying its node limit.
+// Allow two tags and two attributes per node on average, including dense charts.
+const SVG_RESERVATION_LIMIT: usize = 4 * SVG_NODE_LIMIT as usize;
 
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum SvgError {
@@ -26,12 +30,8 @@ pub enum SvgError {
     EntityDeclaration,
     #[error("processing instructions are not supported")]
     ProcessingInstruction,
-    #[error("script element")]
-    Script,
     #[error("foreignObject element")]
     ForeignObject,
-    #[error("event handler {attribute}")]
-    EventHandler { attribute: String },
     #[error("external reference in {element}")]
     ExternalReference { element: String },
 }
@@ -64,13 +64,16 @@ pub fn prepare_svg(data: &[u8]) -> Result<Vec<u8>, SvgError> {
     if !text.starts_with('<') {
         return Err(SvgError::InvalidRoot);
     }
-    // roxmltree estimates allocation sizes by counting '<' and '='.
-    if text.matches(['<', '=']).count() > 200_000 {
+    if text
+        .matches(['<', '='])
+        .nth(SVG_RESERVATION_LIMIT)
+        .is_some()
+    {
         return Err(SvgError::ComplexityLimit);
     }
     let options = roxmltree::ParsingOptions {
         allow_dtd: !text.contains("<!ENTITY"),
-        nodes_limit: 100_000,
+        nodes_limit: SVG_NODE_LIMIT,
         ..Default::default()
     };
     let doc = roxmltree::Document::parse_with_options(text, options)?;
@@ -81,15 +84,33 @@ pub fn prepare_svg(data: &[u8]) -> Result<Vec<u8>, SvgError> {
     if !matches!(root.tag_name().namespace(), None | Some(SVG_NS)) {
         return Err(SvgError::InvalidNamespace);
     }
+    // Copy the original XML in document order, omitting whole script subtrees
+    // and event attributes. Preserve namespaces, text, paths and internal links.
+    let mut output = String::with_capacity(root.range().len());
+    let mut cursor = root.range().start;
     for node in root.descendants() {
+        if node.range().start < cursor {
+            continue;
+        }
         if node.is_pi() {
             return Err(SvgError::ProcessingInstruction);
         }
         let element = node.tag_name().name();
-        match element {
-            "script" => return Err(SvgError::Script),
-            "foreignObject" => return Err(SvgError::ForeignObject),
-            _ => {}
+        if element.eq_ignore_ascii_case("script") {
+            output.push_str(&text[cursor..node.range().start]);
+            cursor = node.range().end;
+            continue;
+        }
+        if element == "foreignObject" {
+            return Err(SvgError::ForeignObject);
+        }
+        if node == root && root.tag_name().namespace().is_none() {
+            // Inline HTML SVGs inherit their namespace from the HTML parser.
+            if !text[cursor..].starts_with("<svg") {
+                return Err(SvgError::InvalidRoot);
+            }
+            write!(output, r#"<svg xmlns="{SVG_NS}""#).unwrap();
+            cursor += "<svg".len();
         }
         for attr in node.attributes() {
             if attr
@@ -97,9 +118,8 @@ pub fn prepare_svg(data: &[u8]) -> Result<Vec<u8>, SvgError> {
                 .get(..2)
                 .is_some_and(|s| s.eq_ignore_ascii_case("on"))
             {
-                return Err(SvgError::EventHandler {
-                    attribute: attr.name().chars().take(80).collect(),
-                });
+                output.push_str(&text[cursor..attr.range().start]);
+                cursor = attr.range().end;
             }
             if attr.name() == "href" && !attr.value().starts_with('#') {
                 return Err(SvgError::ExternalReference {
@@ -108,13 +128,8 @@ pub fn prepare_svg(data: &[u8]) -> Result<Vec<u8>, SvgError> {
             }
         }
     }
-    let svg = &text[root.range()];
-    if root.tag_name().namespace().is_none() {
-        // Inline HTML SVGs inherit their namespace from the HTML parser.
-        let rest = svg.strip_prefix("<svg").ok_or(SvgError::InvalidRoot)?;
-        return Ok(format!(r#"<svg xmlns="{SVG_NS}"{rest}"#).into_bytes());
-    }
-    Ok(svg.as_bytes().to_vec())
+    output.push_str(&text[cursor..root.range().end]);
+    Ok(output.into_bytes())
 }
 
 #[derive(Debug, PartialEq)]
@@ -810,11 +825,51 @@ mod tests {
     }
 
     #[test]
+    fn keeps_static_svg_content_and_strips_scripts_and_handlers() {
+        let input = r##"<?xml version="1.0"?><svg onload="init(evt)" width="500" xmlns:s="http://www.w3.org/2000/svg">
+          <style>.frame {fill: red}</style>
+          <script><![CDATA[if (x < y) alert(x);]]></script>
+          <g id="frame" onClick='run()' onmouseover = "run()" class="frame">
+            <s:script href="remote.js"><script/><image href="skip"/></s:script>
+            <title>График</title><rect width="100" height="25"/>
+          </g>
+          <use href="#frame" onfocus="run()"/><script/>
+        </svg>"##;
+        let bytes = prepare_svg(input.as_bytes()).unwrap();
+        let svg = std::str::from_utf8(&bytes).unwrap();
+        let doc = roxmltree::Document::parse(svg).unwrap();
+        assert_eq!(doc.root_element().tag_name().namespace(), Some(SVG_NS));
+        assert_eq!(doc.root_element().attribute("width"), Some("500"));
+        assert!(svg.contains(r#"<title>График</title><rect width="100" height="25"/>"#));
+        assert!(svg.contains(r##"href="#frame""##));
+        assert!(svg.contains("<style>.frame {fill: red}</style>"));
+        for removed in ["script", "init(", "alert(", "run()", "remote.js", "skip"] {
+            assert!(!svg.contains(removed));
+        }
+        assert_eq!(prepare_svg(&bytes).unwrap(), bytes);
+    }
+
+    #[test]
+    fn accepts_dense_charts_but_bounds_nodes_and_initial_reservations() {
+        let frame = r#"<g><title>Frame</title><rect x="1" y="1" width="1" height="2" fill="red"/><text x="1" y="2"/></g>"#;
+        let chart = format!("<svg>{}</svg>", frame.repeat(19_000));
+        assert!(prepare_svg(chart.as_bytes()).is_ok());
+        let too_many = format!("<svg>{}</svg>", "<g/>".repeat(SVG_NODE_LIMIT as usize));
+        assert_eq!(
+            prepare_svg(too_many.as_bytes()),
+            Err(SvgError::ComplexityLimit)
+        );
+        assert_eq!(
+            prepare_svg(&vec![b'<'; SVG_RESERVATION_LIMIT + 1]),
+            Err(SvgError::ComplexityLimit)
+        );
+    }
+
+    #[test]
     fn reports_the_specific_svg_rejection_without_attribute_values() {
         use SvgError::*;
         assert_eq!(prepare_svg(b""), Err(Empty));
         assert_eq!(prepare_svg(&[0xff]), Err(InvalidEncoding));
-        assert_eq!(prepare_svg(&vec![b'<'; 200_001]), Err(ComplexityLimit));
         for invalid in ["<svg>", "<svg/><svg/>"] {
             assert!(
                 matches!(prepare_svg(invalid.as_bytes()), Err(InvalidXml { detail }) if !detail.is_empty())
@@ -826,12 +881,9 @@ mod tests {
             ("<svg xmlns='urn:other'/>", InvalidNamespace),
             ("<svg xmlns=''/>", InvalidNamespace),
             (
-                "<svg onload='alert()'/>",
-                EventHandler {
-                    attribute: "onload".into(),
-                },
+                "<svg onload='init()'><script/><foreignObject/></svg>",
+                ForeignObject,
             ),
-            ("<svg><script/></svg>", Script),
             ("<svg><foreignObject/></svg>", ForeignObject),
             ("<svg><?test data?></svg>", ProcessingInstruction),
             (

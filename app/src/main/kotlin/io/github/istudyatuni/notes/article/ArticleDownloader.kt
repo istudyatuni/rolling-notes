@@ -231,9 +231,7 @@ private fun SvgException.imageIssue(type: String?): DownloadIssue {
     is SvgException.ComplexityLimit -> beforeRoot(R.string.download_svg_complexity)
     is SvgException.EntityDeclaration -> beforeRoot(R.string.download_svg_entity)
     is SvgException.ProcessingInstruction -> DownloadIssue(R.string.download_svg_instruction)
-    is SvgException.Script -> DownloadIssue(R.string.download_svg_script)
     is SvgException.ForeignObject -> DownloadIssue(R.string.download_svg_foreign_object)
-    is SvgException.EventHandler -> DownloadIssue(R.string.download_svg_event, attribute)
     is SvgException.ExternalReference -> DownloadIssue(R.string.download_svg_reference, "<$element href=…>")
   }
 }

@@ -72,7 +72,7 @@ class ArticleDownloaderTest {
         <img src="/diagram">
         <svg viewBox="0 0 10 10"><circle r="3"/></svg>
         <img src="data:image/svg+xml,%3Csvg%3E%3Crect/%3E%3C/svg%3E">
-        <img src="/invalid.svg">
+        <img src="/chart.svg">
       </article>
     """.trimIndent()
     val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -80,7 +80,8 @@ class ArticleDownloaderTest {
       val body = when (request.url.encodedPath) {
         "/read" -> content.toResponseBody("text/html".toMediaType())
         "/diagram" -> ("<?xml version='1.0'?>\n<!-- diagram -->" + svg).toResponseBody()
-        "/invalid.svg" -> "<svg onload='alert()'/>".toResponseBody("image/svg+xml".toMediaType())
+        "/chart.svg" -> "<svg onload='init()'><script>init()</script><text>Chart</text></svg>"
+          .toResponseBody("image/svg+xml".toMediaType())
         else -> error("Unexpected request")
       }
       Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("OK").code(200).body(body).build()
@@ -88,15 +89,15 @@ class ArticleDownloaderTest {
     val result = runBlocking {
       ArticleDownloader(client).download("https://example.org/read".toHttpUrl(), directory)
     }
-    assertEquals(3, result.savedImages)
-    val failure = result.failedImages.single()
-    assertEquals("https://example.org/invalid.svg", failure.source)
-    assertEquals(R.string.download_svg_event, failure.issue.reason)
-    assertEquals("onload", failure.issue.detail)
-    assertFalse(File(directory, "3").exists())
+    assertEquals(4, result.savedImages)
+    assertFalse(result.hadDownloadErrors)
+    val chart = File(directory, "3").readText()
+    assertFalse(chart.contains("onload"))
+    assertFalse(chart.contains("script"))
+    assertFalse(chart.contains("init()"))
     assertEquals(directory.listFiles()!!.sumOf { it.length() }, result.size)
     assertFalse(File(directory, "article.html").readText().contains("<svg"))
-    for ((index, element) in listOf("<path", "<circle", "<rect").withIndex()) {
+    for ((index, element) in listOf("<path", "<circle", "<rect", "<text>Chart</text>").withIndex()) {
       val (type, stream) = requireNotNull(openArticleImage(File(directory, index.toString())))
       assertEquals("image/svg+xml", type)
       val text = stream.bufferedReader().use { it.readText() }
@@ -111,7 +112,7 @@ class ArticleDownloaderTest {
     val directory = folder.newFolder()
     val content = """
       <article><p>${"A paragraph about diagrams. ".repeat(45)}</p>
-        <img src="data:image/svg+xml,%3Csvg%3E%3Cscript/%3E%3C/svg%3E">
+        <img src="data:image/svg+xml,%3Csvg%3E%3Cscript/%3E%3Crect/%3E%3C/svg%3E">
         <img src="data:image/svg+xml,%3Csvg%3E%3Cimage%20href='https://example.org/private'/%3E%3C/svg%3E">
         <img src="/broken.svg">
         <img src="/widget.svg">
@@ -130,16 +131,18 @@ class ArticleDownloaderTest {
     val failures = runBlocking {
       ArticleDownloader(client).download("https://example.org/read".toHttpUrl(), directory)
     }.failedImages
+    val embedded = File(directory, "0").readText()
+    assertTrue(embedded.contains("<rect/>"))
+    assertFalse(embedded.contains("script"))
     assertEquals(
-      listOf(R.string.download_svg_script, R.string.download_svg_reference,
-        R.string.download_svg_xml, R.string.download_svg_foreign_object),
+      listOf(R.string.download_svg_reference, R.string.download_svg_xml, R.string.download_svg_foreign_object),
       failures.map { it.issue.reason },
     )
-    assertEquals(listOf(null, null, "https://example.org/broken.svg", "https://example.org/widget.svg"),
+    assertEquals(listOf(null, "https://example.org/broken.svg", "https://example.org/widget.svg"),
       failures.map { it.source })
-    assertEquals("<image href=…>", failures[1].issue.detail)
-    assertTrue(failures[2].issue.detail.orEmpty().contains("1:"))
-    val invalidCache = File(directory, "0").apply { writeText("<svg><script/></svg>") }
+    assertEquals("<image href=…>", failures[0].issue.detail)
+    assertTrue(failures[1].issue.detail.orEmpty().contains("1:"))
+    val invalidCache = File(directory, "1").apply { writeText("<svg><script/><foreignObject/></svg>") }
     assertEquals(null, openArticleImage(invalidCache))
   }
 
@@ -307,7 +310,19 @@ class ArticleDownloaderTest {
     }
     assertTrue(publicAddress(InetAddress.getByName("8.8.8.8")))
     val image = folder.newFile()
-    image.writeText("<svg onload='alert()'/>")
+    image.writeText("<svg><image href='https://example.org'/></svg>")
     assertEquals(null, openArticleImage(image))
+  }
+
+  @Test
+  fun stripsActiveContentWhenReadingAnImportedSvg() {
+    val image = folder.newFile()
+    image.writeText("<svg onload='init()'><script>init()</script><rect onclick='run()' width='1'/></svg>")
+    val (_, stream) = requireNotNull(openArticleImage(image))
+    val markup = stream.bufferedReader().use { it.readText() }
+    assertTrue(markup.contains("width='1'"))
+    for (removed in listOf("script", "onload", "onclick", "init()", "run()")) {
+      assertFalse(markup.contains(removed))
+    }
   }
 }

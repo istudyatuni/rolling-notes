@@ -310,9 +310,7 @@
     <string name="download_svg_complexity">Структура SVG превышает допустимую сложность для разбора XML.</string>
     <string name="download_svg_entity">В SVG объявлены неподдерживаемые XML-сущности.</string>
     <string name="download_svg_instruction">В SVG найдена неподдерживаемая инструкция обработки XML.</string>
-    <string name="download_svg_script">В SVG найден запрещённый элемент &lt;script&gt;.</string>
     <string name="download_svg_foreign_object">В SVG найден неподдерживаемый элемент &lt;foreignObject&gt;.</string>
-    <string name="download_svg_event">В SVG найден запрещённый обработчик события.</string>
     <string name="download_svg_reference">Ссылка в SVG ведёт за пределы изображения. Поддерживаются только ссылки, начинающиеся с #.</string>
     <string name="download_image_no_url">У изображения нет подходящего адреса HTTP или HTTPS.</string>
     <string name="download_image_long_url">Адрес изображения длиннее 8192 байт.</string>

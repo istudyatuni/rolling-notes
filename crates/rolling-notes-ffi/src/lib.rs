@@ -20,9 +20,7 @@ pub enum SvgError {
     ComplexityLimit,
     EntityDeclaration,
     ProcessingInstruction,
-    Script,
     ForeignObject,
-    EventHandler { attribute: String },
     ExternalReference { element: String },
 }
 
