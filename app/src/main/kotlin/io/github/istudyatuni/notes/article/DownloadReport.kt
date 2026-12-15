@@ -28,7 +28,9 @@ internal data class DownloadedArticle(
   val size: Long,
   val savedImages: Int,
   val failedImages: List<ImageFailure>,
-)
+) {
+  val hadDownloadErrors: Boolean get() = failedImages.isNotEmpty()
+}
 
 internal class DownloadReport(
   val url: String,

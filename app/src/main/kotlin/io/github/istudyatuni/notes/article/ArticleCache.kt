@@ -50,7 +50,9 @@ internal class ArticleCache(
             val result = downloader.download(url, temp)
             val uuid = UUID.randomUUID().toString()
             val target = File(directory, uuid)
-            val stored = StoreArticlePreview(uuid, previous?.storedUrl ?: url.toString(), result.title, result.size)
+            val stored = StoreArticlePreview(
+              uuid, previous?.storedUrl ?: url.toString(), result.title, result.size, result.hadDownloadErrors,
+            )
             session.write {
               if (generation != session.restoreGeneration) {
                 throw DownloadFailure(DownloadIssue(R.string.download_restored))
@@ -68,7 +70,7 @@ internal class ArticleCache(
             temp.deleteRecursively()
           }
         }
-        if (article.failedImages.isNotEmpty()) {
+        if (article.hadDownloadErrors) {
           pendingReports.value += DownloadReport(url.displayUrl(), article = article)
         }
       } catch (e: CancellationException) {

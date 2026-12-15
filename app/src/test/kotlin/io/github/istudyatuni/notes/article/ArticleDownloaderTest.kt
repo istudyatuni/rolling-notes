@@ -51,6 +51,7 @@ class ArticleDownloaderTest {
     val page = File(directory, "article.html")
     assertEquals("Статья для чтения", result.title)
     assertEquals(1, result.savedImages)
+    assertTrue(result.hadDownloadErrors)
     val failure = result.failedImages.single()
     assertEquals(1, failure.index)
     assertEquals("https://example.org/missing", failure.source)
@@ -128,6 +129,7 @@ class ArticleDownloaderTest {
       ArticleDownloader(client).download("https://example.org/read".toHttpUrl(), directory)
     }
     assertTrue(result.failedImages.isEmpty())
+    assertFalse(result.hadDownloadErrors)
     assertEquals(2, result.savedImages)
     assertTrue(File(directory, "0").readText().contains("/default.svg"))
     assertTrue(File(directory, "1").readText().contains("/dark.svg"))

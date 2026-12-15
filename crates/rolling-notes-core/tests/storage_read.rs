@@ -159,6 +159,7 @@ fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
     assert_eq!(result.matched_ids, [10, 14]);
     assert_eq!(result.trees[1].note.id, 11);
     assert_eq!(result.trees[1].children[1].articles.len(), 2);
+    assert!(!result.trees[1].children[1].articles[0].had_download_errors);
     let hits = |query, day, filter| {
         store
             .search_notes(1, day, query, filter)

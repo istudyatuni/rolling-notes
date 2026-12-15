@@ -368,6 +368,7 @@ fn article_titles_follow_cache_changes_and_stay_out_of_backups_without_articles(
             title: "SecretArticle".into(),
             url: "https://example.org".into(),
             size_bytes: 6,
+            had_download_errors: true,
         }
     };
     let article = write();
@@ -386,17 +387,20 @@ fn article_titles_follow_cache_changes_and_stay_out_of_backups_without_articles(
     assert!(hits(&f.store, "sample").is_empty());
     let mut updated = write();
     updated.title = "Updated".into();
+    updated.had_download_errors = false;
     assert!(
         f.store
             .save_article(12, "stale", Some(&article.uuid), &updated)
             .is_err()
     );
     assert!(dir.join(&article.uuid).exists());
+    assert!(f.store.article_previews(12).unwrap()[0].had_download_errors);
     assert!(hits(&f.store, "updated").is_empty());
     f.store
         .save_article(12, "Расписание", Some(&article.uuid), &updated)
         .unwrap();
     assert!(!dir.join(&article.uuid).exists());
+    assert!(!f.store.article_previews(12).unwrap()[0].had_download_errors);
     assert!(hits(&f.store, "secret").is_empty());
     assert_eq!(hits(&f.store, "updated"), [12]);
     let mut json = vec![];
@@ -458,6 +462,7 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
             title: text.into(),
             url: "https://example.org/news".into(),
             size_bytes: (html.len() + image.len()) as i64,
+            had_download_errors: false,
         };
         f.store.save_article(id, text, None, &article).unwrap();
     }
@@ -531,6 +536,7 @@ fn invalid_articles_roll_back_restored_notes_audio_and_files() {
                 url: "https://example.org/".into(),
                 title: "Original".into(),
                 size_bytes: 8,
+                had_download_errors: false,
             },
         )
         .unwrap();

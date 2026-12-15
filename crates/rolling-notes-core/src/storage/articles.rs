@@ -13,6 +13,7 @@ pub struct ArticlePreview {
     pub url: String,
     pub title: String,
     pub size_bytes: i64,
+    pub had_download_errors: bool,
 }
 
 impl NotesStore {
@@ -39,12 +40,18 @@ impl NotesStore {
             "CREATE TABLE IF NOT EXISTS cache.articles (
                 uuid TEXT NOT NULL PRIMARY KEY, noteId INTEGER NOT NULL,
                 url TEXT NOT NULL, title TEXT NOT NULL, sizeBytes INTEGER NOT NULL,
+                hadDownloadErrors INTEGER NOT NULL DEFAULT 0,
                 UNIQUE (noteId, url)
             );
             CREATE TEMP TRIGGER remove_note_articles AFTER DELETE ON main.notes BEGIN
                 DELETE FROM articles WHERE noteId = OLD.id;
             END;",
         )?;
+        if !tx.column_exists(Some("cache"), "articles", "hadDownloadErrors")? {
+            tx.execute_batch(
+                "ALTER TABLE cache.articles ADD COLUMN hadDownloadErrors INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
         // Keep the index beside the cache so titles stay out of Android backups.
         // Rebuild once for articles downloaded before title search was introduced.
         if !tx.table_exists(Some("cache"), "articles_fts")? {
@@ -126,16 +133,18 @@ impl NotesStore {
             return Err(Error::Conflict("article changed while downloading"));
         }
         let changed = tx.execute(
-            "INSERT INTO cache.articles(uuid, noteId, url, title, sizeBytes)
-             SELECT ?1, id, ?3, ?4, ?5 FROM main.notes WHERE id = ?2 AND text = ?6
+            "INSERT INTO cache.articles(uuid, noteId, url, title, sizeBytes, hadDownloadErrors)
+             SELECT ?1, id, ?3, ?4, ?5, ?6 FROM main.notes WHERE id = ?2 AND text = ?7
              ON CONFLICT(noteId, url) DO UPDATE SET uuid = excluded.uuid,
-                title = excluded.title, sizeBytes = excluded.sizeBytes",
+                title = excluded.title, sizeBytes = excluded.sizeBytes,
+                hadDownloadErrors = excluded.hadDownloadErrors",
             params![
                 article.uuid,
                 note_id,
                 article.url,
                 article.title,
                 article.size_bytes,
+                article.had_download_errors,
                 text
             ],
         )?;
@@ -165,7 +174,8 @@ impl NotesStore {
             return Ok(vec![]);
         }
         let mut stmt = self.connection.prepare_cached(
-            "SELECT uuid, url, title, sizeBytes FROM cache.articles WHERE noteId = ?1 ORDER BY rowid",
+            "SELECT uuid, url, title, sizeBytes, hadDownloadErrors
+             FROM cache.articles WHERE noteId = ?1 ORDER BY rowid",
         )?;
         Ok(stmt
             .query_map([id], |r| {
@@ -174,6 +184,7 @@ impl NotesStore {
                     url: r.get(1)?,
                     title: r.get(2)?,
                     size_bytes: r.get(3)?,
+                    had_download_errors: r.get(4)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)

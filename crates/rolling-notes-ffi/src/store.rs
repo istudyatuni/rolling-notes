@@ -159,6 +159,7 @@ pub struct ArticlePreview {
     pub url: String,
     pub title: String,
     pub size_bytes: i64,
+    pub had_download_errors: bool,
 }
 
 #[derive(uniffi::Record)]
