@@ -278,6 +278,9 @@ internal fun WebView.loadOfflineArticle(
   onLinkLongPress: (HttpUrl) -> Unit,
 ) {
   settings.apply {
+    setSupportZoom(true)
+    builtInZoomControls = true
+    displayZoomControls = false
     javaScriptEnabled = false
     allowFileAccess = false
     allowContentAccess = false

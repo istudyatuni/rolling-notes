@@ -25,6 +25,8 @@ import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -50,6 +52,21 @@ class ArticleReaderTest {
       pressBack()
       source.assertDoesNotExist()
       menu.assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun articleSupportsPinchZoomWithoutFloatingButtons() {
+    withReader("<h2>Раздел</h2><p>Текст статьи</p>") { scenario ->
+      val ready = hasContentDescription(app.getString(R.string.article_contents)) and isEnabled()
+      compose.waitUntil(5_000) { compose.onAllNodes(ready).fetchSemanticsNodes().isNotEmpty() }
+      scenario.onActivity { activity ->
+        val reader = activity.readerView()
+        assertTrue(reader.settings.supportZoom())
+        assertTrue(reader.settings.builtInZoomControls)
+        assertFalse(reader.settings.displayZoomControls)
+        assertTrue(reader.zoomIn())
+      }
     }
   }
 
