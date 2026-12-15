@@ -103,6 +103,38 @@ class ArticleDownloaderTest {
   }
 
   @Test
+  fun downloadsPictureSourcesWithoutRequestingTheJxlFallback() {
+    val content = """
+      <article><p>${"A paragraph about diagrams. ".repeat(45)}</p>
+        <picture>
+          <source type="image/jxl" srcset="/unsupported">
+          <source type="image/svg+xml" media="(prefers-color-scheme: dark)" srcset="/dark.svg">
+          <source type="image/svg+xml" srcset="/default.svg">
+          <img src="/fallback.jxl" alt="Diagram">
+        </picture>
+      </article>
+    """.trimIndent()
+    val client = OkHttpClient.Builder().addInterceptor { chain ->
+      val request = chain.request()
+      val body = when (val path = request.url.encodedPath) {
+        "/read" -> content.toResponseBody("text/html".toMediaType())
+        "/default.svg", "/dark.svg" -> "<svg><title>$path</title></svg>".toResponseBody("image/svg+xml".toMediaType())
+        else -> error("Unexpected request for $path")
+      }
+      Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("OK").code(200).body(body).build()
+    }.build()
+    val directory = folder.newFolder()
+    val result = runBlocking {
+      ArticleDownloader(client).download("https://example.org/read".toHttpUrl(), directory)
+    }
+    assertTrue(result.failedImages.isEmpty())
+    assertEquals(2, result.savedImages)
+    assertTrue(File(directory, "0").readText().contains("/default.svg"))
+    assertTrue(File(directory, "1").readText().contains("/dark.svg"))
+    assertTrue(File(directory, "article.html").readText().contains("""<img src="images/0" alt="Diagram">"""))
+  }
+
+  @Test
   fun cachesBothPictureThemesAndUsesTheSurvivingVariantIfOneFails() {
     val content = """
       <article><p>${"A paragraph about diagrams. ".repeat(45)}</p>

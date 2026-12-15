@@ -72,6 +72,42 @@ fn picture_scheme(media: &str) -> Option<&'static str> {
 }
 
 impl ArticleImage {
+    fn from_source(node: NodeRef<'_>) -> Option<Self> {
+        // Keep in sync with the raster formats and SVG accepted by ArticleDownloader.
+        let mime = node.attr_or("type", "");
+        let mime = mime.split(';').next()?.trim().to_ascii_lowercase();
+        if !matches!(
+            mime.as_str(),
+            "" | "image/jpeg"
+                | "image/jpg"
+                | "image/png"
+                | "image/gif"
+                | "image/webp"
+                | "image/avif"
+                | "image/svg+xml"
+        ) {
+            return None;
+        }
+        node.attr("srcset")?.split(", ").find_map(|candidate| {
+            let image = Self::from_img(candidate.split_whitespace().next()?, "");
+            image.usable_in_picture().then_some(image)
+        })
+    }
+
+    fn usable_in_picture(&self) -> bool {
+        match self {
+            Self::Url { url } => {
+                let path = url.split(['?', '#']).next().unwrap_or_default();
+                !url.is_empty()
+                    && url.len() <= 8192
+                    && !path
+                        .rsplit_once('.')
+                        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("jxl"))
+            }
+            Self::Svg { data } => !data.is_empty(),
+        }
+    }
+
     fn from_node(img: NodeRef<'_>) -> Self {
         Self::from_img(&img.attr_or("src", ""), &img.attr_or("srcset", ""))
     }
@@ -285,30 +321,49 @@ impl ExtractedArticle {
 
     fn render_picture(&mut self, picture: NodeRef<'_>) -> bool {
         let mut sources = Vec::new();
+        let mut default = None;
         let mut fallback_image = None;
         for node in picture.children_it(false) {
             if node.has_name("img") {
                 fallback_image = Some(node);
                 break;
             }
-            if node.has_name("source")
-                && let Some(scheme) = picture_scheme(&node.attr_or("media", ""))
-                && !sources.iter().any(|(name, _)| *name == scheme)
-                && let Some(srcset) = node.attr("srcset")
+            // The first matching source wins for each theme. An unconditional
+            // source covers every theme that hasn't already matched.
+            if !node.has_name("source") || default.is_some() || sources.len() == 2 {
+                continue;
+            }
+            let media = node.attr_or("media", "");
+            let media = media.trim();
+            if media.is_empty()
+                || media.eq_ignore_ascii_case("all")
+                || media.eq_ignore_ascii_case("screen")
             {
-                sources.push((scheme, ArticleImage::from_img("", &srcset)));
+                default = ArticleImage::from_source(node);
+            } else if let Some(scheme) = picture_scheme(media)
+                && !sources.iter().any(|(name, _)| *name == scheme)
+                && let Some(image) = ArticleImage::from_source(node)
+            {
+                sources.push((scheme, image));
             }
         }
         let Some(img) = fallback_image else {
             return false;
         };
-        if sources.is_empty() {
+        if sources.is_empty() && default.is_none() {
             return false;
         }
 
-        // Reserve the ordinary image first so it survives the per-article limit.
         let alt = img.attr_or("alt", "");
-        let mut fallback = self.add_image(ArticleImage::from_node(img), &alt);
+        if default.is_none() && sources.len() == 1 {
+            let image = ArticleImage::from_node(img);
+            default = image.usable_in_picture().then_some(image);
+        }
+        let mut fallback = default.and_then(|image| self.add_image(image, &alt));
+        if sources.is_empty() {
+            self.render_image(fallback, &alt);
+            return true;
+        }
         self.html.push_str("<picture>");
         for (scheme, image) in sources {
             if let Some(i) = self.add_image(image, &alt) {
@@ -424,7 +479,51 @@ mod tests {
     }
 
     #[test]
-    fn keeps_local_theme_sources_and_the_fallback_in_pictures() {
+    fn prefers_supported_picture_sources_in_document_order() {
+        let html = format!(
+            r#"<article><p>{}</p>
+            <picture>
+              <source type="image/jxl" srcset="/unsupported">
+              <source srcset="/unsupported.JXL?v=1">
+              <source type="IMAGE/WEBP" srcset="/photo.webp 1x, /large.webp 2x">
+              <source type="image/png" srcset="/photo.png">
+              <img src="/photo.jxl" alt="Photo &amp; text">
+            </picture>
+            <picture>
+              <source type="image/jxl" srcset="/photo.jxl">
+              <img src="/fallback.png" alt="Fallback">
+            </picture>
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="/night.svg">
+              <img src="/day.jxl" alt="Diagram">
+            </picture></article>"#,
+            "Real article, with words. ".repeat(45)
+        );
+        let result = extract(html, "https://example.com/post").unwrap();
+        assert_eq!(
+            result.images,
+            [
+                url("https://example.com/photo.webp"),
+                url("https://example.com/fallback.png"),
+                url("https://example.com/night.svg"),
+            ]
+        );
+        assert!(result.skipped_images.is_empty());
+        assert!(valid_saved_html(&result.html));
+        assert!(
+            result
+                .html
+                .contains(r#"<img src="images/0" alt="Photo &amp; text">"#)
+        );
+        assert!(
+            result
+                .html
+                .contains(r#"<img src="images/2" alt="Diagram">"#)
+        );
+    }
+
+    #[test]
+    fn uses_img_only_for_a_theme_without_a_matching_source() {
         let html = format!(
             r#"<article><p>{}</p>
             <picture>
@@ -445,7 +544,6 @@ mod tests {
             [
                 url("https://example.com/assets/light.svg"),
                 url("https://example.com/assets/dark.svg"),
-                url("https://example.com/other.png"),
             ]
         );
         assert!(result.skipped_images.is_empty());
