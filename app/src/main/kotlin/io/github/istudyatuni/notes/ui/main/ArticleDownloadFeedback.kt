@@ -71,11 +71,7 @@ private fun DownloadDetails(report: DownloadReport, onDismiss: () -> Unit) {
   fun imageDetails(index: Int): String {
     val image = images[index]
     val source = image.source.ifBlank { context.getString(R.string.download_unnamed_image) }
-    return buildString {
-      image.index?.let { appendLine("images/$it") }
-      appendLine(source)
-      append(context.describe(image.issue))
-    }
+    return "$source\n${context.describe(image.issue)}"
   }
   AlertDialog(
     onDismissRequest = onDismiss,

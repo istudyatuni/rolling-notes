@@ -57,7 +57,7 @@ class ArticleDownloadFeedbackTest {
     details.performClick()
     compose.onNodeWithText(context.getString(R.string.download_image_counts, 1, 1), substring = true).assertIsDisplayed()
     compose.onNodeWithText("https://example.org/photo", substring = true).assertIsDisplayed()
-    compose.onNodeWithText("images/1", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("images/1", substring = true).assertDoesNotExist()
     compose.onNodeWithText("HTTP 404", substring = true).assertIsDisplayed()
     close.performClick()
     details.assertDoesNotExist()
