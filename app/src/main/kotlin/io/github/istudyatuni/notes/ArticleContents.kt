@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 internal data class ReaderContent(val html: String, val headings: List<ArticleHeading>)
 internal data class ArticleHeading(val level: Int, val label: String, val anchor: String)
 
-private val headingTag = Regex("""<(/?)h([1-6])>""")
+private val headingTag = Regex("""<(/?)h([1-6])(?: id="(ref-[^"]+)")?>""")
 private val inlineTag = Regex("""<[^>]*>""")
 private val spaces = Regex("""[\s\u00a0]+""")
 
@@ -56,8 +56,10 @@ internal fun prepareReaderContent(body: String): ReaderContent {
     if (start.groupValues[2] != level) continue
     val label = headingLabel(body.substring(start.range.last + 1, tag.range.first))
     if (label.isEmpty()) continue
-    val anchor = "section-${headings.size}"
+    val existing = start.groups[3]?.value?.let(::decodeArticleText)
+    val anchor = existing ?: "section-${headings.size}"
     headings += ArticleHeading(level.toInt(), label, anchor)
+    if (existing != null) continue
     html.append(body, copied, start.range.first).append("""<h$level id="$anchor">""")
     copied = start.range.last + 1
   }
@@ -73,9 +75,11 @@ private fun headingLabel(html: String): String {
       else -> ""
     }
   }
-  return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
-    .replace(spaces, " ").trim()
+  return decodeArticleText(text).replace(spaces, " ").trim()
 }
+
+private fun decodeArticleText(text: String) =
+  text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
 
 @Composable
 internal fun ArticleContents(

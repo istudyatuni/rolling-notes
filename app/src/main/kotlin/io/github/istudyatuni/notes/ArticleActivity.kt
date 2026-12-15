@@ -146,7 +146,9 @@ class ArticleActivity : ComponentActivity() {
                 factory = { context ->
                   WebView(context).apply {
                     setBackgroundColor(colors.background.toArgb())
-                    loadOfflineArticle(dir, html, onReady = { reader = it }) { selectedLink = it.toString() }
+                    loadOfflineArticle(dir, html, onReady = { reader = it }) {
+                      selectedLink = articleLinkUrl(url, it).toString()
+                    }
                   }
                 },
                 onRelease = {
@@ -161,7 +163,7 @@ class ArticleActivity : ComponentActivity() {
                 headings = content.headings,
                 onDismiss = { showContents = false },
                 onSelect = { anchor ->
-                  reader?.loadUrl("$ARTICLE_URL#$anchor")
+                  reader?.loadUrl("$ARTICLE_URL#${Uri.encode(anchor)}")
                   showContents = false
                 },
               )
@@ -256,6 +258,13 @@ private const val READER_HOST = "articles.invalid"
 private const val ARTICLE_URL = "https://$READER_HOST/article.html"
 private val localImage = Regex("""/images/([0-9]{1,2})""")
 
+// Long-press should copy a shareable link, including for offline footnotes.
+internal fun articleLinkUrl(article: HttpUrl, link: HttpUrl): HttpUrl {
+  if (!link.toString().startsWith("$ARTICLE_URL#")) return link
+  val fragment = link.encodedFragment?.removePrefix("ref-")
+  return article.newBuilder().encodedFragment(fragment).build()
+}
+
 internal fun WebView.loadOfflineArticle(
   directory: File,
   html: String,
@@ -298,9 +307,10 @@ private class OfflineArticleClient(
   }
 
   override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-    if (request.isForMainFrame && request.hasGesture()) {
-      request.url.toString().toHttpUrlOrNull()?.let { openArticleUrl(view.context, it) }
-    }
+    if (!request.isForMainFrame) return true
+    val url = request.url.toString()
+    if (url.startsWith("$ARTICLE_URL#")) return false
+    if (request.hasGesture()) url.toHttpUrlOrNull()?.let { openArticleUrl(view.context, it) }
     return true
   }
 
@@ -349,7 +359,7 @@ private fun readerHtml(title: String, body: String, colors: ColorScheme, tabSize
     body { margin: auto; padding: 8px 20px 48px; max-width: 42em; color: ${colors.onBackground.css()};
            font: 18px/1.6 sans-serif; overflow-wrap: anywhere }
     h1,h2,h3,h4 { line-height: 1.25 } h1 { font-size: 1.65em; margin-top: .5em }
-    h1,h2,h3,h4,h5,h6 { scroll-margin-top: 12px }
+    [id] { scroll-margin-top: 12px }
     a { color: ${colors.primary.css()} } img { display: block; max-width: 100%; height: auto; margin: auto }
     img.inline { display: inline-block; vertical-align: middle; max-height: 1.2em; margin: 0 .1em }
     figure { margin: 1em 0 } figcaption { font-size: .85em }

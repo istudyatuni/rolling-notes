@@ -16,7 +16,10 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.descendants
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import java.io.File
 import java.util.UUID
 import org.junit.Rule
@@ -60,24 +63,40 @@ class ArticleReaderTest {
       pressBack()
       section.assertDoesNotExist()
 
-      fun waitForScroll(atTop: Boolean) {
-        compose.waitUntil(5_000) {
-          var reached = false
-          scenario.onActivity { activity ->
-            val root = activity.window.decorView as ViewGroup
-            val reader = root.descendants.filterIsInstance<WebView>().single()
-            reached = if (atTop) reader.scrollY == 0 else reader.scrollY > reader.height
-          }
-          reached
-        }
-      }
       button.performClick()
       section.performClick()
       section.assertDoesNotExist()
-      waitForScroll(atTop = false)
+      waitForScroll(scenario, atTop = false)
       button.performClick()
       compose.onNodeWithText("A & B").performClick()
-      waitForScroll(atTop = true)
+      waitForScroll(scenario, atTop = true)
+    }
+  }
+
+  @Test
+  fun tappingAnInternalLinkScrollsTheOfflineReader() {
+    val body = """
+      <a href="#ref-note" style="display:block;height:100vh">Сноска</a>
+      <p>${"Текст статьи. ".repeat(600)}</p>
+      <h2 id="ref-note">Примечание</h2>
+    """.trimIndent()
+    withReader(body) { scenario ->
+      val ready = hasContentDescription(app.getString(R.string.article_contents)) and isEnabled()
+      compose.waitUntil(5_000) { compose.onAllNodes(ready).fetchSemanticsNodes().isNotEmpty() }
+      onView(isAssignableFrom(WebView::class.java)).perform(click())
+      waitForScroll(scenario, atTop = false)
+    }
+  }
+
+  private fun waitForScroll(scenario: ActivityScenario<ArticleActivity>, atTop: Boolean) {
+    compose.waitUntil(5_000) {
+      var reached = false
+      scenario.onActivity { activity ->
+        val root = activity.window.decorView as ViewGroup
+        val reader = root.descendants.filterIsInstance<WebView>().single()
+        reached = if (atTop) reader.scrollY == 0 else reader.scrollY > reader.height
+      }
+      reached
     }
   }
 

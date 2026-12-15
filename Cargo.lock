@@ -867,6 +867,7 @@ dependencies = [
  "dom_smoothie",
  "html-escape",
  "mp4",
+ "percent-encoding",
  "regex",
  "roxmltree",
  "rusqlite",
