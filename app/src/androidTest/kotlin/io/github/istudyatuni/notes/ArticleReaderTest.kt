@@ -23,7 +23,8 @@ class ArticleReaderTest {
 
   @Test
   fun menuShowsBrowserAndSourceOfTheRenderedArticle() {
-    val body = """<p>Text<img src="images/0" alt=""></p>"""
+    val body = """<p>Text<img src="images/0" alt=""></p>""" +
+      "<figure><code>fn example() {\n    work(); }</code></figure>"
     withReader(body) {
       val menu = compose.onNodeWithContentDescription(app.getString(R.string.article_options))
       val browser = compose.onNodeWithText(app.getString(R.string.article_browser))

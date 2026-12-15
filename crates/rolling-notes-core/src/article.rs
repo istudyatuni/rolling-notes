@@ -403,6 +403,27 @@ mod tests {
     }
 
     #[test]
+    fn preserves_whitespace_when_stripping_syntax_highlighting() {
+        let html = format!(
+            r#"<article><p>{}</p>
+            <figure class="code-block"><span class="language-tag">Rust</span><code class="scroll-wrapper"><a-k>fn</a-k> <a-f>is_good</a-f><a-p>()</a-p> -&gt; <a-t>bool</a-t> <a-p>{{</a-p>
+    <a-co>true</a-co>
+<a-p>}}</a-p>
+
+<a-k>fn</a-k> <a-f>main</a-f>() {{}}</code></figure></article>"#,
+            "Real article, with words. ".repeat(45)
+        );
+        let result = extract(html, "https://example.com/post").unwrap();
+        assert!(
+            result
+                .html
+                .contains("<code>fn is_good() -&gt; bool {\n    true\n}\n\nfn main() {}</code>"),
+            "{}",
+            result.html
+        );
+    }
+
+    #[test]
     fn keeps_local_theme_sources_and_the_fallback_in_pictures() {
         let html = format!(
             r#"<article><p>{}</p>

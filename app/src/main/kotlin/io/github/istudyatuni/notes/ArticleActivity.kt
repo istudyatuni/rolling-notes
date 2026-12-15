@@ -308,9 +308,12 @@ private fun readerHtml(title: String, body: String, colors: ColorScheme, tabSize
     figure { margin: 1em 0 } figcaption { font-size: .85em }
     blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid ${colors.primary.css()} }
     pre,code { tab-size: $tabSize }
-    pre,table { display: block; overflow-x: auto }
-    pre { padding: .8em; border-radius: 12px; background: ${colors.surfaceContainerHigh.css()} }
+    code { white-space: pre-wrap }
+    pre code { white-space: inherit }
+    pre,figure > code,table { display: block; overflow-x: auto }
+    pre,figure > code { white-space: pre; padding: .8em; border-radius: 12px;
+                        background: ${colors.surfaceContainerHigh.css()} }
     table { border-collapse: collapse } td,th { padding: .4em; border: 1px solid ${colors.primary.css()} }
   </style></head>
   <body dir="auto"><h1>${TextUtils.htmlEncode(title)}</h1>$body</body></html>
-""".trimIndent()
+""".trim()
