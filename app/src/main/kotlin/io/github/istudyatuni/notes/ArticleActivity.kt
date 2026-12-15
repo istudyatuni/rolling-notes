@@ -110,6 +110,12 @@ class ArticleActivity : ComponentActivity() {
           var query by rememberSaveable { mutableStateOf<String?>(null) }
           var reader by remember { mutableStateOf<WebView?>(null) }
           val result = rememberArticleSearch(reader, query)
+          // Both contents and in-text links navigate the same WebView. Let it
+          // restore the scroll position, after any open reader controls close.
+          BackHandler(enabled = reader != null) {
+            val view = reader
+            if (view != null && view.canGoBack()) view.goBack() else finish()
+          }
           BackHandler(enabled = query != null) { query = null }
           BackHandler(enabled = showContents) { showContents = false }
           val colors = MaterialTheme.colorScheme
@@ -309,7 +315,7 @@ private class OfflineArticleClient(
   override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
     if (!request.isForMainFrame) return true
     val url = request.url.toString()
-    if (url.startsWith("$ARTICLE_URL#")) return false
+    if (url == ARTICLE_URL || url.startsWith("$ARTICLE_URL#")) return false
     if (request.hasGesture()) url.toHttpUrlOrNull()?.let { openArticleUrl(view.context, it) }
     return true
   }
