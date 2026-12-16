@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +54,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -66,6 +72,40 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.rolling_notes_ffi.SavedArticle
+
+internal enum class ImageOrder(val label: Int) {
+  Size(R.string.articles_by_size),
+  Article(R.string.images_article_order);
+
+  fun arrange(images: List<SavedImage>): List<SavedImage> = when (this) {
+    Size -> images.sortedByDescending { it.size }
+    Article -> images.sortedBy { it.file.name.toInt() }
+  }
+}
+
+@Composable
+private fun ImageOrderMenu(order: ImageOrder, onChange: (ImageOrder) -> Unit) {
+  var expanded by remember { mutableStateOf(false) }
+  Box {
+    TextButton(onClick = { expanded = true }) {
+      Text(stringResource(order.label))
+      Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      for (item in ImageOrder.entries) {
+        DropdownMenuItem(
+          text = { Text(stringResource(item.label)) },
+          trailingIcon = if (item == order) { { Icon(Icons.Default.Check, contentDescription = null) } } else null,
+          modifier = Modifier.semantics { selected = item == order },
+          onClick = {
+            expanded = false
+            onChange(item)
+          },
+        )
+      }
+    }
+  }
+}
 
 @Composable
 internal fun ArticleInspector(model: ManageArticlesViewModel, article: SavedArticle) {
@@ -86,7 +126,10 @@ internal fun ArticleInspector(model: ManageArticlesViewModel, article: SavedArti
     }
     return
   }
-  val shown = results?.map { it.original } ?: images
+  var order by rememberSaveable { mutableStateOf(ImageOrder.Size) }
+  val shown = remember(images, results, order) {
+    order.arrange(results?.map { it.original } ?: images)
+  }
   val candidates = results.orEmpty().associateBy { it.original.file.name }
   val available = shown.filter {
     if (reviewing) candidates[it.file.name]?.compressed != null else it.compressible
@@ -104,10 +147,13 @@ internal fun ArticleInspector(model: ManageArticlesViewModel, article: SavedArti
   val savings = results.orEmpty().filter { it.original.file.name in keep }.sumOf { it.original.size - it.size }
 
   Column(Modifier.fillMaxSize()) {
-    Text(
-      article.preview.title, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-      style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-    )
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        article.preview.title, Modifier.weight(1f).padding(vertical = 10.dp),
+        style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+      )
+      if (shown.size > 1) ImageOrderMenu(order) { order = it }
+    }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (images.isEmpty()) {
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.article_no_images)) }
@@ -125,7 +171,7 @@ internal fun ArticleInspector(model: ManageArticlesViewModel, article: SavedArti
       }
     }
     HorizontalDivider()
-    key(reviewing) {
+    key(reviewing, order) {
       LazyColumn(Modifier.weight(1f)) {
         if (reviewing) {
           item {
@@ -186,7 +232,7 @@ internal fun ArticleInspector(model: ManageArticlesViewModel, article: SavedArti
       confirmButton = {
         TextButton(onClick = {
           options = false
-          model.compress(images.filter { it.file.name in selected }, quality)
+          model.compress(shown.filter { it.file.name in selected }, quality)
         }) { Text(stringResource(R.string.compress_images)) }
       },
       dismissButton = { TextButton(onClick = { options = false }) { Text(stringResource(R.string.cancel)) } },

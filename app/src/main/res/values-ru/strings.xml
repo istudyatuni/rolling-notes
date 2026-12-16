@@ -152,6 +152,7 @@
     <string name="articles_count">Статей — %1$d</string>
     <string name="articles_selected">Выбрано %1$d из %2$d</string>
     <string name="articles_by_size">По размеру</string>
+    <string name="images_article_order">По порядку</string>
     <string name="articles_largest">Сначала большие</string>
     <string name="articles_smallest">Сначала маленькие</string>
     <string name="articles_refresh">Скачать заново</string>

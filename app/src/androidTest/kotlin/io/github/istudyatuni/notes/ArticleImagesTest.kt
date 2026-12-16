@@ -8,6 +8,7 @@ import io.github.istudyatuni.notes.article.compressImages
 import io.github.istudyatuni.notes.article.imagePreview
 import io.github.istudyatuni.notes.article.inspectImages
 import io.github.istudyatuni.notes.article.openArticleImage
+import io.github.istudyatuni.notes.ui.settings.ImageOrder
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -45,7 +46,7 @@ class ArticleImagesTest {
     bitmap.recycle()
     val before = original.readBytes()
     directory.resolve("5").writeText("""<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>""")
-    val images = inspectImages(directory)
+    val images = ImageOrder.Size.arrange(inspectImages(directory))
     assertEquals(listOf("2", "5"), images.map { it.file.name })
     assertTrue(images.first().compressible)
     assertFalse(images.last().compressible)

@@ -148,6 +148,7 @@
     <string name="articles_count">Articles: %1$d</string>
     <string name="articles_selected">Selected %1$d of %2$d</string>
     <string name="articles_by_size">By size</string>
+    <string name="images_article_order">Article order</string>
     <string name="articles_largest">Largest first</string>
     <string name="articles_smallest">Smallest first</string>
     <string name="articles_refresh">Download again</string>

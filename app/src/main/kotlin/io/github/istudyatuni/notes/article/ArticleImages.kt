@@ -49,7 +49,7 @@ internal fun inspectImages(directory: File, settings: ArticleSettings = ArticleS
       else -> R.string.compression_unsupported
     }
     SavedImage(file, file.length(), format, bounds.outWidth, bounds.outHeight, unavailable)
-  }.sortedByDescending { it.size }
+  }
 }
 
 // Android can expose only the first frame of an APNG. acTL must precede IDAT.
