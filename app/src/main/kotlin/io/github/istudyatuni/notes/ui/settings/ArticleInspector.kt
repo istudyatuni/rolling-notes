@@ -1,6 +1,7 @@
 package io.github.istudyatuni.notes.ui.settings
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -36,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -53,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -61,13 +65,16 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.istudyatuni.notes.ArticleSourceDialog
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.UpdateSettingsToolbar
 import io.github.istudyatuni.notes.article.ArticleOption
 import io.github.istudyatuni.notes.article.ImageResult
 import io.github.istudyatuni.notes.article.SavedImage
 import io.github.istudyatuni.notes.article.imagePreview
+import io.github.istudyatuni.notes.ui.TooltipIconButton
 import java.io.File
+import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -254,7 +261,8 @@ private fun ImageRow(
   onClick: () -> Unit,
 ) {
   Row(
-    Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp),
+    Modifier.fillMaxWidth().then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+      .padding(horizontal = 4.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Checkbox(checked, onCheckedChange = { toggle() }, enabled = enabled)
@@ -284,6 +292,32 @@ private fun ImageRow(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
+    }
+    if (image.format == "SVG") SvgSourceButton(image.file)
+  }
+}
+
+@Composable
+internal fun SvgSourceButton(file: File) {
+  var open by rememberSaveable(file) { mutableStateOf(false) }
+  TooltipIconButton(
+    icon = Icons.Default.Code,
+    label = stringResource(R.string.article_view_svg_source),
+    onClick = { open = true },
+  )
+  if (open) {
+    val context = LocalContext.current
+    var source by remember(file) { mutableStateOf<String?>(null) }
+    LaunchedEffect(file) {
+      try {
+        source = withContext(Dispatchers.IO) { file.readText() }
+      } catch (_: IOException) {
+        open = false
+        Toast.makeText(context, R.string.article_svg_read_failed, Toast.LENGTH_SHORT).show()
+      }
+    }
+    source?.let {
+      ArticleSourceDialog(it, title = stringResource(R.string.article_svg_source, file.name)) { open = false }
     }
   }
 }

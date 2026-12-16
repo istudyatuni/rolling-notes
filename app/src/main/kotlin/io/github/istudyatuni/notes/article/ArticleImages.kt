@@ -32,12 +32,11 @@ internal fun inspectImages(directory: File, settings: ArticleSettings = ArticleS
   return files.filter { it.name.toIntOrNull() != null }.map { file ->
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
-    val format = bounds.outMimeType?.substringAfter('/')?.uppercase()
-      ?: openArticleImage(file)?.let { (mime, stream) ->
-        stream.close()
-        mime.substringAfter('/').substringBefore('+').uppercase()
-      }
-      ?: "?"
+    val mime = bounds.outMimeType ?: openArticleImage(file)?.let { (type, stream) ->
+      stream.close()
+      type
+    }
+    val format = mime?.substringAfter('/')?.substringBefore('+')?.uppercase() ?: "?"
     val pixels = bounds.outWidth.toLong() * bounds.outHeight
     val unavailable = when {
       bounds.outWidth <= 0 || pixels <= 0 -> R.string.compression_unsupported

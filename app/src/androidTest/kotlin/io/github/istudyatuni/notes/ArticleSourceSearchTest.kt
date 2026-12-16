@@ -10,12 +10,33 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import io.github.istudyatuni.notes.ui.settings.SvgSourceButton
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ArticleSourceSearchTest {
   @get:Rule val compose = createComposeRule()
+  @get:Rule val folder = TemporaryFolder()
   private val context = ApplicationProvider.getApplicationContext<Context>()
+
+  @Test
+  fun inspectorOpensSavedSvgAsSearchableText() {
+    val svg = """<svg xmlns="http://www.w3.org/2000/svg"><text>Схема</text></svg>"""
+    val file = folder.newFile("12").apply { writeText(svg) }
+    compose.setContent { SvgSourceButton(file) }
+    val button = compose.onNodeWithContentDescription(context.getString(R.string.article_view_svg_source))
+    button.performClick()
+    compose.waitUntil(5_000) { compose.onAllNodesWithText(svg).fetchSemanticsNodes().isNotEmpty() }
+    compose.onNodeWithText(context.getString(R.string.article_svg_source, "12")).assertIsDisplayed()
+    compose.onNodeWithContentDescription(context.getString(R.string.article_source_search)).performClick()
+    compose.onNode(hasSetTextAction()).performTextReplacement("схема")
+    waitForCount(1, 1)
+    compose.onNodeWithContentDescription(context.getString(R.string.close_note_search)).performClick()
+    compose.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
+    compose.onNodeWithText(svg).assertDoesNotExist()
+    button.assertIsDisplayed()
+  }
 
   @Test
   fun findsMatchesAcrossScreensAndWrapsInBothDirections() {

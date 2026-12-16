@@ -297,6 +297,9 @@
     <string name="article_browser">Open in browser</string>
     <string name="article_view_source">View page source</string>
     <string name="article_source">Page source</string>
+    <string name="article_view_svg_source">View SVG source</string>
+    <string name="article_svg_source">SVG source · images/%1$s</string>
+    <string name="article_svg_read_failed">Couldn’t read the SVG file.</string>
     <string name="article_search">Find in article</string>
     <string name="article_source_search">Find in source</string>
     <string name="article_search_count">%1$d/%2$d</string>

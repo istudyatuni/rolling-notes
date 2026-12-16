@@ -301,6 +301,9 @@
     <string name="article_browser">Открыть в браузере</string>
     <string name="article_view_source">Показать исходный код</string>
     <string name="article_source">Исходный код страницы</string>
+    <string name="article_view_svg_source">Показать код SVG</string>
+    <string name="article_svg_source">Код SVG · images/%1$s</string>
+    <string name="article_svg_read_failed">Не удалось прочитать файл SVG.</string>
     <string name="article_search">Поиск по статье</string>
     <string name="article_source_search">Поиск по коду</string>
     <string name="article_search_count">%1$d/%2$d</string>

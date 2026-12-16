@@ -37,13 +37,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ArticleSourceDialog(html: String, onDismiss: () -> Unit) {
+internal fun ArticleSourceDialog(
+  source: String,
+  title: String = stringResource(R.string.article_source),
+  onDismiss: () -> Unit,
+) {
   var search by rememberSaveable { mutableStateOf<String?>(null) }
   val query = search.orEmpty()
   var selected by rememberSaveable(query) { mutableIntStateOf(0) }
-  var matches by remember(html, query) { mutableStateOf<IntList?>(null) }
-  LaunchedEffect(html, query) {
-    if (query.isNotEmpty()) matches = withContext(Dispatchers.Default) { articleSourceMatches(html, query) }
+  var matches by remember(source, query) { mutableStateOf<IntList?>(null) }
+  LaunchedEffect(source, query) {
+    if (query.isNotEmpty()) matches = withContext(Dispatchers.Default) { articleSourceMatches(source, query) }
   }
   val count = matches?.size ?: 0
   val back = { if (search == null) onDismiss() else search = null }
@@ -53,7 +57,7 @@ internal fun ArticleSourceDialog(html: String, onDismiss: () -> Unit) {
   ) {
     Scaffold(topBar = {
       ArticleTopBar(
-        title = stringResource(R.string.article_source),
+        title = title,
         searchLabel = stringResource(R.string.article_source_search),
         query = search,
         result = matches?.let { ArticleSearchResult(selected, count) },
@@ -65,7 +69,7 @@ internal fun ArticleSourceDialog(html: String, onDismiss: () -> Unit) {
       )
     }) { padding ->
       val match = if (selected in 0 until count) matches?.get(selected) else null
-      SourceText(html, match, query.length, Modifier.padding(padding).consumeWindowInsets(padding).imePadding())
+      SourceText(source, match, query.length, Modifier.padding(padding).consumeWindowInsets(padding).imePadding())
     }
   }
 }

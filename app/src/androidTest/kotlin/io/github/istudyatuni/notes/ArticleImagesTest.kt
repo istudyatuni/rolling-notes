@@ -49,6 +49,7 @@ class ArticleImagesTest {
     val images = ImageOrder.Size.arrange(inspectImages(directory))
     assertEquals(listOf("2", "5"), images.map { it.file.name })
     assertTrue(images.first().compressible)
+    assertEquals("SVG", images.last().format)
     assertFalse(images.last().compressible)
 
     val stage = folder.newFolder("preview")
