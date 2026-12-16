@@ -83,7 +83,7 @@ fn room_database(path: &Path, version: i64) -> Connection {
 }
 
 fn matches(db: &Connection, term: &str) -> Vec<i64> {
-    db.prepare("SELECT docid FROM notes_fts WHERE notes_fts MATCH ?1 ORDER BY docid")
+    db.prepare("SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?1 ORDER BY rowid")
         .unwrap()
         .query_map([term], |r| r.get(0))
         .unwrap()
@@ -103,7 +103,7 @@ fn rows(db: &Connection, sql: &str) -> Vec<Vec<rusqlite::types::Value>> {
 }
 
 #[test]
-fn creates_and_reopens_a_v5_database_preserving_room_tables() {
+fn creates_and_reopens_a_v6_database_preserving_room_tables() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("notes.db");
     drop(NotesStore::open(&file).unwrap());
@@ -117,7 +117,8 @@ fn creates_and_reopens_a_v5_database_preserving_room_tables() {
         }
     }
     let indices = "SELECT m.name, i.seqno, i.name FROM sqlite_schema m, pragma_index_info(m.name) i
-        WHERE m.type='index' AND m.tbl_name NOT IN ('tags','note_tags','group_tags') ORDER BY m.name, i.seqno";
+        WHERE m.type='index' AND m.tbl_name NOT IN ('tags','note_tags','group_tags')
+            AND m.tbl_name NOT GLOB 'notes_fts_*' ORDER BY m.name, i.seqno";
     assert_eq!(rows(&db, indices), rows(&reference, indices));
     let groups: i64 = db
         .query_row(
@@ -130,7 +131,7 @@ fn creates_and_reopens_a_v5_database_preserving_room_tables() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
     let hash: String = db
         .query_row(
             "SELECT identity_hash FROM room_master_table WHERE id=42",
@@ -138,7 +139,7 @@ fn creates_and_reopens_a_v5_database_preserving_room_tables() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(hash, "rolling-notes-v5");
+    assert_eq!(hash, "rolling-notes-v6");
 }
 
 #[test]
@@ -199,7 +200,7 @@ fn upgrades_all_room_versions_preserving_subnotes_audio_and_search() {
 
         let db = Connection::open(file).unwrap();
         db.pragma_update(None, "foreign_keys", true).unwrap();
-        assert_eq!(matches(&db, "СТАРАЯ"), vec![12]);
+        assert_eq!(matches(&db, "ТАРА"), vec![12]);
         let original: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM notes WHERE id=11 AND groupId=9
             AND day='2026-11-25' AND createdZoneId='Asia/Tokyo' AND createdAt='2026-11-26T23:59:00+09:00'
             AND sortOrder=31)", [], |r| r.get(0)).unwrap();
@@ -218,8 +219,8 @@ fn upgrades_all_room_versions_preserving_subnotes_audio_and_search() {
         assert_eq!(audio, (232, (version == 4).then(|| vec![0, 255])));
         db.execute_batch("UPDATE notes SET text='Новая заметка' WHERE id=12")
             .unwrap();
-        assert!(matches(&db, "старая").is_empty());
-        assert_eq!(matches(&db, "новая"), vec![12]);
+        assert!(matches(&db, "тара").is_empty());
+        assert_eq!(matches(&db, "овая"), vec![12]);
         if version >= 3 {
             assert!(db.execute("DELETE FROM notes WHERE id=11", []).is_err());
             assert_eq!(
@@ -246,12 +247,12 @@ fn rejects_future_or_unrecognized_databases_and_rolls_back_partial_migrations() 
     let dir = tempdir().unwrap();
     let future = dir.path().join("future.db");
     let db = room_database(&future, 4);
-    db.pragma_update(None, "user_version", 6).unwrap();
+    db.pragma_update(None, "user_version", 7).unwrap();
     assert!(NotesStore::open(&future).is_err());
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
             .unwrap(),
-        6
+        7
     );
 
     let invalid = dir.path().join("unrecognized.db");

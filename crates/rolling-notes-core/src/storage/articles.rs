@@ -71,24 +71,28 @@ impl NotesStore {
             )?;
         }
         // Keep the index beside the cache so titles stay out of Android backups.
-        // Rebuild once for articles downloaded before title search was introduced.
-        if !tx.table_exists(Some("cache"), "articles_fts")? {
+        if !tx.table_exists(Some("cache"), "article_trigrams")? {
             tx.execute_batch(
-                "CREATE VIRTUAL TABLE cache.articles_fts USING FTS4(
-                    title, noteId, notindexed=noteId, tokenize=unicode61, content=articles
+                "DROP TRIGGER IF EXISTS cache.articles_fts_before_update;
+                DROP TRIGGER IF EXISTS cache.articles_fts_before_delete;
+                DROP TRIGGER IF EXISTS cache.articles_fts_after_update;
+                DROP TRIGGER IF EXISTS cache.articles_fts_after_insert;
+                DROP TABLE IF EXISTS cache.articles_fts;
+
+                CREATE VIRTUAL TABLE cache.article_trigrams USING fts5(
+                    title, noteId UNINDEXED, tokenize='trigram remove_diacritics 1', content=articles
                 );
-                INSERT INTO cache.articles_fts(articles_fts) VALUES ('rebuild');
-                CREATE TRIGGER cache.articles_fts_before_update BEFORE UPDATE ON articles BEGIN
-                    DELETE FROM articles_fts WHERE docid = OLD.rowid;
+                INSERT INTO cache.article_trigrams(article_trigrams) VALUES ('rebuild');
+                CREATE TRIGGER cache.article_trigrams_delete AFTER DELETE ON articles BEGIN
+                    INSERT INTO article_trigrams(article_trigrams, rowid, title) VALUES ('delete', OLD.rowid, OLD.title);
                 END;
-                CREATE TRIGGER cache.articles_fts_before_delete BEFORE DELETE ON articles BEGIN
-                    DELETE FROM articles_fts WHERE docid = OLD.rowid;
+                CREATE TRIGGER cache.article_trigrams_update AFTER UPDATE ON articles
+                WHEN OLD.title != NEW.title OR OLD.rowid != NEW.rowid BEGIN
+                    INSERT INTO article_trigrams(article_trigrams, rowid, title) VALUES ('delete', OLD.rowid, OLD.title);
+                    INSERT INTO article_trigrams(rowid, title) VALUES (NEW.rowid, NEW.title);
                 END;
-                CREATE TRIGGER cache.articles_fts_after_update AFTER UPDATE ON articles BEGIN
-                    INSERT INTO articles_fts(docid, title) VALUES (NEW.rowid, NEW.title);
-                END;
-                CREATE TRIGGER cache.articles_fts_after_insert AFTER INSERT ON articles BEGIN
-                    INSERT INTO articles_fts(docid, title) VALUES (NEW.rowid, NEW.title);
+                CREATE TRIGGER cache.article_trigrams_insert AFTER INSERT ON articles BEGIN
+                    INSERT INTO article_trigrams(rowid, title) VALUES (NEW.rowid, NEW.title);
                 END;",
             )?;
         }

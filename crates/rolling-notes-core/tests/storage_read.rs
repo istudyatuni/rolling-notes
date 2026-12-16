@@ -150,6 +150,45 @@ fn search_keeps_context_and_marks_hits_in_archive_order() {
 }
 
 #[test]
+fn search_finds_substrings_including_short_terms_and_mixed_queries() {
+    let (_dir, mut store) = fixture();
+    let id = store
+        .add_note(
+            1,
+            DAY,
+            "test Заметка CAFÉ",
+            rolling_notes_core::storage::Timestamp {
+                date_time: CREATED,
+                zone_id: "Asia/Tokyo",
+            },
+        )
+        .unwrap();
+    let hits = |query| {
+        store
+            .search_notes(1, Some(DAY), query, None)
+            .unwrap()
+            .matched_ids
+    };
+    for query in [
+        "est",
+        "ES",
+        "s",
+        "аМеТ",
+        "МЕ",
+        "м",
+        "afe",
+        "fé",
+        "ка est ме",
+        "EST, ме!",
+    ] {
+        assert_eq!(hits(query), [id], "{query}");
+    }
+    assert!(hits("est че").is_empty());
+    assert!(hits("ES Я").is_empty());
+    assert!(hits("ets").is_empty());
+}
+
+#[test]
 fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
     let (dir, mut store) = fixture();
     let tag = store.add_tag("Читать", 0).unwrap();
@@ -184,8 +223,13 @@ fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
             .matched_ids
     };
     assert_eq!(hits("истор печ", None, None), [14]);
+    assert_eq!(hits("тори еч", None, None), [14]);
+    assert_eq!(hits("ИЯ", None, None), [14]);
+    assert!(hits("тори ши", None, None).is_empty());
+    assert!(hits("пуст ия", None, None).is_empty());
     assert_eq!(hits("печат", Some(DAY), None), [10]);
     assert_eq!(hits("печат", None, Some(tags(&[tag], &[], true))), [14]);
+    assert_eq!(hits("еча ОР", None, Some(tags(&[tag], &[], true))), [14]);
     assert_eq!(hits("печат", None, Some(tags(&[], &[tag], false))), [10]);
     assert_eq!(hits("печат", None, Some(untagged())), [10]);
     let articles = |present| {

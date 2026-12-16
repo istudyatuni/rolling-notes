@@ -4,13 +4,14 @@ use rusqlite::{Connection, TransactionBehavior};
 
 use super::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 5;
-const SCHEMA_IDENTITIES: [&str; 5] = [
+const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_IDENTITIES: [&str; 6] = [
     "e9921e1c464333c66bf38e5f0fd5b9b9",
     "1de953eb18ed699fa1016f59d91651df",
     "584b7af34bf2abd4e25c9533a3c7f007",
     "dfa83b0c5635fa6ab0b1b596f8e75cac",
     "rolling-notes-v5",
+    "rolling-notes-v6",
 ];
 // The second identity accepted by the v4 RoomOpenDelegate.
 const LEGACY_V4_HASH: &str = "2707c34dca808f65dffddfe8a7acbcc8";
@@ -54,9 +55,6 @@ pub(super) fn initialize(connection: &mut Connection) -> Result<()> {
         }
     }
 
-    if version < 2 {
-        tx.execute_batch(ADD_SEARCH)?;
-    }
     if version < 3 {
         tx.execute_batch(ADD_AUDIO)?;
     }
@@ -65,12 +63,19 @@ pub(super) fn initialize(connection: &mut Connection) -> Result<()> {
     }
     if version < 5 {
         tx.execute_batch(ADD_TAGS)?;
+    }
+    if version < 6 {
+        tx.execute_batch(ADD_SUBSTRING_SEARCH)?;
         tx.execute(
             "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, ?1)",
             [SCHEMA_IDENTITIES[SCHEMA_VERSION as usize - 1]],
         )?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
+    // Use SQLite's Unicode word folding for the query and for terms too short for trigrams.
+    tx.execute_batch(
+        "CREATE VIRTUAL TABLE temp.search_words USING fts3tokenize(unicode61, 'remove_diacritics=2')",
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -98,21 +103,27 @@ const CREATE_NOTES: &str = "
     CREATE UNIQUE INDEX index_notes_parentId_sortOrder ON notes (parentId, sortOrder);
 ";
 
-// Keep the FTS options and trigger names compatible with Room's FtsTableInfo and dropFtsSyncTriggers.
-const ADD_SEARCH: &str = "
-    CREATE VIRTUAL TABLE notes_fts USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`notes`);
+const ADD_SUBSTRING_SEARCH: &str = "
+    DROP TRIGGER IF EXISTS room_fts_content_sync_notes_fts_BEFORE_UPDATE;
+    DROP TRIGGER IF EXISTS room_fts_content_sync_notes_fts_BEFORE_DELETE;
+    DROP TRIGGER IF EXISTS room_fts_content_sync_notes_fts_AFTER_UPDATE;
+    DROP TRIGGER IF EXISTS room_fts_content_sync_notes_fts_AFTER_INSERT;
+    DROP TABLE IF EXISTS notes_fts;
+
+    CREATE VIRTUAL TABLE notes_fts USING fts5(
+        text, tokenize='trigram remove_diacritics 1', content=notes
+    );
     INSERT INTO notes_fts(notes_fts) VALUES ('rebuild');
-    CREATE TRIGGER room_fts_content_sync_notes_fts_BEFORE_UPDATE BEFORE UPDATE ON notes BEGIN
-        DELETE FROM notes_fts WHERE docid = OLD.rowid;
+    CREATE TRIGGER notes_fts_delete AFTER DELETE ON notes BEGIN
+        INSERT INTO notes_fts(notes_fts, rowid, text) VALUES ('delete', OLD.id, OLD.text);
     END;
-    CREATE TRIGGER room_fts_content_sync_notes_fts_BEFORE_DELETE BEFORE DELETE ON notes BEGIN
-        DELETE FROM notes_fts WHERE docid = OLD.rowid;
+    CREATE TRIGGER notes_fts_update AFTER UPDATE ON notes
+    WHEN OLD.text != NEW.text OR OLD.id != NEW.id BEGIN
+        INSERT INTO notes_fts(notes_fts, rowid, text) VALUES ('delete', OLD.id, OLD.text);
+        INSERT INTO notes_fts(rowid, text) VALUES (NEW.id, NEW.text);
     END;
-    CREATE TRIGGER room_fts_content_sync_notes_fts_AFTER_UPDATE AFTER UPDATE ON notes BEGIN
-        INSERT INTO notes_fts (docid, text) VALUES (NEW.rowid, NEW.text);
-    END;
-    CREATE TRIGGER room_fts_content_sync_notes_fts_AFTER_INSERT AFTER INSERT ON notes BEGIN
-        INSERT INTO notes_fts (docid, text) VALUES (NEW.rowid, NEW.text);
+    CREATE TRIGGER notes_fts_insert AFTER INSERT ON notes BEGIN
+        INSERT INTO notes_fts(rowid, text) VALUES (NEW.id, NEW.text);
     END;
 ";
 

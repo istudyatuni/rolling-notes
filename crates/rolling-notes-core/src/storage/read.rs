@@ -1,8 +1,6 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use rusqlite::{Params, Row, ToSql, params};
 
 use super::{NotesStore, Result, Tag};
@@ -90,6 +88,34 @@ impl From<NoteTree> for MarkdownEntry {
     }
 }
 
+// Each candidate is one note body or one article title. Never combine words from
+// different sources. For short-only queries, scan just the selected group and date.
+fn text_matches(articles: bool, indexed: bool, short: bool) -> String {
+    let mut sources = if indexed {
+        "SELECT rowid AS id, text AS body FROM notes_fts WHERE notes_fts MATCH ?3"
+    } else {
+        "SELECT id, text AS body FROM notes WHERE id IN (SELECT id FROM scoped)"
+    }
+    .to_owned();
+    if articles {
+        sources.push_str(if indexed {
+            " UNION ALL SELECT noteId, title FROM cache.article_trigrams WHERE article_trigrams MATCH ?3"
+        } else {
+            " UNION ALL SELECT noteId, title FROM cache.articles WHERE noteId IN (SELECT id FROM scoped)"
+        });
+    }
+    let check = if short {
+        "WHERE NOT EXISTS (
+            SELECT 1 FROM json_each(?) AS term WHERE NOT EXISTS (
+                SELECT 1 FROM search_words WHERE input = candidate.body AND instr(token, term.value) > 0
+            )
+        )"
+    } else {
+        ""
+    };
+    format!("s.id IN (SELECT id FROM ({sources}) AS candidate {check})")
+}
+
 impl NotesStore {
     pub fn has_audio(&self) -> Result<bool> {
         Ok(self
@@ -141,33 +167,41 @@ impl NotesStore {
         query: &str,
         filters: Option<SearchFilters>,
     ) -> Result<SearchResult> {
-        // Same word and prefix rules as the Android repository. Quoting each token also
-        // treats FTS operators in user input as search terms.
-        static WORD: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"[\p{L}\p{N}\p{Co}][\p{L}\p{N}\p{M}\p{Co}]*").unwrap());
-        let mut expression = String::new();
-        for token in WORD.find_iter(query) {
-            if !expression.is_empty() {
-                expression.push(' ');
-            }
-            write!(expression, "\"{}*\"", token.as_str()).unwrap();
-        }
         let mut args: Vec<&dyn ToSql> = vec![&group_id, &day];
         let mut conditions = Vec::new();
+        let text_condition;
+        let mut expression = String::new();
+        let short_json;
         if !query.trim().is_empty() {
-            if expression.is_empty() {
+            let mut short = Vec::new();
+            let mut words = self
+                .connection
+                .prepare("SELECT DISTINCT token FROM search_words WHERE input = ?1")?;
+            for word in words.query_map([query], |row| row.get::<_, String>(0))? {
+                let word = word?;
+                if word.chars().nth(2).is_none() {
+                    short.push(word);
+                } else {
+                    // Quoted phrases require contiguous trigrams and keep FTS operators literal.
+                    write!(expression, " \"{word}\"").unwrap();
+                }
+            }
+            if expression.is_empty() && short.is_empty() {
                 return Ok(SearchResult::default());
             }
-            args.push(&expression);
-            conditions.push(if self.articles.is_some() {
-                "s.id IN (
-                    SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?3
-                    UNION ALL
-                    SELECT noteId FROM cache.articles_fts WHERE articles_fts MATCH ?3
-                )"
-            } else {
-                "s.id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?3)"
-            });
+            if !expression.is_empty() {
+                args.push(&expression);
+            }
+            if !short.is_empty() {
+                short_json = serde_json::to_string(&short)?;
+                args.push(&short_json);
+            }
+            text_condition = text_matches(
+                self.articles.is_some(),
+                !expression.is_empty(),
+                !short.is_empty(),
+            );
+            conditions.push(text_condition.as_str());
         }
         let filters = filters.unwrap_or_default();
         if filters.with_audio {

@@ -63,6 +63,8 @@ class TagsTest {
       val both = NoteSearch(filter = selected).toStoreFilters()
       val result = store.searchNotes(1, null, "", both)
       assertEquals(listOf(child), result.matchedIds)
+      assertEquals(listOf(child), store.searchNotes(1, null, "Hil", both).matchedIds)
+      assertEquals(listOf(child), store.searchNotes(1, null, "IL", both).matchedIds)
       assertEquals(store.notes(1, null), result.trees)
       assertTrue(store.searchNotes(1, null, "Root", both).trees.isEmpty())
       val either = NoteSearch(filter = selected.copy(matchAny = true)).toStoreFilters()
