@@ -100,7 +100,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.first
 
-private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val offsetFormat = DateTimeFormatter.ofPattern("xxx")
 internal val subnoteSpacing = 8.dp
 

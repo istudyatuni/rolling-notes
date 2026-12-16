@@ -32,9 +32,11 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getFirstLinkBounds
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -72,6 +74,7 @@ import io.github.istudyatuni.notes.voice.publishFixture
 import io.github.istudyatuni.notes.voice.writeSilentAdts
 import java.util.UUID
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -1393,7 +1396,7 @@ class MainScreenTest {
     val activity = composeTestRule.activity
     val day = LocalDate.of(2026, 12, 31)
     var draft by mutableStateOf(NoteDraft(personal.id, day, text = "Due then."))
-    var picking by mutableStateOf(false)
+    var picker by mutableStateOf<EditorPicker?>(null)
     composeTestRule.setContent {
       val state = NoteEditorState(draft = draft)
       Column {
@@ -1401,9 +1404,10 @@ class MainScreenTest {
           draft, state,
           onAction = { if (it is NoteEditorAction.ChangeText) draft = draft.copy(text = it.text) },
           today = day,
-          onDismissDatePicker = if (picking) ({ picking = false }) else null,
+          picker = picker,
+          onDismissPicker = { picker = null },
         )
-        NoteEditorActionBar(state, onAction = {}, onInsertDate = { picking = true })
+        NoteEditorActionBar(state, onAction = {}, onPick = { picker = it })
       }
     }
 
@@ -1423,14 +1427,49 @@ class MainScreenTest {
   }
 
   @Test
+  fun editorTimePickerDefaultsToNowAndRestoresSelectionAfterCancel() {
+    val activity = composeTestRule.activity
+    var draft by mutableStateOf(NoteDraft(personal.id, today, text = "At noon."))
+    var picker by mutableStateOf<EditorPicker?>(null)
+    composeTestRule.setContent {
+      val state = NoteEditorState(draft = draft)
+      Column {
+        NoteEditor(
+          draft, state,
+          onAction = { if (it is NoteEditorAction.ChangeText) draft = draft.copy(text = it.text) },
+          today = today, picker = picker, onDismissPicker = { picker = null },
+        )
+        NoteEditorActionBar(state, onAction = {}, onPick = { picker = it })
+      }
+    }
+
+    val field = composeTestRule.onNode(hasSetTextAction())
+    field.performTextInputSelection(TextRange(3, 7))
+    val insert = activity.getString(R.string.insert_time)
+    val button = composeTestRule.onNodeWithContentDescription(insert)
+    button.performClick()
+    composeTestRule.onNode(hasText(activity.getString(R.string.cancel)) and hasAnyAncestor(isDialog()))
+      .assertIsDisplayed().performClick()
+    composeTestRule.runOnIdle { assertEquals("At noon.", draft.text) }
+    val before = LocalTime.now().format(clockFormat)
+    button.performClick()
+    composeTestRule.onNodeWithText(insert).performClick()
+    val after = LocalTime.now().format(clockFormat)
+    field.assertIsFocused().performTextInput("!")
+    composeTestRule.runOnIdle {
+      assertTrue(draft.text in listOf("At $before!.", "At $after!."))
+    }
+  }
+
+  @Test
   fun longPressOnEditorActionsShowsLabelsWithoutSavingOrCancelling() {
     val state = NoteEditorState(draft = NoteDraft(personal.id, today, text = "Note"))
     val actions = mutableListOf<NoteEditorAction>()
     composeTestRule.setContent {
-      NoteEditorActionBar(state, onAction = { actions.add(it) }, onInsertDate = { error("Unexpected date picker") })
+      NoteEditorActionBar(state, onAction = { actions.add(it) }, onPick = { error("Unexpected picker") })
     }
 
-    for (labelId in listOf(R.string.insert_date, R.string.cancel, R.string.save_note)) {
+    for (labelId in listOf(R.string.insert_date, R.string.insert_time, R.string.cancel, R.string.save_note)) {
       val label = composeTestRule.activity.getString(labelId)
       composeTestRule.onNodeWithContentDescription(label).performTouchInput { longClick() }
       composeTestRule.onNodeWithText(label).assertIsDisplayed()
@@ -1445,7 +1484,7 @@ class MainScreenTest {
     var state by mutableStateOf(NoteEditorState(draft = draft))
     val actions = mutableListOf<NoteEditorAction>()
     composeTestRule.setContent {
-      NoteEditorActionBar(state, { actions.add(it) }, onInsertDate = {}, modifier = Modifier.width(280.dp)) {
+      NoteEditorActionBar(state, { actions.add(it) }, onPick = {}, modifier = Modifier.width(280.dp)) {
         repeat(10) { index ->
           IconButton(onClick = {}) { Text("Action $index") }
         }

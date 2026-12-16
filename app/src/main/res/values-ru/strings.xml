@@ -55,6 +55,7 @@
     <string name="note_text">Текст заметки</string>
     <string name="save_note">Сохранить</string>
     <string name="insert_date">Вставить дату</string>
+    <string name="insert_time">Вставить время</string>
     <string name="delete_note">Удалить</string>
     <string name="unsaved_note_title">Несохранённые изменения</string>
     <string name="unsaved_note_message">Сохранить изменения перед выходом из редактора?</string>

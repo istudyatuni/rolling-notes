@@ -292,8 +292,8 @@ internal fun MainScreen(
   snackbarHost: @Composable () -> Unit = {},
 ) {
   val hasDraft = editorState.draft != null
-  var insertingDate by rememberSaveable(hasDraft) { mutableStateOf(false) }
-  val editingText = hasDraft && editorState.dialog == null && !insertingDate
+  var editorPicker by rememberSaveable(hasDraft) { mutableStateOf<EditorPicker?>(null) }
+  val editingText = hasDraft && editorState.dialog == null && editorPicker == null
   val showEditorBar = editingText && WindowInsets.isImeVisible
   val rootReorder = reorderState?.takeIf { it.parentId == null }
   val selecting = selectionState != null
@@ -474,7 +474,7 @@ internal fun MainScreen(
           if (showEditorBar) {
             NoteEditorActionBar(
               editorState, onEditorAction,
-              onInsertDate = { insertingDate = true },
+              onPick = { editorPicker = it },
               modifier = Modifier.imePadding(),
             )
           } else {
@@ -524,7 +524,8 @@ internal fun MainScreen(
           },
           editorState = editorState,
           onEditorAction = onEditorAction,
-          onDismissDatePicker = if (insertingDate) ({ insertingDate = false }) else null,
+          editorPicker = editorPicker,
+          onDismissPicker = { editorPicker = null },
           modifier = content,
           reorderState = reorderState,
           onStartSubnoteReordering = onStartSubnoteReordering.takeIf { browsing && !editorState.isWriting },
@@ -651,7 +652,8 @@ private fun NotesList(
   uiState: MainScreenUiState.Content,
   editorState: NoteEditorState,
   onEditorAction: (NoteEditorAction) -> Unit,
-  onDismissDatePicker: (() -> Unit)?,
+  editorPicker: EditorPicker?,
+  onDismissPicker: () -> Unit,
   modifier: Modifier,
   reorderState: NoteReorderState?,
   onStartSubnoteReordering: ((Long) -> Unit)?,
@@ -755,7 +757,7 @@ private fun NotesList(
   val editor: @Composable () -> Unit = {
     if (draft != null) {
       key(draft.noteId, draft.parentId, draft.created) {
-        NoteEditor(draft, editorState, onEditorAction, uiState.today, onDismissDatePicker)
+        NoteEditor(draft, editorState, onEditorAction, uiState.today, editorPicker, onDismissPicker)
       }
     }
   }

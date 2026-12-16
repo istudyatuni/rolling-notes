@@ -53,6 +53,7 @@
     <string name="note_text">Note text</string>
     <string name="save_note">Save</string>
     <string name="insert_date">Insert date</string>
+    <string name="insert_time">Insert time</string>
     <string name="delete_note">Delete</string>
     <string name="unsaved_note_title">Unsaved changes</string>
     <string name="unsaved_note_message">Save your changes before leaving the editor?</string>

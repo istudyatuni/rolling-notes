@@ -23,14 +23,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.TimePickerDialogDefaults
+import androidx.compose.material3.TimePickerDisplayMode
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +66,13 @@ import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.ui.TooltipIconButton
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.collectLatest
+
+internal enum class EditorPicker { Date, Time }
+
+internal val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -67,7 +81,8 @@ internal fun NoteEditor(
   state: NoteEditorState,
   onAction: (NoteEditorAction) -> Unit,
   today: LocalDate,
-  onDismissDatePicker: (() -> Unit)?,
+  picker: EditorPicker?,
+  onDismissPicker: () -> Unit,
 ) {
   val focusRequester = remember { FocusRequester() }
   val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -84,29 +99,33 @@ internal fun NoteEditor(
     if (textChanged) onAction(NoteEditorAction.ChangeText(value.text))
   }
 
-  if (onDismissDatePicker != null) {
-    // Keep the insertion range even if moving focus to the calendar clears the selection.
+  if (picker != null) {
+    // Keep the insertion range even if moving focus to the picker clears the selection.
     val start = rememberSaveable { textFieldValue.selection.start }
     val end = rememberSaveable { textFieldValue.selection.end }
     val input = textFieldValue.copy(selection = TextRange(start, end))
-    NotesCalendarDialog(
-      day = today,
-      today = today,
-      noteDays = emptySet(),
-      confirmLabel = { stringResource(R.string.insert_date) },
-      onDismiss = {
-        textFieldValue = input
-        onDismissDatePicker()
-      },
-      onSelectDay = { date ->
-        updateValue(input.insertDate(date))
-        onDismissDatePicker()
-      },
-    )
+    fun finish(value: TextFieldValue) {
+      updateValue(value)
+      onDismissPicker()
+    }
+    when (picker) {
+      EditorPicker.Date -> NotesCalendarDialog(
+        day = today,
+        today = today,
+        noteDays = emptySet(),
+        confirmLabel = { stringResource(R.string.insert_date) },
+        onDismiss = { finish(input) },
+        onSelectDay = { finish(input.insertDate(it)) },
+      )
+      EditorPicker.Time -> InsertTimeDialog(
+        onDismiss = { finish(input) },
+        onSelectTime = { finish(input.insertTime(it)) },
+      )
+    }
   }
 
-  LaunchedEffect(state.dialog, onDismissDatePicker != null) {
-    if (onDismissDatePicker != null) {
+  LaunchedEffect(state.dialog, picker) {
+    if (picker != null) {
       keyboard?.hide()
     } else if (state.dialog == null && !state.isWriting) {
       focusRequester.requestFocus()
@@ -172,19 +191,46 @@ internal fun NoteEditor(
   }
 }
 
-internal fun TextFieldValue.insertDate(date: LocalDate): TextFieldValue {
-  val formatted = date.toString()
-  return TextFieldValue(
-    text = text.replaceRange(selection.min, selection.max, formatted),
-    selection = TextRange(selection.min + formatted.length),
-  )
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InsertTimeDialog(onDismiss: () -> Unit, onSelectTime: (LocalTime) -> Unit) {
+  val now = remember { LocalTime.now() }
+  val state = rememberTimePickerState(initialHour = now.hour, initialMinute = now.minute, is24Hour = true)
+  var typing by rememberSaveable { mutableStateOf(false) }
+  val mode = if (typing) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker
+  TimePickerDialog(
+    onDismissRequest = onDismiss,
+    title = { TimePickerDialogDefaults.Title(mode) },
+    modeToggleButton = {
+      TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = { typing = !typing }, displayMode = mode)
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+    },
+    confirmButton = {
+      TextButton(onClick = { onSelectTime(LocalTime.of(state.hour, state.minute)) }) {
+        Text(stringResource(R.string.insert_time))
+      }
+    },
+  ) {
+    if (typing) TimeInput(state) else TimePicker(state)
+  }
 }
+
+internal fun TextFieldValue.insertDate(date: LocalDate) = insertAtSelection(date.toString())
+
+internal fun TextFieldValue.insertTime(time: LocalTime) = insertAtSelection(time.format(clockFormat))
+
+private fun TextFieldValue.insertAtSelection(value: String) = TextFieldValue(
+  text = text.replaceRange(selection.min, selection.max, value),
+  selection = TextRange(selection.min + value.length),
+)
 
 @Composable
 internal fun NoteEditorActionBar(
   state: NoteEditorState,
   onAction: (NoteEditorAction) -> Unit,
-  onInsertDate: () -> Unit,
+  onPick: (EditorPicker) -> Unit,
   modifier: Modifier = Modifier,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -204,7 +250,13 @@ internal fun NoteEditorActionBar(
         TooltipIconButton(
           icon = Icons.Filled.DateRange,
           label = stringResource(R.string.insert_date),
-          onClick = onInsertDate,
+          onClick = { onPick(EditorPicker.Date) },
+          enabled = !state.isWriting,
+        )
+        TooltipIconButton(
+          icon = Icons.Filled.Schedule,
+          label = stringResource(R.string.insert_time),
+          onClick = { onPick(EditorPicker.Time) },
           enabled = !state.isWriting,
         )
         actions()
