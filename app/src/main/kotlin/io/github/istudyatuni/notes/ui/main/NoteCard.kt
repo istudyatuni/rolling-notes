@@ -153,7 +153,7 @@ internal fun NoteCard(
     if (textHidden) null else NoteLinks(note.text, note.articles)
   }
   val searching = query?.active == true
-  val activeTags = (query?.filter as? TagFilter.Selected)?.ids.orEmpty()
+  val activeTags = query?.filter as? TagFilter.Selected
   val hasContext = searching && note.id !in matchedIds && entry.children.any { it.id !in matchedIds }
   var showContext by key(query, hasContext) { rememberSaveable { mutableStateOf(false) } }
   val showChildren = childrenExpanded || editingSubnote || selection != null || searching || reorderingChildren
@@ -622,7 +622,7 @@ private fun NoteTagRow(
   hidden: Boolean,
   modifier: Modifier,
   onEditorAction: (NoteEditorAction) -> Unit,
-  activeTags: Set<Long>,
+  activeTags: TagFilter.Selected?,
   onTagTap: ((Long) -> Unit)?,
 ) {
   NoteTextVisibility(hidden, modifier, hiddenLabel = R.string.tags_hidden) {
@@ -632,10 +632,11 @@ private fun NoteTagRow(
       itemVerticalAlignment = Alignment.CenterVertically,
     ) {
       note.tags.forEach { tag ->
-        val active = tag.id in activeTags
+        val active = tag.id in activeTags?.ids.orEmpty()
         TagChip(
           tag.name, tag.color,
           highlighted = active,
+          excluded = tag.id in activeTags?.excludedIds.orEmpty(),
           onClickLabel = stringResource(if (active) R.string.remove_tag_filter else R.string.search_by_tag),
           onClick = onTagTap?.takeUnless { hidden }?.let { tap -> { tap(tag.id) } },
         )

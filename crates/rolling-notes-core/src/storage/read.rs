@@ -49,8 +49,11 @@ pub struct NoteTree {
 
 pub enum TagFilter {
     Untagged,
-    All { ids: Vec<i64> },
-    Any { ids: Vec<i64> },
+    Selected {
+        included: Vec<i64>,
+        excluded: Vec<i64>,
+        match_any: bool,
+    },
 }
 
 #[derive(Default, Debug)]
@@ -159,32 +162,47 @@ impl NotesStore {
                 "s.id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?3)"
             });
         }
-        let ids_json;
+        let included_json;
+        let excluded_json;
         let required;
         match &filter {
             Some(TagFilter::Untagged) => {
                 conditions.push("NOT EXISTS (SELECT 1 FROM note_tags WHERE noteId = s.id)");
             }
-            Some(TagFilter::All { ids } | TagFilter::Any { ids }) if !ids.is_empty() => {
-                // One bound parameter keeps large selections below SQLite's variable limit.
-                let ids = ids.iter().collect::<BTreeSet<_>>();
-                ids_json = serde_json::to_string(&ids)?;
-                args.push(&ids_json);
-                if matches!(filter, Some(TagFilter::Any { .. })) || ids.len() == 1 {
+            Some(TagFilter::Selected {
+                included,
+                excluded,
+                match_any,
+            }) => {
+                // One bound parameter per set keeps large selections below SQLite's variable limit.
+                if !included.is_empty() {
+                    let ids = included.iter().collect::<BTreeSet<_>>();
+                    included_json = serde_json::to_string(&ids)?;
+                    args.push(&included_json);
+                    if *match_any || ids.len() == 1 {
+                        conditions.push(
+                            "EXISTS (SELECT 1 FROM note_tags WHERE noteId = s.id
+                                     AND tagId IN (SELECT value FROM json_each(?)))",
+                        );
+                    } else {
+                        required = ids.len() as i64;
+                        args.push(&required);
+                        conditions.push(
+                            "(SELECT COUNT(*) FROM note_tags WHERE noteId = s.id
+                              AND tagId IN (SELECT value FROM json_each(?))) = ?",
+                        );
+                    }
+                }
+                if !excluded.is_empty() {
+                    excluded_json = serde_json::to_string(excluded)?;
+                    args.push(&excluded_json);
                     conditions.push(
-                        "EXISTS (SELECT 1 FROM note_tags WHERE noteId = s.id
-                                 AND tagId IN (SELECT value FROM json_each(?)))",
-                    );
-                } else {
-                    required = ids.len() as i64;
-                    args.push(&required);
-                    conditions.push(
-                        "(SELECT COUNT(*) FROM note_tags WHERE noteId = s.id
-                          AND tagId IN (SELECT value FROM json_each(?))) = ?",
+                        "NOT EXISTS (SELECT 1 FROM note_tags WHERE noteId = s.id
+                                     AND tagId IN (SELECT value FROM json_each(?)))",
                     );
                 }
             }
-            _ => {}
+            None => {}
         }
         if conditions.is_empty() {
             return Ok(SearchResult::default());

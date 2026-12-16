@@ -215,11 +215,9 @@ internal class RustNotesRepository(
       val filter = when (val tags = query.filter) {
         TagFilter.None -> null
         TagFilter.Untagged -> StoreTagFilter.Untagged
-        is TagFilter.Selected -> if (tags.matchAny) {
-          StoreTagFilter.Any(tags.ids.toList())
-        } else {
-          StoreTagFilter.All(tags.ids.toList())
-        }
+        is TagFilter.Selected -> StoreTagFilter.Selected(
+          tags.includedIds.toList(), tags.excludedIds.toList(), tags.matchAny,
+        )
       }
       val result = searchNotes(groupId, day?.toString(), query.text, filter)
       NoteSearchResult(result.trees.map(StoreNoteTree::toNotes), result.matchedIds.toSet())

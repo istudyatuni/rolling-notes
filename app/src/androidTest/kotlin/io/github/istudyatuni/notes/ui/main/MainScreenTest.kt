@@ -625,6 +625,30 @@ class MainScreenTest {
   }
 
   @Test
+  fun longPressTogglesTagExclusionAndTapRemovesTheFilter() {
+    val activity = composeTestRule.activity
+    val catalog = SearchTags(listOf(TagUsage(Tag(1, "First", 0), 2), TagUsage(Tag(2, "Second", 0xffffff), 1)))
+    val selected = TagFilter.Selected(setOf(1, 2), matchAny = true)
+    var filter by mutableStateOf<TagFilter>(selected)
+    composeTestRule.setContent {
+      ActiveTagFilters(filter, catalog) { filter = it }
+    }
+    val first = composeTestRule.onNodeWithText("First")
+    val mode = composeTestRule.onNodeWithText(activity.getString(R.string.match_any_tag))
+    first.performTouchInput { longClick() }
+    composeTestRule.runOnIdle { assertEquals(selected.toggleExclusion(1), filter) }
+    first.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, activity.getString(R.string.tag_excluded)))
+    mode.assertDoesNotExist()
+    first.performTouchInput { longClick() }
+    composeTestRule.runOnIdle { assertEquals(selected, filter) }
+    mode.assertIsDisplayed()
+    first.performTouchInput { longClick() }
+    first.performClick()
+    first.assertDoesNotExist()
+    composeTestRule.runOnIdle { assertEquals(selected.toggle(1), filter) }
+  }
+
+  @Test
   fun tagSheetStagesSelectionAcrossNameSearchAndCancel() {
     val activity = composeTestRule.activity
     val catalog = SearchTags(listOf(TagUsage(Tag(1, "First", 0), 2), TagUsage(Tag(2, "Second", 0xffffff), 1)))
@@ -642,7 +666,12 @@ class MainScreenTest {
     composeTestRule.onNodeWithText(activity.getString(R.string.untagged)).performClick()
     composeTestRule.runOnIdle { assertEquals(NoteSearch(), query) }
     filters.performClick()
-    composeTestRule.onNodeWithText("First").performClick().assertIsOn()
+    val first = composeTestRule.onNodeWithText("First")
+    first.assertIsOff().performClick().assertIsOn()
+    first.performClick().assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Indeterminate))
+    first.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, activity.getString(R.string.tag_excluded)))
+    first.performClick().assertIsOff()
+    first.performClick().assertIsOn()
     composeTestRule.onNodeWithText(activity.getString(R.string.search_tags)).performTextReplacement("Sec")
     composeTestRule.onNodeWithText("First").assertDoesNotExist()
     composeTestRule.onNodeWithText("Second").performClick()

@@ -216,6 +216,8 @@ class RustNotesRepositoryTest {
     assertEquals(NoteSearchResult(notes(), setOf(child)), search(all))
     assertEquals(emptySet<Long>(), search(all, "Root").matchedIds)
     assertEquals(setOf(root, child), search(all.copy(matchAny = true)).matchedIds)
+    assertEquals(setOf(root), search(all.toggleExclusion(two)).matchedIds)
+    assertEquals(setOf(sibling), search(all.toggleExclusion(two).toggleExclusion(one)).matchedIds)
     assertEquals(setOf(sibling), search(TagFilter.Untagged).matchedIds)
   }
 

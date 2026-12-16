@@ -173,6 +173,9 @@
     <string name="apply_tags">Применить</string>
     <string name="reset_tags">Сбросить</string>
     <string name="remove_tag_filter">Снять фильтр</string>
+    <string name="exclude_tag">Исключить тег</string>
+    <string name="include_tag">Включить тег</string>
+    <string name="tag_excluded">Исключён</string>
     <string name="search_by_tag">Искать по тегу</string>
     <string name="no_matching_tags">Теги не найдены.</string>
     <string name="search_match_count">Найдено %1$d</string>

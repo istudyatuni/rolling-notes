@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.TagFilter
@@ -71,16 +72,23 @@ internal fun ActiveTagFilters(filter: TagFilter, catalog: SearchTags, onChange: 
         if (catalog.tags == null && !catalog.failed) CircularProgressIndicator(Modifier.size(24.dp))
         catalog.tags?.forEach { (tag, _) ->
           if (tag.id in filter.ids) {
-            TagChip(tag.name, tag.color, Modifier.widthIn(max = 220.dp), onClickLabel = remove) {
-              onChange(filter.toggle(tag.id))
-            }
+            val excluded = tag.id in filter.excludedIds
+            TagChip(
+              tag.name, tag.color, Modifier.widthIn(max = 220.dp),
+              filled = !excluded,
+              excluded = excluded,
+              onClickLabel = remove,
+              onLongClickLabel = stringResource(if (excluded) R.string.include_tag else R.string.exclude_tag),
+              onLongClick = { onChange(filter.toggleExclusion(tag.id)) },
+              onClick = { onChange(filter.toggle(tag.id)) },
+            )
           }
         }
         if (catalog.failed) {
           TextButton(onClick = { onChange(TagFilter.None) }) { Text(stringResource(R.string.reset_tags)) }
         }
       }
-      if (filter.ids.size > 1) {
+      if (filter.canChooseMode) {
         Text(
           stringResource(modeLabel(filter.matchAny, compact = true)),
           modifier = Modifier.clip(MaterialTheme.shapes.small)
@@ -134,7 +142,7 @@ internal fun TagSearchSheet(
           Text(stringResource(R.string.reset_tags))
         }
       }
-      if (filter is TagFilter.Selected && filter.ids.size > 1) {
+      if (filter is TagFilter.Selected && filter.canChooseMode) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
           for (index in 0..1) {
             val any = index == 1
@@ -158,15 +166,25 @@ internal fun TagSearchSheet(
       LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(vertical = 8.dp)) {
         if (options.isEmpty()) item { Text(stringResource(R.string.no_matching_tags)) }
         items(options, key = { it.tag.id }) { (tag, count) ->
-          val selected = filter is TagFilter.Selected && tag.id in filter.ids
+          val state = when {
+            filter !is TagFilter.Selected || tag.id !in filter.ids -> ToggleableState.Off
+            tag.id in filter.excludedIds -> ToggleableState.Indeterminate
+            else -> ToggleableState.On
+          }
           Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
-              .toggleable(selected, role = Role.Checkbox) { draft = filter.toggle(tag.id) }
+              .triStateToggleable(state, role = Role.Checkbox) { draft = filter.cycle(tag.id) }
               .padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Box(Modifier.weight(1f)) { TagChip(tag.name, tag.color, filled = selected) }
+            Box(Modifier.weight(1f)) {
+              TagChip(
+                tag.name, tag.color,
+                filled = state == ToggleableState.On,
+                excluded = state == ToggleableState.Indeterminate,
+              )
+            }
             Text(
               stringResource(R.string.tag_usage, count),
               style = MaterialTheme.typography.bodySmall,

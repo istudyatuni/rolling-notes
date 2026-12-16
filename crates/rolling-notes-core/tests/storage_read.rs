@@ -1,10 +1,18 @@
 use rolling_notes_core::markdown::MarkdownEntry;
-use rolling_notes_core::storage::NotesStore;
+use rolling_notes_core::storage::{NotesStore, TagFilter};
 use rusqlite::Connection;
 
 const DAY: &str = "2026-12-05";
 const PREVIOUS_DAY: &str = "2026-12-04";
 const CREATED: &str = "2026-12-06T00:02:13.123456789+09:00";
+
+fn tags(included: &[i64], excluded: &[i64], match_any: bool) -> TagFilter {
+    TagFilter::Selected {
+        included: included.to_vec(),
+        excluded: excluded.to_vec(),
+        match_any,
+    }
+}
 
 fn fixture() -> (tempfile::TempDir, NotesStore) {
     let dir = tempfile::tempdir().unwrap();
@@ -133,7 +141,6 @@ fn search_keeps_context_and_marks_hits_in_archive_order() {
 
 #[test]
 fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
-    use rolling_notes_core::storage::TagFilter;
     let (dir, mut store) = fixture();
     let tag = store.add_tag("Читать", 0).unwrap();
     store.set_note_tags(14, &[tag], &[]).unwrap();
@@ -168,10 +175,8 @@ fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
     };
     assert_eq!(hits("истор печ", None, None), [14]);
     assert_eq!(hits("печат", Some(DAY), None), [10]);
-    assert_eq!(
-        hits("печат", None, Some(TagFilter::Any { ids: vec![tag] })),
-        [14]
-    );
+    assert_eq!(hits("печат", None, Some(tags(&[tag], &[], true))), [14]);
+    assert_eq!(hits("печат", None, Some(tags(&[], &[tag], false))), [10]);
     assert_eq!(hits("печат", None, Some(TagFilter::Untagged)), [10]);
     assert_eq!(hits("кас", None, None), [12, 10, 17, 15, 13]);
     assert!(hits("example", None, None).is_empty());
@@ -191,7 +196,7 @@ fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
 
 #[test]
 fn filters_apply_to_one_record_and_return_full_context() {
-    use rolling_notes_core::storage::{TagFilter::*, Timestamp};
+    use rolling_notes_core::storage::{TagFilter::Untagged, Timestamp};
     let mut store = NotesStore::in_memory().unwrap();
     let created = Timestamp {
         date_time: CREATED,
@@ -215,32 +220,21 @@ fn filters_apply_to_one_record_and_return_full_context() {
     store.set_note_tags(size, &[tech], &[]).unwrap();
     let trees = store.notes(1, None).unwrap();
     for (text, filter, hits) in [
-        ("", All { ids: vec![buy] }, vec![root]),
-        (" ", All { ids: vec![tech] }, vec![oled, size]),
-        (
-            "",
-            All {
-                ids: vec![tech, urgent, tech],
-            },
-            vec![oled],
-        ),
-        (
-            "",
-            All {
-                ids: vec![buy, tech],
-            },
-            vec![],
-        ),
-        (
-            "",
-            Any {
-                ids: vec![buy, tech],
-            },
-            vec![root, oled, size],
-        ),
-        ("ole", All { ids: vec![urgent] }, vec![oled]),
-        ("монитор", All { ids: vec![urgent] }, vec![]),
-        ("?!", Any { ids: vec![urgent] }, vec![]),
+        ("", tags(&[buy], &[], false), vec![root]),
+        (" ", tags(&[tech], &[], false), vec![oled, size]),
+        ("", tags(&[tech, urgent, tech], &[], false), vec![oled]),
+        ("", tags(&[buy, tech], &[], false), vec![]),
+        ("", tags(&[buy, tech], &[], true), vec![root, oled, size]),
+        ("ole", tags(&[urgent], &[], false), vec![oled]),
+        ("монитор", tags(&[urgent], &[], false), vec![]),
+        ("?!", tags(&[urgent], &[], true), vec![]),
+        ("", tags(&[], &[tech], false), vec![root, delivery]),
+        ("", tags(&[], &[tech, buy], true), vec![delivery]),
+        ("", tags(&[tech], &[urgent], false), vec![size]),
+        ("", tags(&[buy, tech], &[urgent], true), vec![root, size]),
+        ("", tags(&[tech, urgent], &[buy], false), vec![oled]),
+        ("ole", tags(&[tech], &[urgent], true), vec![]),
+        ("срав", tags(&[], &[buy, urgent], false), vec![size]),
         ("", Untagged, vec![delivery]),
         ("дост", Untagged, vec![delivery]),
         ("цен", Untagged, vec![]),
@@ -264,7 +258,6 @@ fn filters_apply_to_one_record_and_return_full_context() {
 
 #[test]
 fn tag_only_search_includes_audio_without_text_in_the_selected_group_and_period() {
-    use rolling_notes_core::storage::TagFilter;
     let (dir, mut store) = fixture();
     Connection::open(dir.path().join("notes.db"))
         .unwrap()
@@ -276,7 +269,7 @@ fn tag_only_search_includes_audio_without_text_in_the_selected_group_and_period(
     }
     let search = |group, day| {
         store
-            .search_notes(group, day, "", Some(TagFilter::Any { ids: vec![tag] }))
+            .search_notes(group, day, "", Some(tags(&[tag], &[], true)))
             .unwrap()
     };
     assert_eq!(search(1, None).matched_ids, [12, 10, 13]);

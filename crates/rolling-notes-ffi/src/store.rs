@@ -64,8 +64,11 @@ pub struct NewTag {
 #[uniffi::remote(Enum)]
 pub enum TagFilter {
     Untagged,
-    All { ids: Vec<i64> },
-    Any { ids: Vec<i64> },
+    Selected {
+        included: Vec<i64>,
+        excluded: Vec<i64>,
+        match_any: bool,
+    },
 }
 
 #[derive(uniffi::Record)]

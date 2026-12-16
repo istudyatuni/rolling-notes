@@ -169,6 +169,9 @@
     <string name="apply_tags">Apply</string>
     <string name="reset_tags">Reset</string>
     <string name="remove_tag_filter">Remove filter</string>
+    <string name="exclude_tag">Exclude tag</string>
+    <string name="include_tag">Include tag</string>
+    <string name="tag_excluded">Excluded</string>
     <string name="search_by_tag">Search by tag</string>
     <string name="no_matching_tags">No matching tags.</string>
     <string name="search_match_count">Found %1$d</string>

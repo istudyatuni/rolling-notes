@@ -20,6 +20,36 @@ class TagsTest {
   @get:Rule val folder = TemporaryFolder()
 
   @Test
+  fun cyclingTagIncludesThenExcludesThenRemovesOnlyThatTag() {
+    val initial = TagFilter.Selected(setOf(1, 2), matchAny = true, excludedIds = setOf(2))
+    val included = initial.cycle(3)
+    assertEquals(initial.copy(ids = setOf(1, 2, 3)), included)
+    val excluded = included.cycle(3)
+    assertEquals(initial.copy(ids = setOf(1, 2, 3), excludedIds = setOf(2, 3)), excluded)
+    assertEquals(initial, excluded.cycle(3))
+    assertEquals(TagFilter.None, TagFilter.Untagged.cycle(1).cycle(1).cycle(1))
+  }
+
+  @Test
+  fun excludingTagsKeepsSelectionAndRestoresMatchModeWhenIncludedAgain() {
+    val both = TagFilter.Selected(setOf(1, 2), matchAny = true)
+    val mixed = both.toggleExclusion(1)
+    assertEquals(setOf(2L), mixed.includedIds)
+    assertEquals(setOf(1L), mixed.excludedIds)
+    assertTrue(!mixed.canChooseMode)
+    assertEquals(both, mixed.toggleExclusion(1))
+    val excluded = mixed.toggleExclusion(2)
+    assertTrue(NoteSearch(filter = excluded).active)
+    assertTrue(excluded.includedIds.isEmpty())
+    assertEquals(mixed, excluded.toggleExclusion(2))
+    assertEquals(TagFilter.Selected(setOf(2), matchAny = true), mixed.toggle(1))
+    assertEquals(mixed.toggle(1), mixed.retain(setOf(2)))
+    assertEquals(excluded.toggle(2), excluded.retain(setOf(1)))
+    assertEquals(TagFilter.None, excluded.toggle(1).toggle(2))
+    assertEquals(TagFilter.None, excluded.retain(emptySet()))
+  }
+
+  @Test
   fun searchPassesTagConditionsAndDirectHitsAcrossUniFFI() {
     val created = StoreTimestamp("2026-12-01T10:00Z", "UTC")
     NotesStore(folder.newFile().path, folder.newFolder().path).use { store ->
@@ -30,13 +60,17 @@ class TagsTest {
       val two = store.addTag("Two", 0xffffff)
       store.setNoteTags(root, listOf(one), emptyList())
       store.setNoteTags(child, listOf(one, two), emptyList())
-      val both = StoreTagFilter.All(listOf(one, two))
+      val both = StoreTagFilter.Selected(listOf(one, two), emptyList(), matchAny = false)
       val result = store.searchNotes(1, null, "", both)
       assertEquals(listOf(child), result.matchedIds)
       assertEquals(store.notes(1, null), result.trees)
       assertTrue(store.searchNotes(1, null, "Root", both).trees.isEmpty())
-      val either = StoreTagFilter.Any(listOf(one, two))
+      val either = StoreTagFilter.Selected(listOf(one, two), emptyList(), matchAny = true)
       assertEquals(listOf(root, child), store.searchNotes(1, null, "", either).matchedIds)
+      val withoutTwo = StoreTagFilter.Selected(emptyList(), listOf(two), matchAny = false)
+      assertEquals(listOf(root, sibling), store.searchNotes(1, null, "", withoutTwo).matchedIds)
+      val onlyOne = StoreTagFilter.Selected(listOf(one), listOf(two), matchAny = true)
+      assertEquals(listOf(root), store.searchNotes(1, null, "", onlyOne).matchedIds)
       assertEquals(listOf(sibling), store.searchNotes(1, null, "oth", StoreTagFilter.Untagged).matchedIds)
       assertEquals(listOf(root), store.searchNotes(1, null, "ro", null).matchedIds)
     }
