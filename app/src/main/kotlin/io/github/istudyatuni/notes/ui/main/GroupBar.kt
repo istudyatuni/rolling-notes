@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -54,11 +55,16 @@ internal fun GroupBar(groups: List<Group>, selectedGroupId: Long, onSelectGroup:
 @Composable
 private fun RowScope.MoreGroupsItem(groups: List<Group>, selectedGroupId: Long, onSelectGroup: (Long) -> Unit) {
   var expanded by remember { mutableStateOf(false) }
+  val focus = LocalFocusManager.current
   val selectedGroup = groups.firstOrNull { it.id == selectedGroupId }
 
   NavigationBarItem(
     selected = selectedGroup != null,
-    onClick = { expanded = true },
+    onClick = {
+      // Otherwise the focused search field can reopen the keyboard when the popup closes.
+      focus.clearFocus()
+      expanded = true
+    },
     label = { GroupTabLabel(selectedGroup?.displayName() ?: stringResource(R.string.more_groups)) },
     icon = {
       Box {

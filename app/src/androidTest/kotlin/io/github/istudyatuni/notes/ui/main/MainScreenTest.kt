@@ -44,6 +44,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -1386,6 +1387,31 @@ class MainScreenTest {
     composeTestRule.onNodeWithText(dateLabel(nextDay)).assertIsDisplayed()
     composeTestRule.onNodeWithContentDescription(activity.getString(R.string.next_day)).performClick()
     composeTestRule.onNodeWithText(dateLabel(nextDay.plusDays(1))).assertIsDisplayed()
+  }
+
+  @Test
+  fun selectingOverflowGroupKeepsSearchOpenWithoutRefocusingTheField() {
+    val groups = listOf(personal, work) + (3L..5L).map { id ->
+      Group(id = id, name = "Group $id", iconKey = "home", sortOrder = id)
+    }
+    val query = NoteSearch("Root")
+    composeTestRule.setContent {
+      var group by remember { mutableStateOf(personal) }
+      MainScreen(
+        uiState = MainScreenUiState.Content(groups, group, today, today, emptyList(), query),
+        searchQuery = query,
+        onSelectGroup = { id -> group = groups.first { it.id == id } },
+        onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+      )
+    }
+
+    val field = composeTestRule.onNode(hasSetTextAction() and hasText(query.text))
+    field.assertIsFocused().performImeAction()
+    composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.more_groups)).performClick()
+    composeTestRule.onNodeWithText("Group 5").performClick()
+    composeTestRule.onNodeWithText("Group 5").assertIsSelected()
+    field.assertIsNotFocused()
+    field.performClick().assertIsFocused()
   }
 
   @Test
