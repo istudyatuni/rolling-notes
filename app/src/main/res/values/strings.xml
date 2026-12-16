@@ -135,7 +135,7 @@
     <string name="articles_delete_title">Delete saved copies?</string>
     <string name="articles_delete_hint">Your notes and links will stay in place.</string>
     <string name="articles_refresh_title">Download again?</string>
-    <string name="articles_refresh_hint">New downloads will replace saved copies, including any compressed images.</string>
+    <string name="articles_refresh_hint">Compressed copies will be kept if the original images are unchanged.</string>
     <string name="article_complete">No download errors recorded</string>
     <string name="article_incomplete">Downloaded with errors</string>
     <string name="download_bad_url">Invalid article URL.</string>

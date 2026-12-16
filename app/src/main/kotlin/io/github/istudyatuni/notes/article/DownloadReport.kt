@@ -9,6 +9,7 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import uniffi.rolling_notes_ffi.ArticleImageMetadata
 import uniffi.rolling_notes_ffi.SkippedImage
 import uniffi.rolling_notes_ffi.StoreException
 
@@ -29,6 +30,7 @@ internal data class DownloadedArticle(
   val size: Long,
   val savedImages: Int,
   val failedImages: List<ImageFailure>,
+  val imageMetadata: List<ArticleImageMetadata> = emptyList(),
 ) {
   val hadDownloadErrors: Boolean get() = failedImages.isNotEmpty()
 }

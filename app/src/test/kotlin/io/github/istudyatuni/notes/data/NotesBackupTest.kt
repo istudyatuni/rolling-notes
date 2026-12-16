@@ -62,7 +62,7 @@ class NotesBackupTest {
       val uuid = UUID.randomUUID().toString()
       val page = articles.resolve(uuid).apply { mkdir() }.resolve("article.html")
       page.writeText(html)
-      store.saveArticle(id, url, null, StoreArticlePreview(uuid, url, "События недели", page.length(), false))
+      store.saveArticle(id, url, null, StoreArticlePreview(uuid, url, "События недели", page.length(), false), emptyList())
       val attachments = BackupAttachments(store.hasAudio(), store.hasArticles())
       store.exportBackup(backup.path, attachments.format(includeArticles = true))
     }

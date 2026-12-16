@@ -250,6 +250,7 @@ fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
     assert_eq!(result.trees[1].note.id, 11);
     assert_eq!(result.trees[1].children[1].articles.len(), 2);
     assert!(!result.trees[1].children[1].articles[0].had_download_errors);
+    assert!(store.article_image_metadata("a").unwrap().is_empty());
     assert_eq!(result.highlights[&14].titles.len(), 2);
     let result = store.search_notes(1, None, "тори еч", None).unwrap();
     assert_eq!(result.highlights.len(), 1);

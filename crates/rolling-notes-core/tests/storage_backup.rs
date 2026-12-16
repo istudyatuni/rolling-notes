@@ -3,7 +3,7 @@ use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;
 
 use rolling_notes_core::storage::{
-    ArticlePreview, BackupFormat, BackupValidator, Error, NotesStore, Result,
+    ArticleImageMetadata, ArticlePreview, BackupFormat, BackupValidator, Error, NotesStore, Result,
 };
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -373,7 +373,7 @@ fn article_titles_follow_cache_changes_and_stay_out_of_backups_without_articles(
     };
     let article = write();
     f.store
-        .save_article(12, "Расписание", None, &article)
+        .save_article(12, "Расписание", None, &article, &[])
         .unwrap();
     let tree = f.store.notes(7, None).unwrap().pop().unwrap();
     assert_eq!(tree.children[0].articles, std::slice::from_ref(&article));
@@ -390,14 +390,14 @@ fn article_titles_follow_cache_changes_and_stay_out_of_backups_without_articles(
     updated.had_download_errors = false;
     assert!(
         f.store
-            .save_article(12, "stale", Some(&article.uuid), &updated)
+            .save_article(12, "stale", Some(&article.uuid), &updated, &[])
             .is_err()
     );
     assert!(dir.join(&article.uuid).exists());
     assert!(f.store.article_previews(12).unwrap()[0].had_download_errors);
     assert!(hits(&f.store, "updated").is_empty());
     f.store
-        .save_article(12, "Расписание", Some(&article.uuid), &updated)
+        .save_article(12, "Расписание", Some(&article.uuid), &updated, &[])
         .unwrap();
     assert!(!dir.join(&article.uuid).exists());
     assert!(!f.store.article_previews(12).unwrap()[0].had_download_errors);
@@ -428,10 +428,12 @@ fn article_titles_follow_cache_changes_and_stay_out_of_backups_without_articles(
     assert!(!dir.join(&updated.uuid).exists());
     let article = write();
     f.store
-        .save_article(12, "Расписание", None, &article)
+        .save_article(12, "Расписание", None, &article, &[])
         .unwrap();
     let root = write();
-    f.store.save_article(11, "Поездка", None, &root).unwrap();
+    f.store
+        .save_article(11, "Поездка", None, &root, &[])
+        .unwrap();
     assert_eq!(hits(&f.store, "secret"), [11, 12]);
     f.store
         .delete_articles(std::slice::from_ref(&root.uuid))
@@ -451,6 +453,14 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
     assert!(!f.store.has_articles().unwrap());
     let html = r#"<p>Story<img src="images/0" alt=""><img src="images/4" alt="Photo"></p>"#;
     let image = b"fixture image";
+    let hashes = [ArticleImageMetadata {
+        index: 4,
+        url_hash: Some("a".repeat(64)),
+        original_hash: "b".repeat(64),
+        compressed_hash: Some("c".repeat(64)),
+        etag: Some(r#""v1""#.into()),
+        last_modified: None,
+    }];
     for (id, text) in [(12, "Расписание"), (11, "Поездка")] {
         let uuid = uuid::Uuid::new_v4().to_string();
         let path = dir.join(&uuid);
@@ -464,7 +474,9 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
             size_bytes: (html.len() + image.len()) as i64,
             had_download_errors: false,
         };
-        f.store.save_article(id, text, None, &article).unwrap();
+        f.store
+            .save_article(id, text, None, &article, &hashes)
+            .unwrap();
     }
     assert!(f.store.has_articles().unwrap());
     for with_audio in [false, true] {
@@ -478,7 +490,7 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
             .unwrap();
         let mut zip = ZipArchive::new(Cursor::new(&bytes)).unwrap();
         let manifest: Value = serde_json::from_reader(zip.by_name("notes.json").unwrap()).unwrap();
-        assert_eq!(manifest["version"], 3);
+        assert_eq!(manifest["version"], 4);
         assert_eq!(manifest["articles"][0]["images"], json!([4]));
         assert_eq!(zip.len(), 5 + usize::from(with_audio));
         f.store.import_backup(Pipe(&bytes), &Validator).unwrap();
@@ -495,6 +507,7 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
             assert_eq!(new.title, old.title);
             assert_eq!(new.url, old.url);
             assert_eq!(new.size_bytes, old.size_bytes);
+            assert_eq!(f.store.article_image_metadata(&new.uuid).unwrap(), hashes);
             let path = dir.join(&new.uuid);
             assert_eq!(fs::read_to_string(path.join("article.html")).unwrap(), html);
             assert_eq!(fs::read(path.join("4")).unwrap(), image);
@@ -538,6 +551,7 @@ fn invalid_articles_roll_back_restored_notes_audio_and_files() {
                 size_bytes: 8,
                 had_download_errors: false,
             },
+            &[],
         )
         .unwrap();
     let before = f.store.notes(7, None).unwrap();

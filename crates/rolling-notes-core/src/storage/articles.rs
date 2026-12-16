@@ -3,9 +3,54 @@ use std::fs;
 use std::path::Path;
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{Error, NotesStore, Result};
+use crate::article::MAX_IMAGES;
+
+// Indexed by the local file number for this version only. Keep the hashes
+// out of ArticlePreview so reading a note never loads its image metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArticleImageMetadata {
+    pub index: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url_hash: Option<String>,
+    pub original_hash: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compressed_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<String>,
+}
+
+impl ArticleImageMetadata {
+    pub(super) fn validate_all(entries: &[Self]) -> Result<()> {
+        let mut seen = HashSet::new();
+        for entry in entries {
+            let digests = [
+                entry.url_hash.as_ref(),
+                Some(&entry.original_hash),
+                entry.compressed_hash.as_ref(),
+            ];
+            let validators = [entry.etag.as_ref(), entry.last_modified.as_ref()];
+            if entry.index >= MAX_IMAGES
+                || validators.into_iter().flatten().any(|value| {
+                    value.len() > 512 || !value.bytes().all(|c| (b' '..=b'~').contains(&c))
+                })
+                || !seen.insert(entry.index)
+                || digests.into_iter().flatten().any(|digest| {
+                    digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit())
+                })
+            {
+                return Err(Error::InvalidInput("invalid article image metadata"));
+            }
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArticlePreview {
@@ -59,6 +104,7 @@ impl NotesStore {
                 uuid TEXT NOT NULL PRIMARY KEY, noteId INTEGER NOT NULL,
                 url TEXT NOT NULL, title TEXT NOT NULL, sizeBytes INTEGER NOT NULL,
                 hadDownloadErrors INTEGER NOT NULL DEFAULT 0,
+                imageMetadata TEXT NOT NULL DEFAULT '[]',
                 UNIQUE (noteId, url)
             );
             CREATE TEMP TRIGGER remove_note_articles AFTER DELETE ON main.notes BEGIN
@@ -68,6 +114,11 @@ impl NotesStore {
         if !tx.column_exists(Some("cache"), "articles", "hadDownloadErrors")? {
             tx.execute_batch(
                 "ALTER TABLE cache.articles ADD COLUMN hadDownloadErrors INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
+        if !tx.column_exists(Some("cache"), "articles", "imageMetadata")? {
+            tx.execute_batch(
+                "ALTER TABLE cache.articles ADD COLUMN imageMetadata TEXT NOT NULL DEFAULT '[]'",
             )?;
         }
         // Keep the index beside the cache so titles stay out of Android backups.
@@ -127,13 +178,24 @@ impl NotesStore {
         }
     }
 
+    pub fn article_image_metadata(&self, uuid: &str) -> Result<Vec<ArticleImageMetadata>> {
+        let json: String = self.connection.query_row(
+            "SELECT imageMetadata FROM cache.articles WHERE uuid = ?1",
+            [uuid],
+            |r| r.get(0),
+        )?;
+        Ok(serde_json::from_str(&json)?)
+    }
+
     pub fn save_article(
         &mut self,
         note_id: i64,
         text: &str,
         previous: Option<&str>,
         article: &ArticlePreview,
+        image_metadata: &[ArticleImageMetadata],
     ) -> Result<()> {
+        ArticleImageMetadata::validate_all(image_metadata)?;
         let dir = self
             .articles
             .as_ref()
@@ -155,11 +217,11 @@ impl NotesStore {
             return Err(Error::Conflict("article changed while downloading"));
         }
         let changed = tx.execute(
-            "INSERT INTO cache.articles(uuid, noteId, url, title, sizeBytes, hadDownloadErrors)
-             SELECT ?1, id, ?3, ?4, ?5, ?6 FROM main.notes WHERE id = ?2 AND text = ?7
+            "INSERT INTO cache.articles(uuid, noteId, url, title, sizeBytes, hadDownloadErrors, imageMetadata)
+             SELECT ?1, id, ?3, ?4, ?5, ?6, ?7 FROM main.notes WHERE id = ?2 AND text = ?8
              ON CONFLICT(noteId, url) DO UPDATE SET uuid = excluded.uuid,
                 title = excluded.title, sizeBytes = excluded.sizeBytes,
-                hadDownloadErrors = excluded.hadDownloadErrors",
+                hadDownloadErrors = excluded.hadDownloadErrors, imageMetadata = excluded.imageMetadata",
             params![
                 article.uuid,
                 note_id,
@@ -167,6 +229,7 @@ impl NotesStore {
                 article.title,
                 article.size_bytes,
                 article.had_download_errors,
+                serde_json::to_string(image_metadata)?,
                 text
             ],
         )?;

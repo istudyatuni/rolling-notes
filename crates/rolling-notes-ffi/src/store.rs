@@ -5,9 +5,9 @@ use std::io::BufWriter;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
-    self, ArticlePreview, BackupFormat, DraftIntent, Group as StoreGroup, GroupDeletionResult,
-    InterruptedRecording, NewTag, NoteHighlights, SavedArticle, SearchFilters, Tag as StoreTag,
-    TagFilter, TagUsage, TextMatch, VoiceDraft,
+    self, ArticleImageMetadata, ArticlePreview, BackupFormat, DraftIntent, Group as StoreGroup,
+    GroupDeletionResult, InterruptedRecording, NewTag, NoteHighlights, SavedArticle, SearchFilters,
+    Tag as StoreTag, TagFilter, TagUsage, TextMatch, VoiceDraft,
 };
 
 #[derive(Debug, uniffi::Error)]
@@ -179,6 +179,16 @@ pub struct StoreAttachment {
 }
 
 #[uniffi::remote(Record)]
+pub struct ArticleImageMetadata {
+    pub index: u8,
+    pub url_hash: Option<String>,
+    pub original_hash: String,
+    pub compressed_hash: Option<String>,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+}
+
+#[uniffi::remote(Record)]
 pub struct ArticlePreview {
     pub uuid: String,
     pub url: String,
@@ -320,14 +330,25 @@ impl NotesStore {
         Ok(lock(&self.0)?.attach_articles(std::path::Path::new(&directory))?)
     }
 
+    pub fn article_image_metadata(&self, uuid: String) -> Result<Vec<ArticleImageMetadata>> {
+        Ok(lock(&self.0)?.article_image_metadata(&uuid)?)
+    }
+
     pub fn save_article(
         &self,
         note_id: i64,
         text: String,
         previous: Option<String>,
         article: ArticlePreview,
+        image_metadata: Vec<ArticleImageMetadata>,
     ) -> Result<()> {
-        Ok(lock(&self.0)?.save_article(note_id, &text, previous.as_deref(), &article)?)
+        Ok(lock(&self.0)?.save_article(
+            note_id,
+            &text,
+            previous.as_deref(),
+            &article,
+            &image_metadata,
+        )?)
     }
 
     pub fn delete_articles(&self, uuids: Vec<String>) -> Result<()> {

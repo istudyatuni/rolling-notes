@@ -9,7 +9,7 @@ use uuid::Uuid;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::article::{MAX_IMAGES, valid_saved_html, web_url};
-use crate::storage::{Error, Result, sync_media_dir};
+use crate::storage::{ArticleImageMetadata, Error, Result, sync_media_dir};
 
 // Match the downloader's limits. Image numbers can have gaps after a partial download.
 const ARTICLE_LIMIT: u32 = 25 * 1024 * 1024;
@@ -26,12 +26,14 @@ pub(super) struct Article {
     size_bytes: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) image_metadata: Vec<ArticleImageMetadata>,
 }
 
 impl Article {
     pub fn snapshot(db: &Connection, dir: &Path) -> Result<Vec<Self>> {
         let mut stmt = db.prepare(
-            "SELECT uuid, noteId, url, title, sizeBytes FROM cache.articles ORDER BY rowid",
+            "SELECT uuid, noteId, url, title, sizeBytes, imageMetadata FROM cache.articles ORDER BY rowid",
         )?;
         let mut rows = stmt.query([])?;
         let mut articles = Vec::new();
@@ -43,6 +45,7 @@ impl Article {
                 title: row.get(3)?,
                 size_bytes: row.get(4)?,
                 images: Vec::new(),
+                image_metadata: serde_json::from_str(&row.get::<_, String>(5)?)?,
             };
             article.validate()?;
             let path = dir.join(&article.uuid);
@@ -65,6 +68,7 @@ impl Article {
     }
 
     pub fn validate(&self) -> Result<()> {
+        ArticleImageMetadata::validate_all(&self.image_metadata)?;
         if !Uuid::try_parse(&self.uuid).is_ok_and(|id| id.to_string() == self.uuid)
             || !web_url(&self.url)
             || self.title.chars().count() > 300
@@ -137,14 +141,15 @@ impl Article {
     pub fn insert(&self, db: &Connection) -> Result<()> {
         // SQLite cannot enforce foreign keys across the two attached databases.
         let changed = db.execute(
-            "INSERT INTO cache.articles(uuid, noteId, url, title, sizeBytes)
-             SELECT ?1, id, ?3, ?4, ?5 FROM main.notes WHERE id = ?2",
+            "INSERT INTO cache.articles(uuid, noteId, url, title, sizeBytes, imageMetadata)
+             SELECT ?1, id, ?3, ?4, ?5, ?6 FROM main.notes WHERE id = ?2",
             params![
                 self.uuid,
                 self.note_id,
                 self.url,
                 self.title,
-                self.size_bytes
+                self.size_bytes,
+                serde_json::to_string(&self.image_metadata)?
             ],
         )?;
         if changed != 1 {

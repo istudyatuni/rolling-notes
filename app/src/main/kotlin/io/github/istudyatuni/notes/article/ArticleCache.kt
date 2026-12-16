@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import uniffi.rolling_notes_ffi.ArticleImageMetadata
 import uniffi.rolling_notes_ffi.SavedArticle
 import uniffi.rolling_notes_ffi.ArticlePreview as StoreArticlePreview
 
@@ -68,11 +69,15 @@ internal class ArticleCache(
       try {
         val article = downloadSlots.withPermit {
           stage { temp ->
-            val result = downloader.download(url, temp)
+            val images = previous?.let { uuid ->
+              val metadata = session.read { articleImageMetadata(uuid) }
+              if (metadata.any { it.compressedHash != null }) PreviousImages(File(directory, uuid), metadata) else null
+            }
+            val result = downloader.download(url, temp, images)
             val stored = StoreArticlePreview(
               UUID.randomUUID().toString(), storedUrl, result.title, result.size, result.hadDownloadErrors,
             )
-            publish(temp, noteId, text, previous, stored, generation)
+            publish(temp, noteId, text, previous, stored, result.imageMetadata, generation)
             result
           }
         }
@@ -102,14 +107,15 @@ internal class ArticleCache(
   // Publish a complete new version. saveArticle checks that the note and the
   // previous article still match, then removes the old directory after commit.
   private suspend fun publish(
-    temp: File, noteId: Long, text: String, previous: String?, stored: StoreArticlePreview, generation: Long,
+    temp: File, noteId: Long, text: String, previous: String?, stored: StoreArticlePreview,
+    imageMetadata: List<ArticleImageMetadata>, generation: Long,
   ) {
     session.write {
       if (generation != session.restoreGeneration) throw DownloadFailure(DownloadIssue(R.string.download_restored))
       val target = File(directory, stored.uuid)
       Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
       try {
-        saveArticle(noteId, text, previous, stored)
+        saveArticle(noteId, text, previous, stored, imageMetadata)
       } catch (e: Exception) {
         target.deleteRecursively()
         throw e
@@ -123,6 +129,7 @@ internal class ArticleCache(
     val previous = article.preview
     stage { temp ->
       val original = File(directory, previous.uuid)
+      val metadata = session.read { articleImageMetadata(previous.uuid) }.associateBy { it.index }.toMutableMap()
       val files = checkNotNull(original.listFiles())
       check(files.sumOf { it.length() } == previous.sizeBytes)
       check(replacements.all { (name, replacement) ->
@@ -130,12 +137,22 @@ internal class ArticleCache(
       })
       var size = 0L
       for (file in files) {
-        val source = replacements[file.name] ?: file
-        size += source.copyTo(File(temp, file.name)).length()
+        val replacement = replacements[file.name]
+        val saved = (replacement ?: file).copyTo(File(temp, file.name))
+        size += saved.length()
+        if (replacement != null) {
+          val index = file.name.toUByte()
+          // For legacy downloads, capture the original before its first compression.
+          val entry = metadata[index] ?: ArticleImageMetadata(
+            index = index, urlHash = null, originalHash = file.readBytes().sha256(),
+            compressedHash = null, etag = null, lastModified = null,
+          )
+          metadata[index] = entry.copy(compressedHash = saved.readBytes().sha256())
+        }
       }
       check(size < previous.sizeBytes)
       val stored = previous.copy(uuid = UUID.randomUUID().toString(), sizeBytes = size)
-      publish(temp, article.noteId, article.noteText, previous.uuid, stored, generation)
+      publish(temp, article.noteId, article.noteText, previous.uuid, stored, metadata.values.toList(), generation)
     }
   }
 

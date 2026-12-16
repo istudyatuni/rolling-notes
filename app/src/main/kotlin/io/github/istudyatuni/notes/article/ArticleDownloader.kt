@@ -22,6 +22,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
 import uniffi.rolling_notes_ffi.ArticleImage
+import uniffi.rolling_notes_ffi.ArticleImageMetadata
 import uniffi.rolling_notes_ffi.StoreException
 import uniffi.rolling_notes_ffi.SvgException
 import uniffi.rolling_notes_ffi.extractArticle
@@ -29,7 +30,7 @@ import uniffi.rolling_notes_ffi.prepareArticleSvg
 
 private const val MIB = 1024 * 1024
 private const val PAGE_LIMIT = 4 * MIB
-private const val IMAGE_LIMIT = 5 * MIB
+internal const val IMAGE_LIMIT = 5 * MIB
 private const val ARTICLE_LIMIT = 25 * MIB
 private const val SVG = "image/svg+xml"
 
@@ -64,7 +65,13 @@ private fun fail(reason: Int, detail: String? = null): Nothing =
 internal class ArticleDownloader(private val client: OkHttpClient = http) {
   private val permits = Semaphore(4)
 
-  private fun <T> fetch(url: HttpUrl, limit: Int, limitError: Int, read: (Response, Buffer) -> T): T {
+  private fun <T> fetch(
+    url: HttpUrl,
+    limit: Int,
+    limitError: Int,
+    conditional: ((HttpUrl, Request.Builder) -> T?)? = null,
+    read: (Response, Buffer) -> T,
+  ): T {
     // Never enable cleartext traffic for the entire app to accommodate old links.
     var target = if (url.isHttps) url else url.newBuilder().scheme("https").build()
     try {
@@ -76,8 +83,10 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
         if ((':' in host || host.all { it.isDigit() || it == '.' }) && !publicAddress(InetAddress.getByName(host))) {
           fail(R.string.download_blocked_address)
         }
-        val request = Request.Builder().url(target).header("User-Agent", "RollingNotes/1.0").build()
-        client.newCall(request).execute().use { response ->
+        val request = Request.Builder().url(target).header("User-Agent", "RollingNotes/1.0")
+        val cached = conditional?.invoke(target, request)
+        client.newCall(request.build()).execute().use { response ->
+          if (response.code == 304 && cached != null) return cached
           if (response.isRedirect) {
             target = response.header("Location")?.let { target.resolve(it) }
               ?: fail(R.string.download_bad_redirect, "HTTP ${response.code}")
@@ -103,7 +112,7 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
     }
   }
 
-  suspend fun download(url: HttpUrl, directory: File): DownloadedArticle = coroutineScope {
+  suspend fun download(url: HttpUrl, directory: File, previous: PreviousImages? = null): DownloadedArticle = coroutineScope {
     val article = permits.withPermit {
       fetch(url, PAGE_LIMIT, R.string.download_page_limit) { response, body ->
         val type = response.body.contentType()
@@ -122,18 +131,21 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
     page.writeText(article.html)
     var size = page.length()
     if (size > ARTICLE_LIMIT) fail(R.string.download_article_limit)
+    val metadata = arrayOfNulls<ArticleImageMetadata>(article.images.size)
     val failures = article.images.mapIndexed { index, image ->
       async(Dispatchers.IO) {
         permits.withPermit {
           ensureActive()
           val limit = synchronized(page) { minOf(IMAGE_LIMIT.toLong(), ARTICLE_LIMIT - size).toInt() }
           try {
-            val bytes = downloadImage(image, limit)
+            val saved = downloadImage(image, index.toUByte(), limit, previous)
+            val bytes = saved.bytes
             synchronized(page) {
               if (size + bytes.size > ARTICLE_LIMIT) fail(R.string.download_article_limit)
               size += bytes.size
             }
             File(directory, index.toString()).writeBytes(bytes)
+            metadata[index] = saved.metadata
             null
           } catch (e: DownloadFailure) {
             val source = when (image) {
@@ -156,10 +168,11 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
     DownloadedArticle(
       article.title, size, article.images.size - failures.size,
       failures + article.skippedImages.map { it.imageFailure() },
+      metadata.filterNotNull(),
     )
   }
 
-  private fun downloadImage(image: ArticleImage, limit: Int): ByteArray {
+  private fun downloadImage(image: ArticleImage, index: UByte, limit: Int, previous: PreviousImages?): ImageData {
     if (limit <= 0) fail(R.string.download_article_limit)
     val limitError = if (limit < IMAGE_LIMIT) R.string.download_article_limit else R.string.download_image_limit
     fun svg(bytes: ByteArray, type: String?): ByteArray {
@@ -173,13 +186,19 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
       return prepared
     }
     return when (image) {
-      is ArticleImage.Svg -> svg(image.data, SVG)
+      is ArticleImage.Svg -> ImageData(svg(image.data, SVG))
       is ArticleImage.Url -> {
         val url = image.url.toHttpUrlOrNull() ?: fail(R.string.download_image_no_url)
-        fetch(url, limit, limitError) { response, body ->
+        fetch(url, limit, limitError, conditional = { target, request ->
+          previous?.conditional(target, request, index)
+        }) { response, body ->
           val bytes = body.readByteArray()
-          if (rasterMimeType(bytes) != null) bytes
-          else svg(bytes, response.body.contentType()?.let { "${it.type}/${it.subtype}" })
+          if (rasterMimeType(bytes) != null) {
+            val metadata = response.imageMetadata(index, bytes)
+            previous?.matching(metadata) ?: ImageData(bytes, metadata)
+          } else {
+            ImageData(svg(bytes, response.body.contentType()?.let { "${it.type}/${it.subtype}" }))
+          }
         }
       }
     }

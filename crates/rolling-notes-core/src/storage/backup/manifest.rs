@@ -138,7 +138,9 @@ impl Manifest {
             None => Vec::new(),
         };
         Ok(Self {
-            version: if !articles.is_empty() {
+            version: if articles.iter().any(|a| !a.image_metadata.is_empty()) {
+                4
+            } else if !articles.is_empty() {
                 3
             } else if tags.is_empty() {
                 1
@@ -158,7 +160,8 @@ impl Manifest {
         match self.version {
             1 if self.tags.is_empty() && self.note_tags.is_empty() && self.articles.is_empty() => {}
             2 if self.articles.is_empty() => {}
-            3 => {}
+            3 if self.articles.iter().all(|a| a.image_metadata.is_empty()) => {}
+            4 => {}
             _ => return Err(Error::InvalidInput("unsupported backup version")),
         }
         if self.groups.is_empty() || self.groups.iter().any(|g| g.id <= 0) {

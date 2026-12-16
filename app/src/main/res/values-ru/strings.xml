@@ -139,7 +139,7 @@
     <string name="articles_delete_title">Удалить скачанные копии?</string>
     <string name="articles_delete_hint">Заметки и ссылки останутся на месте.</string>
     <string name="articles_refresh_title">Скачать заново?</string>
-    <string name="articles_refresh_hint">Новые копии заменят сохранённые, включая сжатые изображения.</string>
+    <string name="articles_refresh_hint">Если оригиналы изображений не изменились, их сжатые копии сохранятся.</string>
     <string name="article_complete">Ошибок загрузки не зафиксировано</string>
     <string name="article_incomplete">Скачано с ошибками</string>
     <string name="download_bad_url">Некорректный адрес статьи.</string>
