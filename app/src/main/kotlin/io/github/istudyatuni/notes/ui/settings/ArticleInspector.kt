@@ -267,7 +267,7 @@ private fun ImageRow(
   ) {
     Checkbox(checked, onCheckedChange = { toggle() }, enabled = enabled)
     val preview by produceState<Bitmap?>(null, image.file) {
-      value = withContext(Dispatchers.IO) { imagePreview(image.file, 192) }
+      if (image.format != "SVG") value = withContext(Dispatchers.IO) { imagePreview(image.file, 192) }
     }
     val thumbnail = Modifier.size(60.dp).clip(MaterialTheme.shapes.small)
     preview?.let { Image(it.asImageBitmap(), null, thumbnail) } ?: Icon(Icons.Default.Image, null, thumbnail)

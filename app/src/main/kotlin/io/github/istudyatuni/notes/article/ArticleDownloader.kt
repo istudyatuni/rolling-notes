@@ -282,7 +282,7 @@ private fun SvgException.imageIssue(type: String?): DownloadIssue {
   }
 }
 
-private fun rasterMimeType(bytes: ByteArray): String? {
+internal fun rasterMimeType(bytes: ByteArray): String? {
   if (bytes.size < 12) return null
   return when {
     bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte() -> "image/jpeg"

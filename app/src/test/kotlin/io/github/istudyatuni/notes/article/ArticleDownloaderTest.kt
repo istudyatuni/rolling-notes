@@ -315,6 +315,19 @@ class ArticleDownloaderTest {
   }
 
   @Test
+  fun inspectorRecognizesSvgFromItsHeaderWhileTheReaderStillChecksTheWholeFile() {
+    val directory = folder.newFolder()
+    val image = directory.resolve("0")
+    // The external reference appears beyond the header used for the list.
+    image.writeText("""<svg xmlns="http://www.w3.org/2000/svg">${" ".repeat(2048)}<image href="https://example.org/"/></svg>""")
+    val saved = inspectImages(directory).single()
+    assertEquals("SVG", saved.format)
+    assertEquals(image.length(), saved.size)
+    assertFalse(saved.compressible)
+    assertEquals(null, openArticleImage(image))
+  }
+
+  @Test
   fun stripsActiveContentWhenReadingAnImportedSvg() {
     val image = folder.newFile()
     image.writeText("<svg onload='init()'><script>init()</script><rect onclick='run()' width='1'/></svg>")

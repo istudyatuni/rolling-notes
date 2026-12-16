@@ -26,17 +26,29 @@ internal data class SavedImage(
 
 internal data class ImageResult(val original: SavedImage, val compressed: File?, val size: Long, val failed: Boolean)
 
-// Bound the full-resolution allocation during encoding. Never rescale the stored image.
+// prepareArticleSvg saves the root element without an XML prolog. This is only
+// a label for the inspector. WebView still validates the full file in openArticleImage.
+private val svgRoot = Regex("""<(?:[\w.-]+:)?svg(?=[\s/>])""")
+
+private fun imageFormatHint(file: File): String? {
+  val header = ByteArray(1024)
+  val count = file.inputStream().use { it.read(header) }
+  if (count <= 0) return null
+  if (count >= 12) rasterMimeType(header)?.let { return it.substringAfter('/').uppercase() }
+  val prefix = String(header, 0, count, Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
+  return if (prefix.startsWith('<') && svgRoot.containsMatchIn(prefix)) "SVG" else null
+}
+
 internal fun inspectImages(directory: File, settings: ArticleSettings = ArticleSettings()): List<SavedImage> {
   val files = directory.listFiles() ?: throw IOException("Missing article directory")
   return files.filter { it.name.toIntOrNull() != null }.map { file ->
+    val hint = imageFormatHint(file)
+    if (hint == "SVG") {
+      return@map SavedImage(file, file.length(), hint, -1, -1, R.string.compression_unsupported)
+    }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
-    val mime = bounds.outMimeType ?: openArticleImage(file)?.let { (type, stream) ->
-      stream.close()
-      type
-    }
-    val format = mime?.substringAfter('/')?.substringBefore('+')?.uppercase() ?: "?"
+    val format = bounds.outMimeType?.substringAfter('/')?.substringBefore('+')?.uppercase() ?: hint ?: "?"
     val pixels = bounds.outWidth.toLong() * bounds.outHeight
     val unavailable = when {
       bounds.outWidth <= 0 || pixels <= 0 -> R.string.compression_unsupported
