@@ -25,6 +25,8 @@ import androidx.test.espresso.action.ViewActions.longClick
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,6 +36,9 @@ import org.junit.Test
 class ArticleReaderTest {
   @get:Rule val compose = createEmptyComposeRule()
   private val app = ApplicationProvider.getApplicationContext<NotesApplication>()
+
+  // Espresso taps the WebView's center. Keep the actual link text there even after scrolling.
+  private val centeredLink = "position:fixed;inset:0;display:flex;align-items:center;justify-content:center"
 
   @Test
   fun menuShowsBrowserAndSourceOfTheRenderedArticle() {
@@ -60,12 +65,13 @@ class ArticleReaderTest {
   fun longPressShowsTheTappedLinksTextAboveTheAddress() {
     val url = "https://example.org/details"
     val body = """
-      <a href="$url" style="display:block;height:100vh">Подробнее</a>
+      <a href="$url" style="$centeredLink">Подробнее</a>
       <h2>Раздел</h2><a href="$url">Другая подпись</a>
     """.trimIndent()
-    withReader(body) {
+    withReader(body) { scenario ->
       val ready = hasContentDescription(app.getString(R.string.article_contents)) and isEnabled()
       compose.waitUntil(5_000) { compose.onAllNodes(ready).fetchSemanticsNodes().isNotEmpty() }
+      waitForReaderFrame(scenario)
       onView(isAssignableFrom(WebView::class.java)).perform(longClick())
       compose.waitUntil(5_000) { compose.onAllNodesWithText(url).fetchSemanticsNodes().isNotEmpty() }
       val label = compose.onNodeWithText("Подробнее").assertIsDisplayed()
@@ -127,7 +133,7 @@ class ArticleReaderTest {
   @Test
   fun backFromAnInternalLinkReturnsToThePreviousReadingPosition() {
     val body = """
-      <a href="#ref-note" style="display:block;height:100vh">Сноска</a>
+      <a href="#ref-note" style="$centeredLink">Сноска</a>
       <p>${"Текст статьи. ".repeat(600)}</p>
       <h2 id="ref-note">Примечание</h2>
     """.trimIndent()
@@ -141,6 +147,7 @@ class ArticleReaderTest {
         reader.scrollTo(0, previousY)
       }
       waitForScroll(scenario) { previousY > 0 && abs(scrollY - previousY) <= 2 }
+      waitForReaderFrame(scenario)
       onView(isAssignableFrom(WebView::class.java)).perform(click())
       waitForScroll(scenario) { scrollY > height }
       pressBack()
@@ -150,6 +157,16 @@ class ArticleReaderTest {
 
   private fun ArticleActivity.readerView() =
     (window.decorView as ViewGroup).descendants.filterIsInstance<WebView>().single()
+
+  private fun waitForReaderFrame(scenario: ActivityScenario<ArticleActivity>) {
+    val rendered = CountDownLatch(1)
+    scenario.onActivity { activity ->
+      activity.readerView().postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+        override fun onComplete(requestId: Long) = rendered.countDown()
+      })
+    }
+    assertTrue("WebView did not render the article", rendered.await(5, TimeUnit.SECONDS))
+  }
 
   private fun waitForScroll(scenario: ActivityScenario<ArticleActivity>, reachedPosition: WebView.() -> Boolean) {
     compose.waitUntil(5_000) {

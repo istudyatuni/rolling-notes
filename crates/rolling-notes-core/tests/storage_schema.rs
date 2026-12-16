@@ -200,6 +200,13 @@ fn upgrades_all_room_versions_preserving_subnotes_audio_and_search() {
 
         let db = Connection::open(file).unwrap();
         db.pragma_update(None, "foreign_keys", true).unwrap();
+        let error = db
+            .execute("DELETE FROM note_groups WHERE id=9", [])
+            .unwrap_err();
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::ConstraintViolation)
+        );
         assert_eq!(matches(&db, "ТАРА"), vec![12]);
         let original: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM notes WHERE id=11 AND groupId=9
             AND day='2026-11-25' AND createdZoneId='Asia/Tokyo' AND createdAt='2026-11-26T23:59:00+09:00'

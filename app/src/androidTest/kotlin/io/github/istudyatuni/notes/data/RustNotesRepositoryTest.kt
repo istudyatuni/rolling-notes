@@ -1,9 +1,6 @@
 package io.github.istudyatuni.notes.data
 
 import android.content.Context
-import android.database.DatabaseUtils
-import android.database.sqlite.SQLiteConstraintException
-import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.istudyatuni.notes.voice.RecordingController
@@ -457,7 +454,10 @@ class RustNotesRepositoryTest {
     val third = repository.addChildNote(parent, "Third", created)
     val fourth = repository.addChildNote(parent, "Fourth", created)
     repository.deleteNote(gap)
-    withSql { it.execSQL("UPDATE notes SET sortOrder = 0 WHERE id = ?", arrayOf(first)) }
+    editBackupNotes { entries ->
+      (0 until entries.length()).map(entries::getJSONObject).single { it.getLong("id") == first }
+        .put("sortOrder", 0)
+    }
     val original = notes()
     val originalChildren = original.single { it.note.id == parent }.children.associateBy(Note::id)
 
@@ -528,19 +528,19 @@ class RustNotesRepositoryTest {
     }.exceptionOrNull()
     assertTrue(failure is StoreException)
 
-    val grandchildId = withSql { db ->
-      db.execSQL(
-        "INSERT INTO notes(text, createdAt, createdZoneId, parentId, sortOrder) VALUES (?, ?, ?, ?, 1)",
-        arrayOf("Deeper descendant", created.dateTime.toString(), created.zoneId.id, childId),
-      )
-      DatabaseUtils.longForQuery(db, "SELECT last_insert_rowid()", null)
+    val grandchildId = siblingId + 1
+    editBackupNotes { entries ->
+      entries.put(JSONObject()
+        .put("id", grandchildId)
+        .put("text", "Deeper descendant")
+        .put("createdAt", created.dateTime.toString())
+        .put("createdZoneId", created.zoneId.id)
+        .put("parentId", childId)
+        .put("sortOrder", 1))
     }
     assertEquals(listOf(siblingId, childId), notes().single().children.map { it.id })
 
-    val groupDeletion = runCatching {
-      withSql { it.execSQL("DELETE FROM note_groups WHERE id = ?", arrayOf(group.id)) }
-    }.exceptionOrNull()
-    assertTrue(groupDeletion is SQLiteConstraintException)
+    assertEquals(GroupDeletionResult.HasNotes, repository.deleteGroup(group.id))
 
     repository.deleteNote(siblingId)
     assertNull(visibleNote(siblingId))
@@ -553,8 +553,9 @@ class RustNotesRepositoryTest {
     val remaining = notes().single()
     assertEquals(keptRoot, remaining.note.id)
     assertTrue(remaining.children.isEmpty())
-    val deleted = arrayOf(rootId.toString(), childId.toString(), grandchildId.toString())
-    assertEquals(0L, withSql { DatabaseUtils.longForQuery(it, "SELECT count(*) FROM notes WHERE id IN (?,?,?)", deleted) })
+    val stored = JSONObject(backupJson()).getJSONArray("notes")
+    assertEquals(1, stored.length())
+    assertEquals(keptRoot, stored.getJSONObject(0).getLong("id"))
   }
 
   @Test
@@ -840,16 +841,11 @@ class RustNotesRepositoryTest {
     repository = RustNotesRepository(session, context.getSharedPreferences(databaseName, Context.MODE_PRIVATE), VoiceStorage(session, files))
   }
 
-  private fun <T> withSql(block: (SQLiteDatabase) -> T): T {
-    session.close()
-    return try {
-      context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use {
-        it.setForeignKeyConstraintsEnabled(true)
-        block(it)
-      }
-    } finally {
-      openRepository()
-    }
+  // Seed legacy data through the app's SQLite build. Android's system SQLite may lack FTS5.
+  private suspend fun editBackupNotes(edit: (JSONArray) -> Unit) {
+    val backup = JSONObject(backupJson())
+    edit(backup.getJSONArray("notes"))
+    repository.importBackup(backup.toString().byteInputStream())
   }
 
   private suspend fun visibleNote(id: Long): Note? =
