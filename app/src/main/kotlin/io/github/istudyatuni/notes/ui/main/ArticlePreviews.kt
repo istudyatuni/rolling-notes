@@ -131,7 +131,7 @@ private fun ArticlePickerRow(
 }
 
 @Composable
-internal fun ArticlePreviews(note: Note, links: NoteLinks?) {
+internal fun ArticlePreviews(note: Note, links: NoteLinks?, highlights: Map<String, List<IntRange>>) {
   val urls = links?.articleUrls.orEmpty()
   if (note.articles.isEmpty() && urls.isEmpty()) return
   val cache = (LocalContext.current.applicationContext as NotesApplication).articles
@@ -163,7 +163,8 @@ internal fun ArticlePreviews(note: Note, links: NoteLinks?) {
             ) {
               Icon(Icons.Default.Article, null, tint = MaterialTheme.colorScheme.primary)
               Text(
-                article.title, modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                highlightedText(article.title, if (hidden) emptyList() else highlights[article.uuid].orEmpty()),
+                modifier = Modifier.weight(1f).padding(vertical = 10.dp),
                 style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
               )
               if (!hidden) ArticleMenu(note, article, (note.id to article.url) in downloads)

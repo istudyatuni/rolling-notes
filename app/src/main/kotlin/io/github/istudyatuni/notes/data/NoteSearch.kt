@@ -62,4 +62,13 @@ sealed interface TagFilter : Serializable {
   }
 }
 
-data class NoteSearchResult(val notes: List<NoteWithChildren>, val matchedIds: Set<Long>)
+data class NoteHighlights(
+  val text: List<IntRange> = emptyList(),
+  val titles: Map<String, List<IntRange>> = emptyMap(),
+)
+
+data class NoteSearchResult(
+  val notes: List<NoteWithChildren>,
+  val matchedIds: Set<Long>,
+  val highlights: Map<Long, NoteHighlights> = emptyMap(),
+)

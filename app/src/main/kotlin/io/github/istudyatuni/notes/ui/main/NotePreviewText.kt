@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -74,24 +75,39 @@ internal class NoteLinks(text: String, articles: List<ArticlePreview>) {
 }
 
 @Composable
+internal fun highlightedText(text: String, ranges: List<IntRange>): AnnotatedString {
+  val background = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.30f)
+  return remember(text, ranges, background) {
+    if (ranges.isEmpty()) return@remember AnnotatedString(text)
+    buildAnnotatedString {
+      append(text)
+      val style = SpanStyle(background = background)
+      for (range in ranges) addStyle(style, range.first, range.last + 1)
+    }
+  }
+}
+
+@Composable
 internal fun NotePreviewText(
   text: String,
   links: NoteLinks?,
   style: TextStyle,
   color: Color,
   onDateLink: (LocalDate) -> Unit,
+  highlights: List<IntRange>,
 ) {
   NoteTextVisibility(links == null) {
     if (links == null) {
       Text(text, style = style, color = color)
     } else {
       val linkColor = MaterialTheme.colorScheme.primary
-      val preview = remember(text, linkColor, onDateLink) {
+      val highlighted = highlightedText(text, highlights)
+      val preview = remember(highlighted, linkColor, onDateLink) {
         val spannable = links.spannable
 
         val linkStyles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
         buildAnnotatedString {
-          append(text)
+          append(highlighted)
           for (link in links.links) {
             addLink(LinkAnnotation.Url(link.url, linkStyles), link.start, link.start + link.url.length)
           }

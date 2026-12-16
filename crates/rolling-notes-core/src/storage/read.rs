@@ -1,9 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
 
 use rusqlite::{Params, Row, ToSql, params};
 
-use super::{NotesStore, Result, Tag};
+use super::highlights::note_highlights;
+use super::{NoteHighlights, NotesStore, Result, Tag};
 use crate::markdown::{MarkdownEntry, MarkdownNote};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +66,7 @@ pub struct SearchFilters {
 pub struct SearchResult {
     pub trees: Vec<NoteTree>,
     pub matched_ids: Vec<i64>,
+    pub highlights: HashMap<i64, NoteHighlights>,
 }
 
 impl From<Note> for MarkdownNote {
@@ -155,6 +157,7 @@ impl NotesStore {
             .read_trees(
                 "visible AS (SELECT id, rootId, 0 AS matched FROM scoped)",
                 params![group_id, day],
+                &[],
             )?
             .trees)
     }
@@ -171,6 +174,7 @@ impl NotesStore {
         let mut conditions = Vec::new();
         let text_condition;
         let mut expression = String::new();
+        let mut terms = Vec::new();
         let short_json;
         if !query.trim().is_empty() {
             let mut short = Vec::new();
@@ -180,11 +184,12 @@ impl NotesStore {
             for word in words.query_map([query], |row| row.get::<_, String>(0))? {
                 let word = word?;
                 if word.chars().nth(2).is_none() {
-                    short.push(word);
+                    short.push(word.clone());
                 } else {
                     // Quoted phrases require contiguous trigrams and keep FTS operators literal.
                     write!(expression, " \"{word}\"").unwrap();
                 }
+                terms.push(word);
             }
             if expression.is_empty() && short.is_empty() {
                 return Ok(SearchResult::default());
@@ -273,11 +278,17 @@ impl NotesStore {
                 conditions.join(" AND ")
             ),
             args.as_slice(),
+            &terms,
         )
     }
 
     // The entire tree (including attachments) is read in one SQLite snapshot.
-    fn read_trees(&self, visible_rows: &str, params: impl Params) -> Result<SearchResult> {
+    fn read_trees(
+        &self,
+        visible_rows: &str,
+        params: impl Params,
+        terms: &[String],
+    ) -> Result<SearchResult> {
         // Avoid a separate preview query for every note in the all-days view.
         let has_articles = if self.articles.is_some() {
             "EXISTS (SELECT 1 FROM cache.articles WHERE noteId = n.id)"
@@ -306,18 +317,30 @@ impl NotesStore {
         let mut stmt = self.connection.prepare(&sql)?;
         let mut rows = stmt.query(params)?;
         let mut matched_ids = vec![];
+        let mut highlights = HashMap::new();
+        let mut words = if terms.is_empty() {
+            None
+        } else {
+            Some(
+                self.connection
+                    .prepare("SELECT token, start, end FROM search_words WHERE input = ?1")?,
+            )
+        };
         let mut trees: Vec<NoteTree> = Vec::new();
         // Rows for one note are adjacent, one per tag (or one NULL row).
         let mut current: Option<&mut Note> = None;
         while let Some(row) = rows.next()? {
             let id: i64 = row.get("id")?;
             if current.as_ref().is_none_or(|n| n.id != id) {
-                if row.get("matched")? {
-                    matched_ids.push(id);
-                }
                 let mut note = read_note(row)?;
                 if row.get("hasArticles")? {
                     note.articles = self.article_previews(id)?;
+                }
+                if row.get("matched")? {
+                    matched_ids.push(id);
+                    if let Some(words) = &mut words {
+                        highlights.insert(id, note_highlights(words, terms, &note)?);
+                    }
                 }
                 current = Some(if row.get::<_, i64>("rootId")? == id {
                     trees.push(NoteTree {
@@ -339,7 +362,11 @@ impl NotesStore {
                 });
             }
         }
-        Ok(SearchResult { trees, matched_ids })
+        Ok(SearchResult {
+            trees,
+            matched_ids,
+            highlights,
+        })
     }
 }
 

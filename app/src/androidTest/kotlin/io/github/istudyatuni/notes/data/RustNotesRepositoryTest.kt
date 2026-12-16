@@ -234,7 +234,10 @@ class RustNotesRepositoryTest {
     val all = repository.observeNotes(group.id, null).first()
     assertEquals(listOf(second, first, older), all.map { it.note.id })
     assertEquals(listOf(child), all.last().children.map(Note::id))
-    assertEquals(all, repository.searchNotes(group.id, null, NoteSearch("match")).first().notes)
+    val hits = repository.searchNotes(group.id, null, NoteSearch("match")).first()
+    assertEquals(all, hits.notes)
+    assertEquals(setOf(first, second, child), hits.highlights.keys)
+    assertEquals(listOf(0 until 5), hits.highlights.getValue(child).text)
     assertEquals(all.take(2), repository.searchNotes(group.id, day, NoteSearch("match")).first().notes)
   }
 

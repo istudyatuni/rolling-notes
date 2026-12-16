@@ -84,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteHighlights
 import io.github.istudyatuni.notes.data.NoteSearch
 import io.github.istudyatuni.notes.data.TagFilter
 import io.github.istudyatuni.notes.data.NoteWithChildren
@@ -115,6 +116,7 @@ internal fun NoteCard(
   onToggleSelection: (Long) -> Unit,
   query: NoteSearch?,
   matchedIds: Set<Long>,
+  highlights: Map<Long, NoteHighlights>,
   onDateLink: (LocalDate) -> Unit,
   onTagTap: ((Long) -> Unit)?,
   revealedNoteIds: Set<Long>,
@@ -187,6 +189,7 @@ internal fun NoteCard(
             NoteBody(
               note, entry.audio[note.id],
               links = links,
+              highlights = highlights[note.id],
               style = MaterialTheme.typography.bodyLarge,
               onDateLink = onDateLink,
             )
@@ -289,6 +292,7 @@ internal fun NoteCard(
                     NoteBody(
                       child, entry.audio[child.id],
                       links = childLinks,
+                      highlights = highlights[child.id],
                       style = MaterialTheme.typography.bodyMedium,
                       onDateLink = onDateLink,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,

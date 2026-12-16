@@ -1,5 +1,5 @@
 use rolling_notes_core::markdown::MarkdownEntry;
-use rolling_notes_core::storage::{NotesStore, SearchFilters, TagFilter};
+use rolling_notes_core::storage::{NotesStore, SearchFilters, TagFilter, TextMatch};
 use rusqlite::Connection;
 
 const DAY: &str = "2026-12-05";
@@ -189,6 +189,40 @@ fn search_finds_substrings_including_short_terms_and_mixed_queries() {
 }
 
 #[test]
+fn highlights_use_original_utf16_offsets_and_merge_overlapping_matches() {
+    let (_dir, mut store) = fixture();
+    let id = store
+        .add_note(
+            1,
+            DAY,
+            "📌 test TEST café Cafe\u{301} банана",
+            rolling_notes_core::storage::Timestamp {
+                date_time: CREATED,
+                zone_id: "Asia/Tokyo",
+            },
+        )
+        .unwrap();
+    let result = store.search_notes(1, None, "АНА, est fe", None).unwrap();
+    assert_eq!(
+        result.highlights[&id].text,
+        [
+            TextMatch { start: 4, end: 7 },
+            TextMatch { start: 9, end: 12 },
+            TextMatch { start: 15, end: 17 },
+            TextMatch { start: 20, end: 23 },
+            TextMatch { start: 25, end: 30 },
+        ]
+    );
+    assert!(
+        store
+            .search_notes(1, None, "", Some(untagged()))
+            .unwrap()
+            .highlights
+            .is_empty()
+    );
+}
+
+#[test]
 fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
     let (dir, mut store) = fixture();
     let tag = store.add_tag("Читать", 0).unwrap();
@@ -216,6 +250,19 @@ fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
     assert_eq!(result.trees[1].note.id, 11);
     assert_eq!(result.trees[1].children[1].articles.len(), 2);
     assert!(!result.trees[1].children[1].articles[0].had_download_errors);
+    assert_eq!(result.highlights[&14].titles.len(), 2);
+    let result = store.search_notes(1, None, "тори еч", None).unwrap();
+    assert_eq!(result.highlights.len(), 1);
+    let highlights = &result.highlights[&14];
+    assert!(highlights.text.is_empty());
+    assert_eq!(highlights.titles.len(), 1);
+    assert_eq!(
+        highlights.titles["a"],
+        [
+            TextMatch { start: 2, end: 6 },
+            TextMatch { start: 9, end: 11 },
+        ]
+    );
     let hits = |query, day, filter| {
         store
             .search_notes(1, day, query, filter)

@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.istudyatuni.notes.NotesApplication
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteHighlights
 import io.github.istudyatuni.notes.data.VoiceAttachment
 import io.github.istudyatuni.notes.data.durationLabel
 import io.github.istudyatuni.notes.voice.RecordingController
@@ -199,14 +200,15 @@ internal fun NoteBody(
   note: Note,
   audio: VoiceAttachment?,
   links: NoteLinks?,
+  highlights: NoteHighlights?,
   style: TextStyle,
   onDateLink: (LocalDate) -> Unit,
   color: Color = Color.Unspecified,
 ) {
   if (note.text.isNotEmpty() || audio == null) {
-    NotePreviewText(note.text, links, style, color, onDateLink)
+    NotePreviewText(note.text, links, style, color, onDateLink, highlights?.text.orEmpty())
   }
-  ArticlePreviews(note, links)
+  ArticlePreviews(note, links, highlights?.titles.orEmpty())
   if (audio == null) return
 
   if (links == null) {

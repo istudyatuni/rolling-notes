@@ -9,6 +9,7 @@ import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.NoteHighlights
 import io.github.istudyatuni.notes.data.NoteSearch
 import io.github.istudyatuni.notes.data.SearchOption
 import io.github.istudyatuni.notes.data.TagFilter
@@ -118,7 +119,7 @@ class MainScreenViewModel(
             notesRepository.observeNotes(content.group.id, content.day).map { result.copy(notes = it) }
           } else {
             notesRepository.searchNotes(content.group.id, content.day, query)
-              .map { result.copy(notes = it.notes, matchedIds = it.matchedIds) }
+              .map { result.copy(notes = it.notes, matchedIds = it.matchedIds, highlights = it.highlights) }
               .catch { emit(result.copy(searchFailed = true)) }
           }
         }.onStart { emit(content.copy(searchQuery = searchQuery.value)) }
@@ -822,6 +823,7 @@ sealed interface MainScreenUiState {
     val notes: List<NoteWithChildren>? = null,
     val searchQuery: NoteSearch? = null,
     val matchedIds: Set<Long> = emptySet(),
+    val highlights: Map<Long, NoteHighlights> = emptyMap(),
     val searchFailed: Boolean = false,
   ) : MainScreenUiState
 }

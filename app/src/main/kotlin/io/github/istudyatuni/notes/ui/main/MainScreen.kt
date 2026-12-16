@@ -875,6 +875,7 @@ private fun NotesList(
           onToggleSelection = onToggleSelection,
           query = uiState.searchQuery,
           matchedIds = uiState.matchedIds,
+          highlights = uiState.highlights,
           onDateLink = onDateLink,
           onTagTap = onTagTap,
           revealedNoteIds = revealedNoteIds,

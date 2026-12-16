@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -62,6 +63,7 @@ import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.MarkdownExportOptions
 import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.data.Note
+import io.github.istudyatuni.notes.data.NoteHighlights
 import io.github.istudyatuni.notes.data.NoteSearch
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
@@ -357,6 +359,45 @@ class MainScreenTest {
     assertTrue(tops[0] < tops[1] && tops[1] < tops[2])
     composeTestRule.runOnIdle { hidden = true }
     titles.forEach { it.assertDoesNotExist() }
+  }
+
+  @Test
+  fun highlightsMatchingSubstringsInSubnotesAndArticleTitlesWithoutChangingLinks() {
+    val url = "https://example.com/test"
+    val article = ArticlePreview("a", url.toHttpUrl(), "Test page", 12L)
+    val child = root.copy(id = 2, parentId = root.id, day = null, groupId = null, text = url, articles = listOf(article))
+    val entries = listOf(NoteWithChildren(root, listOf(child)))
+    val query = NoteSearch("est")
+    val highlights = NoteHighlights(
+      text = listOf(url.length - 3 until url.length),
+      titles = mapOf(article.uuid to listOf(1 until 4)),
+    )
+    var searching by mutableStateOf(true)
+    composeTestRule.setContent {
+      val search = query.takeIf { searching }
+      MainScreen(
+        uiState = MainScreenUiState.Content(
+          listOf(personal), personal, today, today, entries, searchQuery = search,
+          matchedIds = if (searching) setOf(child.id) else emptySet(),
+          highlights = if (searching) mapOf(child.id to highlights) else emptyMap(),
+        ),
+        searchQuery = search,
+        onSelectGroup = {}, onSelectDay = {}, onShiftDay = {}, onShowToday = {},
+      )
+    }
+
+    fun preview(text: String) = composeTestRule.onNodeWithText(text, useUnmergedTree = true)
+      .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+    fun marked(text: String) = preview(text).spanStyles.filter { it.item.background != Color.Unspecified }
+      .map { text.substring(it.start, it.end) }
+    assertEquals(listOf("est"), marked(url))
+    assertEquals(listOf("est"), marked(article.title))
+    assertTrue(marked(root.text).isEmpty())
+    val link = preview(url).getLinkAnnotations(0, url.length).single()
+    assertEquals(url, url.substring(link.start, link.end))
+    composeTestRule.runOnIdle { searching = false }
+    assertTrue(marked(url).isEmpty())
+    assertTrue(marked(article.title).isEmpty())
   }
 
   @Test

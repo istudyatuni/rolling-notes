@@ -14,6 +14,7 @@ import uniffi.rolling_notes_ffi.NewTag as StoreNewTag
 import uniffi.rolling_notes_ffi.NotesStore
 import uniffi.rolling_notes_ffi.StoreTag
 import uniffi.rolling_notes_ffi.StoreTimestamp
+import uniffi.rolling_notes_ffi.TextMatch
 
 class TagsTest {
   @get:Rule val folder = TemporaryFolder()
@@ -63,7 +64,11 @@ class TagsTest {
       val both = NoteSearch(filter = selected).toStoreFilters()
       val result = store.searchNotes(1, null, "", both)
       assertEquals(listOf(child), result.matchedIds)
-      assertEquals(listOf(child), store.searchNotes(1, null, "Hil", both).matchedIds)
+      assertTrue(result.highlights.isEmpty())
+      val text = store.searchNotes(1, null, "Hil", both)
+      assertEquals(listOf(child), text.matchedIds)
+      assertEquals(setOf(child), text.highlights.keys)
+      assertEquals(listOf(TextMatch(1, 4)), text.highlights.getValue(child).text)
       assertEquals(listOf(child), store.searchNotes(1, null, "IL", both).matchedIds)
       assertEquals(store.notes(1, null), result.trees)
       assertTrue(store.searchNotes(1, null, "Root", both).trees.isEmpty())

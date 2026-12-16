@@ -214,7 +214,16 @@ internal class RustNotesRepository(
   override fun searchNotes(groupId: Long, day: LocalDate?, query: NoteSearch): Flow<NoteSearchResult> =
     session.observe {
       val result = searchNotes(groupId, day?.toString(), query.text, query.toStoreFilters())
-      NoteSearchResult(result.trees.map(StoreNoteTree::toNotes), result.matchedIds.toSet())
+      NoteSearchResult(
+        result.trees.map(StoreNoteTree::toNotes),
+        result.matchedIds.toSet(),
+        result.highlights.mapValues { (_, matches) ->
+          NoteHighlights(
+            matches.text.map { it.start until it.end },
+            matches.titles.mapValues { (_, ranges) -> ranges.map { it.start until it.end } },
+          )
+        },
+      )
     }
 
   override suspend fun addNote(groupId: Long, day: LocalDate, text: String, created: NoteTimestamp): Long =

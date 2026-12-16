@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::fs::File;
 use std::io::BufWriter;
@@ -5,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
     self, ArticlePreview, BackupFormat, DraftIntent, Group as StoreGroup, GroupDeletionResult,
-    InterruptedRecording, NewTag, SavedArticle, SearchFilters, Tag as StoreTag, TagFilter,
-    TagUsage, VoiceDraft,
+    InterruptedRecording, NewTag, NoteHighlights, SavedArticle, SearchFilters, Tag as StoreTag,
+    TagFilter, TagUsage, TextMatch, VoiceDraft,
 };
 
 #[derive(Debug, uniffi::Error)]
@@ -79,10 +80,23 @@ pub struct SearchFilters {
     pub with_audio: bool,
 }
 
+#[uniffi::remote(Record)]
+pub struct TextMatch {
+    pub start: i32,
+    pub end: i32,
+}
+
+#[uniffi::remote(Record)]
+pub struct NoteHighlights {
+    pub text: Vec<TextMatch>,
+    pub titles: HashMap<String, Vec<TextMatch>>,
+}
+
 #[derive(uniffi::Record)]
 pub struct StoreSearchResult {
     pub trees: Vec<StoreNoteTree>,
     pub matched_ids: Vec<i64>,
+    pub highlights: HashMap<i64, NoteHighlights>,
 }
 
 #[uniffi::remote(Enum)]
@@ -397,6 +411,7 @@ impl NotesStore {
         Ok(StoreSearchResult {
             trees: result.trees.into_iter().map(Into::into).collect(),
             matched_ids: result.matched_ids,
+            highlights: result.highlights,
         })
     }
 
