@@ -13,6 +13,7 @@ import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NotePromotion
 import io.github.istudyatuni.notes.data.NoteSearch
 import io.github.istudyatuni.notes.data.NoteSearchResult
+import io.github.istudyatuni.notes.data.SearchOption
 import io.github.istudyatuni.notes.data.TagFilter
 import io.github.istudyatuni.notes.data.NoteTimestamp
 import io.github.istudyatuni.notes.data.NoteWithChildren
@@ -167,6 +168,38 @@ class MainScreenViewModelTest {
   }
 
   @Test
+  fun extraFiltersCombineAndFollowGroupAndDayWithoutATextQuery() = runTest(mainDispatcher) {
+    val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
+    try {
+      backgroundScope.launch { viewModel.uiState.collect() }
+      runCurrent()
+      viewModel.openSearch()
+      viewModel.toggleSearchOption(SearchOption.Articles)
+      runCurrent()
+      assertEquals(NoteSearch(hasArticles = true), repository.requestedSearch)
+      viewModel.toggleSearchOption(SearchOption.Articles)
+      runCurrent()
+      assertEquals(NoteSearch(hasArticles = false), repository.requestedSearch)
+      viewModel.toggleSearchOption(SearchOption.WithAudio)
+      viewModel.toggleSearchOption(SearchOption.Untagged)
+      viewModel.showAllDays()
+      viewModel.selectGroup(work.id)
+      runCurrent()
+      assertEquals(work.id to null, repository.requestedDay)
+      assertEquals(NoteSearch(filter = TagFilter.Untagged, hasArticles = false, withAudio = true), repository.requestedSearch)
+      viewModel.toggleSearchOption(SearchOption.Articles)
+      viewModel.toggleSearchOption(SearchOption.Untagged)
+      runCurrent()
+      assertEquals(NoteSearch(withAudio = true), repository.requestedSearch)
+      viewModel.toggleSearchOption(SearchOption.WithAudio)
+      runCurrent()
+      assertEquals(NoteSearch(), (viewModel.uiState.value as MainScreenUiState.Content).searchQuery)
+    } finally {
+      viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+    }
+  }
+
+  @Test
   fun disablingTagSearchShortcutStillAllowsTogglingTagsInOpenSearch() = runTest(mainDispatcher) {
     val viewModel = MainScreenViewModel(repository, SavedStateHandle()) { today }
     repository.catalog.value = listOf(TagUsage(Tag(1, "One", 0x112233), 1))
@@ -177,7 +210,7 @@ class MainScreenViewModelTest {
       viewModel.onTagTap(1)
       assertNull(viewModel.searchQuery.value)
       viewModel.openSearch()
-      viewModel.updateSearchFilter(TagFilter.Untagged)
+      viewModel.toggleSearchOption(SearchOption.Untagged)
       runCurrent()
       assertEquals(NoteSearch(filter = TagFilter.Untagged), repository.requestedSearch)
       viewModel.onTagTap(1)

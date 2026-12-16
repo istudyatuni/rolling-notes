@@ -18,9 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -38,12 +42,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
+import io.github.istudyatuni.notes.data.NoteSearch
+import io.github.istudyatuni.notes.data.SearchOption
 import io.github.istudyatuni.notes.data.TagFilter
 import io.github.istudyatuni.notes.ui.TagChip
 
@@ -55,8 +62,36 @@ private fun modeLabel(any: Boolean, compact: Boolean = false) = when {
 }
 
 @Composable
+internal fun SearchOptions(query: NoteSearch, onToggle: (SearchOption) -> Unit) {
+  Row(
+    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+      .horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    for (option in SearchOption.entries) {
+      val label = when (option) {
+        SearchOption.Untagged -> R.string.untagged
+        SearchOption.Articles -> R.string.filter_articles
+        SearchOption.WithAudio -> R.string.with_audio
+      }
+      val articleState = if (option == SearchOption.Articles) query.hasArticles else null
+      val description = articleState?.let { stringResource(if (it) R.string.with_articles else R.string.without_articles) }
+      FilterChip(
+        selected = query.isSelected(option),
+        onClick = { onToggle(option) },
+        modifier = if (description == null) Modifier else Modifier.semantics { stateDescription = description },
+        label = { Text(stringResource(label)) },
+        leadingIcon = if (articleState == false) {
+          { Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+        } else null,
+      )
+    }
+  }
+}
+
+@Composable
 internal fun ActiveTagFilters(filter: TagFilter, catalog: SearchTags, onChange: (TagFilter) -> Unit) {
-  if (filter == TagFilter.None) return
+  if (filter !is TagFilter.Selected) return
   val remove = stringResource(R.string.remove_tag_filter)
   Row(
     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
@@ -64,45 +99,38 @@ internal fun ActiveTagFilters(filter: TagFilter, catalog: SearchTags, onChange: 
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    if (filter is TagFilter.Selected) {
-      Row(
-        Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        if (catalog.tags == null && !catalog.failed) CircularProgressIndicator(Modifier.size(24.dp))
-        catalog.tags?.forEach { (tag, _) ->
-          if (tag.id in filter.ids) {
-            val excluded = tag.id in filter.excludedIds
-            TagChip(
-              tag.name, tag.color, Modifier.widthIn(max = 220.dp),
-              filled = !excluded,
-              excluded = excluded,
-              onClickLabel = remove,
-              onLongClickLabel = stringResource(if (excluded) R.string.include_tag else R.string.exclude_tag),
-              onLongClick = { onChange(filter.toggleExclusion(tag.id)) },
-              onClick = { onChange(filter.toggle(tag.id)) },
-            )
-          }
-        }
-        if (catalog.failed) {
-          TextButton(onClick = { onChange(TagFilter.None) }) { Text(stringResource(R.string.reset_tags)) }
+    Row(
+      Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (catalog.tags == null && !catalog.failed) CircularProgressIndicator(Modifier.size(24.dp))
+      catalog.tags?.forEach { (tag, _) ->
+        if (tag.id in filter.ids) {
+          val excluded = tag.id in filter.excludedIds
+          TagChip(
+            tag.name, tag.color, Modifier.widthIn(max = 220.dp),
+            filled = !excluded,
+            excluded = excluded,
+            onClickLabel = remove,
+            onLongClickLabel = stringResource(if (excluded) R.string.include_tag else R.string.exclude_tag),
+            onLongClick = { onChange(filter.toggleExclusion(tag.id)) },
+            onClick = { onChange(filter.toggle(tag.id)) },
+          )
         }
       }
-      if (filter.canChooseMode) {
-        Text(
-          stringResource(modeLabel(filter.matchAny, compact = true)),
-          modifier = Modifier.clip(MaterialTheme.shapes.small)
-            .clickable(role = Role.Button) { onChange(filter.copy(matchAny = !filter.matchAny)) }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
-        )
+      if (catalog.failed) {
+        TextButton(onClick = { onChange(TagFilter.None) }) { Text(stringResource(R.string.reset_tags)) }
       }
-    } else {
-      TagChip(
-        stringResource(R.string.untagged), MaterialTheme.colorScheme.secondaryContainer.toArgb(),
-        Modifier.padding(vertical = 6.dp), onClickLabel = remove,
-      ) { onChange(TagFilter.None) }
+    }
+    if (filter.canChooseMode) {
+      Text(
+        stringResource(modeLabel(filter.matchAny, compact = true)),
+        modifier = Modifier.clip(MaterialTheme.shapes.small)
+          .clickable(role = Role.Button) { onChange(filter.copy(matchAny = !filter.matchAny)) }
+          .padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+      )
     }
   }
 }
@@ -131,14 +159,11 @@ internal fun TagSearchSheet(
         TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         TextButton(onClick = { onApply(filter) }) { Text(stringResource(R.string.apply_tags)) }
       }
-      TagSearchField(query, R.string.search_tags) { query = it }
-      Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        FilterChip(
-          selected = filter == TagFilter.Untagged,
-          onClick = { draft = if (filter == TagFilter.Untagged) TagFilter.None else TagFilter.Untagged },
-          label = { Text(stringResource(R.string.untagged)) },
-        )
-        TextButton(onClick = { draft = TagFilter.None }, enabled = filter != TagFilter.None) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+          TagSearchField(query, R.string.search_tags) { query = it }
+        }
+        TextButton(onClick = { draft = TagFilter.None }, enabled = filter is TagFilter.Selected) {
           Text(stringResource(R.string.reset_tags))
         }
       }

@@ -14,7 +14,6 @@ import uniffi.rolling_notes_ffi.NewTag as StoreNewTag
 import uniffi.rolling_notes_ffi.NotesStore
 import uniffi.rolling_notes_ffi.StoreTag
 import uniffi.rolling_notes_ffi.StoreTimestamp
-import uniffi.rolling_notes_ffi.TagFilter as StoreTagFilter
 
 class TagsTest {
   @get:Rule val folder = TemporaryFolder()
@@ -60,18 +59,22 @@ class TagsTest {
       val two = store.addTag("Two", 0xffffff)
       store.setNoteTags(root, listOf(one), emptyList())
       store.setNoteTags(child, listOf(one, two), emptyList())
-      val both = StoreTagFilter.Selected(listOf(one, two), emptyList(), matchAny = false)
+      val selected = TagFilter.Selected(setOf(one, two))
+      val both = NoteSearch(filter = selected).toStoreFilters()
       val result = store.searchNotes(1, null, "", both)
       assertEquals(listOf(child), result.matchedIds)
       assertEquals(store.notes(1, null), result.trees)
       assertTrue(store.searchNotes(1, null, "Root", both).trees.isEmpty())
-      val either = StoreTagFilter.Selected(listOf(one, two), emptyList(), matchAny = true)
+      val either = NoteSearch(filter = selected.copy(matchAny = true)).toStoreFilters()
       assertEquals(listOf(root, child), store.searchNotes(1, null, "", either).matchedIds)
-      val withoutTwo = StoreTagFilter.Selected(emptyList(), listOf(two), matchAny = false)
+      val withoutTwo = NoteSearch(filter = selected.toggle(one).cycle(two)).toStoreFilters()
       assertEquals(listOf(root, sibling), store.searchNotes(1, null, "", withoutTwo).matchedIds)
-      val onlyOne = StoreTagFilter.Selected(listOf(one), listOf(two), matchAny = true)
+      val onlyOne = NoteSearch(filter = selected.toggleExclusion(two), hasArticles = false).toStoreFilters()
       assertEquals(listOf(root), store.searchNotes(1, null, "", onlyOne).matchedIds)
-      assertEquals(listOf(sibling), store.searchNotes(1, null, "oth", StoreTagFilter.Untagged).matchedIds)
+      val untagged = NoteSearch(filter = TagFilter.Untagged).toStoreFilters()
+      assertEquals(listOf(sibling), store.searchNotes(1, null, "oth", untagged).matchedIds)
+      assertTrue(store.searchNotes(1, null, "", NoteSearch(hasArticles = true).toStoreFilters()).trees.isEmpty())
+      assertTrue(store.searchNotes(1, null, "", NoteSearch(withAudio = true).toStoreFilters()).trees.isEmpty())
       assertEquals(listOf(root), store.searchNotes(1, null, "ro", null).matchedIds)
     }
   }

@@ -10,6 +10,7 @@ import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NewTag
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.NoteSearch
+import io.github.istudyatuni.notes.data.SearchOption
 import io.github.istudyatuni.notes.data.TagFilter
 import io.github.istudyatuni.notes.data.TagUsage
 import io.github.istudyatuni.notes.data.NoteTimestamp
@@ -205,6 +206,10 @@ class MainScreenViewModel(
 
   internal fun updateSearchQuery(query: String) {
     mutableSearchQuery.update { it?.copy(text = query) }
+  }
+
+  internal fun toggleSearchOption(option: SearchOption) {
+    mutableSearchQuery.update { it?.toggle(option) }
   }
 
   internal fun updateSearchFilter(filter: TagFilter) {

@@ -1,16 +1,26 @@
 use rolling_notes_core::markdown::MarkdownEntry;
-use rolling_notes_core::storage::{NotesStore, TagFilter};
+use rolling_notes_core::storage::{NotesStore, SearchFilters, TagFilter};
 use rusqlite::Connection;
 
 const DAY: &str = "2026-12-05";
 const PREVIOUS_DAY: &str = "2026-12-04";
 const CREATED: &str = "2026-12-06T00:02:13.123456789+09:00";
 
-fn tags(included: &[i64], excluded: &[i64], match_any: bool) -> TagFilter {
-    TagFilter::Selected {
-        included: included.to_vec(),
-        excluded: excluded.to_vec(),
-        match_any,
+fn tags(included: &[i64], excluded: &[i64], match_any: bool) -> SearchFilters {
+    SearchFilters {
+        tags: Some(TagFilter::Selected {
+            included: included.to_vec(),
+            excluded: excluded.to_vec(),
+            match_any,
+        }),
+        ..Default::default()
+    }
+}
+
+fn untagged() -> SearchFilters {
+    SearchFilters {
+        tags: Some(TagFilter::Untagged),
+        ..Default::default()
     }
 }
 
@@ -177,7 +187,38 @@ fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
     assert_eq!(hits("печат", Some(DAY), None), [10]);
     assert_eq!(hits("печат", None, Some(tags(&[tag], &[], true))), [14]);
     assert_eq!(hits("печат", None, Some(tags(&[], &[tag], false))), [10]);
-    assert_eq!(hits("печат", None, Some(TagFilter::Untagged)), [10]);
+    assert_eq!(hits("печат", None, Some(untagged())), [10]);
+    let articles = |present| {
+        Some(SearchFilters {
+            has_articles: Some(present),
+            ..Default::default()
+        })
+    };
+    assert_eq!(hits("", None, articles(true)), [10, 14]);
+    assert_eq!(hits("", Some(DAY), articles(false)), [12, 17]);
+    assert_eq!(hits("истор", None, articles(true)), [14]);
+    assert!(hits("печат", None, articles(false)).is_empty());
+    assert_eq!(
+        hits(
+            "",
+            None,
+            Some(SearchFilters {
+                has_articles: Some(true),
+                ..untagged()
+            })
+        ),
+        [10]
+    );
+    // Audio on a parent and articles on its child cannot form a single match.
+    let audio = |present| {
+        Some(SearchFilters {
+            with_audio: true,
+            has_articles: Some(present),
+            ..Default::default()
+        })
+    };
+    assert!(hits("", None, audio(true)).is_empty());
+    assert_eq!(hits("", None, audio(false)), [11, 13]);
     assert_eq!(hits("кас", None, None), [12, 10, 17, 15, 13]);
     assert!(hits("example", None, None).is_empty());
     assert!(hits("14", None, None).is_empty());
@@ -196,7 +237,7 @@ fn existing_article_titles_match_with_the_same_scope_and_filters_as_notes() {
 
 #[test]
 fn filters_apply_to_one_record_and_return_full_context() {
-    use rolling_notes_core::storage::{TagFilter::Untagged, Timestamp};
+    use rolling_notes_core::storage::Timestamp;
     let mut store = NotesStore::in_memory().unwrap();
     let created = Timestamp {
         date_time: CREATED,
@@ -235,9 +276,9 @@ fn filters_apply_to_one_record_and_return_full_context() {
         ("", tags(&[tech, urgent], &[buy], false), vec![oled]),
         ("ole", tags(&[tech], &[urgent], true), vec![]),
         ("срав", tags(&[], &[buy, urgent], false), vec![size]),
-        ("", Untagged, vec![delivery]),
-        ("дост", Untagged, vec![delivery]),
-        ("цен", Untagged, vec![]),
+        ("", untagged(), vec![delivery]),
+        ("дост", untagged(), vec![delivery]),
+        ("цен", untagged(), vec![]),
     ] {
         let result = store.search_notes(1, None, text, Some(filter)).unwrap();
         assert_eq!(result.matched_ids, hits);
@@ -279,4 +320,42 @@ fn tag_only_search_includes_audio_without_text_in_the_selected_group_and_period(
     assert_eq!(result.matched_ids, [13]);
     let child = result.trees[0].children.last().unwrap();
     assert!(child.text.is_empty() && child.audio.is_some());
+    let with_audio = |query, filters| {
+        store
+            .search_notes(
+                1,
+                None,
+                query,
+                Some(SearchFilters {
+                    with_audio: true,
+                    ..filters
+                }),
+            )
+            .unwrap()
+            .matched_ids
+    };
+    assert_eq!(with_audio("", SearchFilters::default()), [11, 13]);
+    assert_eq!(with_audio("", untagged()), [11]);
+    assert_eq!(with_audio("", tags(&[tag], &[], false)), [13]);
+    assert_eq!(with_audio("Архив", SearchFilters::default()), [11]);
+    assert!(
+        with_audio(
+            "",
+            SearchFilters {
+                has_articles: Some(true),
+                ..Default::default()
+            }
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        with_audio(
+            "",
+            SearchFilters {
+                has_articles: Some(false),
+                ..Default::default()
+            }
+        ),
+        [11, 13]
+    );
 }

@@ -15,6 +15,7 @@ import uniffi.rolling_notes_ffi.ArticlePreview as StoreArticlePreview
 import uniffi.rolling_notes_ffi.GroupDeletionResult as StoreDeletionResult
 import uniffi.rolling_notes_ffi.NewTag as StoreNewTag
 import uniffi.rolling_notes_ffi.PromotionToken
+import uniffi.rolling_notes_ffi.SearchFilters
 import uniffi.rolling_notes_ffi.StoreGroup
 import uniffi.rolling_notes_ffi.StoreNote
 import uniffi.rolling_notes_ffi.StoreNoteTree
@@ -212,14 +213,7 @@ internal class RustNotesRepository(
 
   override fun searchNotes(groupId: Long, day: LocalDate?, query: NoteSearch): Flow<NoteSearchResult> =
     session.observe {
-      val filter = when (val tags = query.filter) {
-        TagFilter.None -> null
-        TagFilter.Untagged -> StoreTagFilter.Untagged
-        is TagFilter.Selected -> StoreTagFilter.Selected(
-          tags.includedIds.toList(), tags.excludedIds.toList(), tags.matchAny,
-        )
-      }
-      val result = searchNotes(groupId, day?.toString(), query.text, filter)
+      val result = searchNotes(groupId, day?.toString(), query.text, query.toStoreFilters())
       NoteSearchResult(result.trees.map(StoreNoteTree::toNotes), result.matchedIds.toSet())
     }
 
@@ -275,6 +269,18 @@ internal class RustNotesRepository(
 }
 
 internal fun NoteTimestamp.toStoreTimestamp() = StoreTimestamp(dateTime.format(ISO_OFFSET_DATE_TIME), zoneId.id)
+
+internal fun NoteSearch.toStoreFilters() = SearchFilters(
+  tags = when (val tags = filter) {
+    TagFilter.None -> null
+    TagFilter.Untagged -> StoreTagFilter.Untagged
+    is TagFilter.Selected -> StoreTagFilter.Selected(
+      tags.includedIds.toList(), tags.excludedIds.toList(), tags.matchAny,
+    )
+  },
+  hasArticles = hasArticles,
+  withAudio = withAudio,
+)
 
 private fun StoreGroup.toGroup() = Group(id, name, iconKey, sortOrder)
 

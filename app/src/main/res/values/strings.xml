@@ -162,6 +162,11 @@
     <string name="tags_done">Done</string>
     <string name="find_or_create_tag">Find or create a tag</string>
     <string name="filter_by_tags">Filter by tags</string>
+    <string name="search_options">Additional search filters</string>
+    <string name="filter_articles">Articles</string>
+    <string name="with_articles">With articles</string>
+    <string name="without_articles">Without articles</string>
+    <string name="with_audio">With audio</string>
     <string name="untagged">Untagged</string>
     <string name="match_all_tags">All selected</string>
     <string name="match_all_tags_short">All</string>

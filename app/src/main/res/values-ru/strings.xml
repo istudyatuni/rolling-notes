@@ -166,6 +166,11 @@
     <string name="tags_done">Готово</string>
     <string name="find_or_create_tag">Найти или создать тег</string>
     <string name="filter_by_tags">Фильтр по тегам</string>
+    <string name="search_options">Дополнительные фильтры поиска</string>
+    <string name="filter_articles">Статьи</string>
+    <string name="with_articles">Со статьями</string>
+    <string name="without_articles">Без статей</string>
+    <string name="with_audio">С аудио</string>
     <string name="untagged">Без тегов</string>
     <string name="match_all_tags">Все выбранные</string>
     <string name="match_all_tags_short">Все</string>

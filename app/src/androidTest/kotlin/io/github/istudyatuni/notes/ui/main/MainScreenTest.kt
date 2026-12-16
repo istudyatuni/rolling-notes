@@ -660,12 +660,19 @@ class MainScreenTest {
         searchQuery = query,
         searchTags = catalog,
         onSearchFilterChange = { query = query.copy(filter = it) },
+        onToggleSearchOption = { query = query.toggle(it) },
       )
     }
     val filters = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.filter_by_tags))
-    composeTestRule.onNodeWithText(activity.getString(R.string.untagged)).performClick()
+    val options = composeTestRule.onNodeWithContentDescription(activity.getString(R.string.search_options))
+    val untagged = composeTestRule.onNodeWithText(activity.getString(R.string.untagged))
+    untagged.assertDoesNotExist()
+    options.performClick()
+    untagged.assertIsSelected().performClick()
+    options.performClick()
     composeTestRule.runOnIdle { assertEquals(NoteSearch(), query) }
     filters.performClick()
+    untagged.assertDoesNotExist()
     val first = composeTestRule.onNodeWithText("First")
     first.assertIsOff().performClick().assertIsOn()
     first.performClick().assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Indeterminate))
@@ -692,10 +699,20 @@ class MainScreenTest {
     composeTestRule.onNodeWithText(activity.getString(R.string.reset_tags)).performClick()
     composeTestRule.onNodeWithText(activity.getString(R.string.cancel)).performClick()
     composeTestRule.runOnIdle { assertEquals(selected, query.filter) }
-    filters.performClick()
-    composeTestRule.onNodeWithText(activity.getString(R.string.untagged)).performClick()
-    composeTestRule.onNodeWithText(activity.getString(R.string.apply_tags)).performClick()
-    composeTestRule.runOnIdle { assertEquals(TagFilter.Untagged, query.filter) }
+    options.performClick()
+    untagged.performClick()
+    composeTestRule.runOnIdle { assertEquals(NoteSearch("Root", TagFilter.Untagged), query) }
+    val articles = composeTestRule.onNodeWithText(activity.getString(R.string.filter_articles))
+    articles.performScrollTo().performClick().assertIsSelected()
+      .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, activity.getString(R.string.with_articles)))
+    articles.performClick().assertIsSelected()
+      .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, activity.getString(R.string.without_articles)))
+    composeTestRule.onNodeWithText(activity.getString(R.string.with_audio)).performScrollTo().performClick()
+    options.performClick()
+    untagged.assertDoesNotExist()
+    composeTestRule.runOnIdle {
+      assertEquals(NoteSearch("Root", TagFilter.Untagged, hasArticles = false, withAudio = true), query)
+    }
   }
 
   @Test

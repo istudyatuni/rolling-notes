@@ -2,8 +2,31 @@ package io.github.istudyatuni.notes.data
 
 import java.io.Serializable
 
-data class NoteSearch(val text: String = "", val filter: TagFilter = TagFilter.None) {
-  val active: Boolean get() = text.isNotBlank() || filter != TagFilter.None
+enum class SearchOption { Untagged, Articles, WithAudio }
+
+data class NoteSearch(
+  val text: String = "",
+  val filter: TagFilter = TagFilter.None,
+  val hasArticles: Boolean? = null,
+  val withAudio: Boolean = false,
+) {
+  val active: Boolean get() = text.isNotBlank() || filter != TagFilter.None || hasArticles != null || withAudio
+
+  fun isSelected(option: SearchOption): Boolean = when (option) {
+    SearchOption.Untagged -> filter == TagFilter.Untagged
+    SearchOption.Articles -> hasArticles != null
+    SearchOption.WithAudio -> withAudio
+  }
+
+  fun toggle(option: SearchOption): NoteSearch = when (option) {
+    SearchOption.Untagged -> copy(filter = if (isSelected(option)) TagFilter.None else TagFilter.Untagged)
+    SearchOption.Articles -> copy(hasArticles = when (hasArticles) {
+      null -> true
+      true -> false
+      false -> null
+    })
+    SearchOption.WithAudio -> copy(withAudio = !withAudio)
+  }
 }
 
 sealed interface TagFilter : Serializable {

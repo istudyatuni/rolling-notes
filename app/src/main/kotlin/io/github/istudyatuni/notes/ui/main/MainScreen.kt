@@ -35,8 +35,11 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,6 +97,7 @@ import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.data.Group
 import io.github.istudyatuni.notes.data.Note
 import io.github.istudyatuni.notes.data.NoteSearch
+import io.github.istudyatuni.notes.data.SearchOption
 import io.github.istudyatuni.notes.data.TagFilter
 import io.github.istudyatuni.notes.data.NoteWithChildren
 import io.github.istudyatuni.notes.ui.ReorderableItem
@@ -205,6 +209,7 @@ fun MainScreen(viewModel: MainScreenViewModel, onOpenSettings: () -> Unit, onCre
     searchOnTagTap = searchOnTagTap,
     onTagTap = viewModel::onTagTap,
     onSearchFilterChange = viewModel::updateSearchFilter,
+    onToggleSearchOption = viewModel::toggleSearchOption,
     onOpenSearch = viewModel::openSearch,
     onSearchQueryChange = viewModel::updateSearchQuery,
     onCloseSearch = viewModel::closeSearch,
@@ -282,6 +287,7 @@ internal fun MainScreen(
   searchOnTagTap: Boolean = true,
   onTagTap: ((Long) -> Unit)? = null,
   onSearchFilterChange: (TagFilter) -> Unit = {},
+  onToggleSearchOption: (SearchOption) -> Unit = {},
   onOpenSearch: () -> Unit = {},
   onSearchQueryChange: (String) -> Unit = {},
   onCloseSearch: () -> Unit = {},
@@ -309,6 +315,7 @@ internal fun MainScreen(
   val keyboard = LocalSoftwareKeyboardController.current
   val focus = LocalFocusManager.current
   var filtering by rememberSaveable(searching) { mutableStateOf(false) }
+  var showSearchOptions by rememberSaveable(searching) { mutableStateOf(false) }
   if (searchQuery != null && filtering) {
     TagSearchSheet(
       initial = searchQuery.filter,
@@ -398,6 +405,14 @@ internal fun MainScreen(
                     Icon(Icons.Filled.Clear, stringResource(R.string.clear_note_search))
                   }
                 }
+                IconToggleButton(checked = showSearchOptions, onCheckedChange = { showSearchOptions = it }) {
+                  val count = SearchOption.entries.count(searchQuery::isSelected)
+                  BadgedBox(badge = {
+                    if (count > 0) Badge { Text(count.toString()) }
+                  }) {
+                    Icon(Icons.Filled.Tune, stringResource(R.string.search_options))
+                  }
+                }
                 IconButton(onClick = {
                   focus.clearFocus()
                   filtering = true
@@ -447,6 +462,7 @@ internal fun MainScreen(
           ),
         )
         if (searchQuery != null) {
+          if (showSearchOptions) SearchOptions(searchQuery, onToggleSearchOption)
           ActiveTagFilters(searchQuery.filter, searchTags, onSearchFilterChange)
         }
         val error = when {

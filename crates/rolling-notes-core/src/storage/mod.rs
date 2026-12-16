@@ -22,7 +22,7 @@ pub use backup::{BackupFormat, BackupValidator};
 pub use groups::GroupDeletionResult;
 use media::{AudioDirectory, audio_path, sync_media_dir};
 pub use notes::NotePromotion;
-pub use read::{Group, Note, NoteTree, SearchResult, TagFilter, VoiceAttachment};
+pub use read::{Group, Note, NoteTree, SearchFilters, SearchResult, TagFilter, VoiceAttachment};
 pub use tags::{NewTag, Tag, TagUsage};
 pub use timestamp::Timestamp;
 use timestamp::validate_day;

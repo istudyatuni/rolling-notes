@@ -56,6 +56,13 @@ pub enum TagFilter {
     },
 }
 
+#[derive(Default)]
+pub struct SearchFilters {
+    pub tags: Option<TagFilter>,
+    pub has_articles: Option<bool>,
+    pub with_audio: bool,
+}
+
 #[derive(Default, Debug)]
 pub struct SearchResult {
     pub trees: Vec<NoteTree>,
@@ -132,7 +139,7 @@ impl NotesStore {
         group_id: i64,
         day: Option<&str>,
         query: &str,
-        filter: Option<TagFilter>,
+        filters: Option<SearchFilters>,
     ) -> Result<SearchResult> {
         // Same word and prefix rules as the Android repository. Quoting each token also
         // treats FTS operators in user input as search terms.
@@ -162,10 +169,22 @@ impl NotesStore {
                 "s.id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?3)"
             });
         }
+        let filters = filters.unwrap_or_default();
+        if filters.with_audio {
+            conditions.push("EXISTS (SELECT 1 FROM audio WHERE noteId = s.id)");
+        }
+        if let Some(has_articles) = filters.has_articles {
+            conditions.push(match (self.articles.is_some(), has_articles) {
+                (true, true) => "EXISTS (SELECT 1 FROM cache.articles WHERE noteId = s.id)",
+                (true, false) => "NOT EXISTS (SELECT 1 FROM cache.articles WHERE noteId = s.id)",
+                (false, true) => return Ok(SearchResult::default()),
+                (false, false) => "1",
+            });
+        }
         let included_json;
         let excluded_json;
         let required;
-        match &filter {
+        match &filters.tags {
             Some(TagFilter::Untagged) => {
                 conditions.push("NOT EXISTS (SELECT 1 FROM note_tags WHERE noteId = s.id)");
             }

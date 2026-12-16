@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rolling_notes_core::storage::{
     self, ArticlePreview, BackupFormat, DraftIntent, Group as StoreGroup, GroupDeletionResult,
-    InterruptedRecording, NewTag, SavedArticle, Tag as StoreTag, TagFilter, TagUsage, VoiceDraft,
+    InterruptedRecording, NewTag, SavedArticle, SearchFilters, Tag as StoreTag, TagFilter,
+    TagUsage, VoiceDraft,
 };
 
 #[derive(Debug, uniffi::Error)]
@@ -69,6 +70,13 @@ pub enum TagFilter {
         excluded: Vec<i64>,
         match_any: bool,
     },
+}
+
+#[uniffi::remote(Record)]
+pub struct SearchFilters {
+    pub tags: Option<TagFilter>,
+    pub has_articles: Option<bool>,
+    pub with_audio: bool,
 }
 
 #[derive(uniffi::Record)]
@@ -383,9 +391,9 @@ impl NotesStore {
         group_id: i64,
         day: Option<String>,
         query: String,
-        filter: Option<TagFilter>,
+        filters: Option<SearchFilters>,
     ) -> Result<StoreSearchResult> {
-        let result = lock(&self.0)?.search_notes(group_id, day.as_deref(), &query, filter)?;
+        let result = lock(&self.0)?.search_notes(group_id, day.as_deref(), &query, filters)?;
         Ok(StoreSearchResult {
             trees: result.trees.into_iter().map(Into::into).collect(),
             matched_ids: result.matched_ids,
