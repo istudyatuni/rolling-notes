@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.UpdateSettingsToolbar
+import io.github.istudyatuni.notes.article.ArticleOption
 import io.github.istudyatuni.notes.article.ImageResult
 import io.github.istudyatuni.notes.article.SavedImage
 import io.github.istudyatuni.notes.article.imagePreview
@@ -92,7 +94,8 @@ internal fun ArticleInspector(model: ManageArticlesViewModel, article: SavedArti
   var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
   var keep by rememberSaveable(reviewing) { mutableStateOf(if (reviewing) available else emptyList()) }
   var options by rememberSaveable { mutableStateOf(false) }
-  var quality by rememberSaveable { mutableFloatStateOf(80f) }
+  val range = model.settings.qualityRange
+  var quality by rememberSaveable { mutableIntStateOf(model.settings.quality) }
   var comparing by rememberSaveable(reviewing) { mutableStateOf<String?>(null) }
   val checked = if (reviewing) keep else selected
   fun select(names: List<String>) {
@@ -138,7 +141,7 @@ internal fun ArticleInspector(model: ManageArticlesViewModel, article: SavedArti
           val enabled = !busy && name in available
           val toggle = { select(if (name in checked) checked - name else checked + name) }
           ImageRow(
-            image, result, enabled, name in checked, toggle,
+            image, result, enabled, name in checked, toggle, model.settings[ArticleOption.Megapixels],
             onClick = { if (reviewing) comparing = name else toggle() },
           )
         }
@@ -172,14 +175,18 @@ internal fun ArticleInspector(model: ManageArticlesViewModel, article: SavedArti
       text = {
         Column {
           Text(stringResource(R.string.compression_preview_hint))
-          Text(stringResource(R.string.compression_quality, quality.roundToInt()), Modifier.padding(top = 16.dp))
-          Slider(value = quality, onValueChange = { quality = it }, valueRange = 40f..95f, steps = 10)
+          Text(stringResource(R.string.compression_quality, quality), Modifier.padding(top = 16.dp))
+          Slider(
+            value = quality.toFloat(),
+            onValueChange = { quality = it.roundToInt() },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+          )
         }
       },
       confirmButton = {
         TextButton(onClick = {
           options = false
-          model.compress(images.filter { it.file.name in selected }, quality.roundToInt())
+          model.compress(images.filter { it.file.name in selected }, quality)
         }) { Text(stringResource(R.string.compress_images)) }
       },
       dismissButton = { TextButton(onClick = { options = false }) { Text(stringResource(R.string.cancel)) } },
@@ -197,6 +204,7 @@ private fun ImageRow(
   enabled: Boolean,
   checked: Boolean,
   toggle: () -> Unit,
+  megapixels: Int,
   onClick: () -> Unit,
 ) {
   Row(
@@ -225,7 +233,8 @@ private fun ImageRow(
       }
       if (hint != null) {
         Text(
-          stringResource(hint), style = MaterialTheme.typography.labelMedium,
+          if (hint == R.string.compression_too_large) stringResource(hint, megapixels) else stringResource(hint),
+          style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }

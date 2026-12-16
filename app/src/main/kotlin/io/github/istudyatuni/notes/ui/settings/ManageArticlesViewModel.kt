@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import uniffi.rolling_notes_ffi.SavedArticle
 
 internal class ManageArticlesViewModel(val cache: ArticleCache) : ViewModel() {
+  val settings = cache.settings.value
   var articles by mutableStateOf<List<SavedArticle>?>(null)
     private set
   var loadFailed by mutableStateOf(false)
@@ -62,7 +63,7 @@ internal class ManageArticlesViewModel(val cache: ArticleCache) : ViewModel() {
     inspecting = article
     work = viewModelScope.launch {
       try {
-        images = withContext(Dispatchers.IO) { inspectImages(File(cache.directory, article.preview.uuid)) }
+        images = withContext(Dispatchers.IO) { inspectImages(File(cache.directory, article.preview.uuid), settings) }
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
@@ -102,7 +103,7 @@ internal class ManageArticlesViewModel(val cache: ArticleCache) : ViewModel() {
         // Keep the staging directory alive only while the user is comparing versions.
         // Cancellation, navigating away and errors all run the same cleanup.
         cache.stage { temp ->
-          val candidates = compressImages(selected, temp, quality)
+          val candidates = compressImages(selected, temp, quality, settings)
           val keep = withContext(Dispatchers.Main.immediate) {
             compressing = false
             results = candidates

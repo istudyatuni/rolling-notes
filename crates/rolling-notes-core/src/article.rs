@@ -5,7 +5,7 @@ use percent_encoding::percent_decode_str;
 use std::collections::HashSet;
 use std::fmt::Write;
 
-pub(crate) const MAX_IMAGES: u8 = 60;
+pub(crate) const MAX_IMAGES: u8 = u8::MAX;
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const SVG_NODE_LIMIT: u32 = 100_000;
 // roxmltree reserves one slot per '<' or '=' before applying its node limit.
@@ -238,7 +238,11 @@ pub struct ExtractedArticle {
     pub skipped_images: Vec<SkippedImage>,
 }
 
-pub fn extract(html: String, url: &str) -> Result<ExtractedArticle, ReadabilityError> {
+pub fn extract(
+    html: String,
+    url: &str,
+    max_images: u8,
+) -> Result<ExtractedArticle, ReadabilityError> {
     let config = Config {
         strict_visibility: true,
         max_elements_to_parse: 40_000,
@@ -266,7 +270,7 @@ pub fn extract(html: String, url: &str) -> Result<ExtractedArticle, ReadabilityE
         ..Default::default()
     };
     let mut anchors = localize_links(root, url);
-    result.render(root, 0, &mut anchors);
+    result.render(root, 0, &mut anchors, max_images);
     Ok(result)
 }
 
@@ -409,7 +413,12 @@ pub(crate) fn valid_saved_html(html: &str) -> bool {
 }
 
 impl ExtractedArticle {
-    fn image_index(&mut self, image: ArticleImage, alt: &str) -> Result<usize, SkippedImage> {
+    fn image_index(
+        &mut self,
+        image: ArticleImage,
+        alt: &str,
+        max_images: u8,
+    ) -> Result<usize, SkippedImage> {
         if let Some(index) = self.images.iter().position(|u| *u == image) {
             return Ok(index);
         }
@@ -426,7 +435,7 @@ impl ExtractedArticle {
                 });
             }
         }
-        if self.images.len() >= usize::from(MAX_IMAGES) {
+        if self.images.len() >= usize::from(max_images) {
             return Err(SkippedImage::Limit {
                 url: match image {
                     ArticleImage::Url { url } => Some(url.chars().take(512).collect()),
@@ -438,8 +447,8 @@ impl ExtractedArticle {
         Ok(self.images.len() - 1)
     }
 
-    fn add_image(&mut self, image: ArticleImage, alt: &str) -> Option<usize> {
-        match self.image_index(image, alt) {
+    fn add_image(&mut self, image: ArticleImage, alt: &str, max_images: u8) -> Option<usize> {
+        match self.image_index(image, alt, max_images) {
             Ok(index) => Some(index),
             Err(skipped) => {
                 self.skipped_images.push(skipped);
@@ -461,7 +470,7 @@ impl ExtractedArticle {
         }
     }
 
-    fn render_picture(&mut self, picture: NodeRef<'_>) -> bool {
+    fn render_picture(&mut self, picture: NodeRef<'_>, max_images: u8) -> bool {
         let mut sources = Vec::new();
         let mut default = None;
         let mut fallback_image = None;
@@ -501,14 +510,14 @@ impl ExtractedArticle {
             let image = ArticleImage::from_node(img);
             default = image.usable_in_picture().then_some(image);
         }
-        let mut fallback = default.and_then(|image| self.add_image(image, &alt));
+        let mut fallback = default.and_then(|image| self.add_image(image, &alt, max_images));
         if sources.is_empty() {
             self.render_image(fallback, &alt);
             return true;
         }
         self.html.push_str("<picture>");
         for (scheme, image) in sources {
-            if let Some(i) = self.add_image(image, &alt) {
+            if let Some(i) = self.add_image(image, &alt, max_images) {
                 fallback.get_or_insert(i);
                 write!(
                     self.html,
@@ -533,7 +542,13 @@ impl ExtractedArticle {
 
     // Readability chooses the content, but its DOM still includes untrusted markup.
     // Rebuild a small set of elements, never copying raw HTML or remote image sources.
-    fn render(&mut self, node: NodeRef<'_>, depth: usize, anchors: &mut HashSet<String>) {
+    fn render(
+        &mut self,
+        node: NodeRef<'_>,
+        depth: usize,
+        anchors: &mut HashSet<String>,
+        max_images: u8,
+    ) {
         if depth > 100 {
             return;
         }
@@ -551,7 +566,7 @@ impl ExtractedArticle {
         }
         let tag = match name.as_ref() {
             "script" | "style" | "noscript" | "iframe" | "object" | "template" => return,
-            "picture" if self.render_picture(node) => return,
+            "picture" if self.render_picture(node, max_images) => return,
             "picture" => "",
             "img" | "svg" => {
                 let (image, alt) = if name.as_ref() == "svg" {
@@ -570,7 +585,7 @@ impl ExtractedArticle {
                 } else {
                     (ArticleImage::from_node(node), node.attr_or("alt", ""))
                 };
-                let index = self.add_image(image, &alt);
+                let index = self.add_image(image, &alt, max_images);
                 self.render_image(index, &alt);
                 return;
             }
@@ -615,7 +630,7 @@ impl ExtractedArticle {
             _ => "",
         };
         for child in node.children_it(false) {
-            self.render(child, depth + 1, anchors);
+            self.render(child, depth + 1, anchors, max_images);
         }
         if !tag.is_empty() {
             write!(self.html, "</{tag}>").unwrap();
@@ -645,7 +660,7 @@ mod tests {
             <p><a href="#">Start</a> <a href="#missing">Missing section</a></p></article>"##,
             "Real article, with words. ".repeat(45)
         );
-        let result = extract(html, "https://example.com/post?v=1#start").unwrap();
+        let result = extract(html, "https://example.com/post?v=1#start", MAX_IMAGES).unwrap();
         let html = result.html;
         assert!(valid_saved_html(&html), "{html}");
         for expected in [
@@ -682,7 +697,7 @@ mod tests {
 <a-k>fn</a-k> <a-f>main</a-f>() {{}}</code></figure></article>"#,
             "Real article, with words. ".repeat(45)
         );
-        let result = extract(html, "https://example.com/post").unwrap();
+        let result = extract(html, "https://example.com/post", MAX_IMAGES).unwrap();
         assert!(
             result
                 .html
@@ -713,7 +728,7 @@ mod tests {
             </picture></article>"#,
             "Real article, with words. ".repeat(45)
         );
-        let result = extract(html, "https://example.com/post").unwrap();
+        let result = extract(html, "https://example.com/post", MAX_IMAGES).unwrap();
         assert_eq!(
             result.images,
             [
@@ -752,7 +767,7 @@ mod tests {
             </picture></article>"#,
             "Real article, with words. ".repeat(45)
         );
-        let result = extract(html, "https://example.com/post").unwrap();
+        let result = extract(html, "https://example.com/post", MAX_IMAGES).unwrap();
         assert_eq!(
             result.images,
             [
@@ -773,7 +788,7 @@ mod tests {
             &result.html.replace("images/1", "https://example.org/a")
         ));
         assert!(!valid_saved_html(
-            &result.html.replace("images/1", "images/60")
+            &result.html.replace("images/1", "images/255")
         ));
         assert!(!valid_saved_html(
             &result.html.replace("dark", "dark\" onerror=\"bad")
@@ -791,7 +806,7 @@ mod tests {
             </article>"##,
             "Real article, with words. ".repeat(45)
         );
-        let result = extract(html, "https://example.com/post").unwrap();
+        let result = extract(html, "https://example.com/post", MAX_IMAGES).unwrap();
         assert!(valid_saved_html(&result.html));
         assert!(
             result
@@ -907,18 +922,18 @@ mod tests {
         for index in 0..MAX_IMAGES {
             let source = format!("https://example.org/{index}");
             assert_eq!(
-                article.image_index(url(&source), "").unwrap(),
+                article.image_index(url(&source), "", MAX_IMAGES).unwrap(),
                 usize::from(index)
             );
         }
         assert_eq!(
             article
-                .image_index(url("https://example.org/0"), "")
+                .image_index(url("https://example.org/0"), "", MAX_IMAGES)
                 .unwrap(),
             0
         );
         assert!(matches!(
-            article.image_index(url("https://example.org/extra"), ""),
+            article.image_index(url("https://example.org/extra"), "", MAX_IMAGES),
             Err(SkippedImage::Limit { url: Some(url) }) if url == "https://example.org/extra"
         ));
         assert!(matches!(
@@ -926,16 +941,17 @@ mod tests {
                 ArticleImage::Svg {
                     data: b"<svg/>".to_vec()
                 },
-                ""
+                "",
+                MAX_IMAGES
             ),
             Err(SkippedImage::Limit { url: None })
         ));
         assert!(matches!(
-            article.image_index(url(""), "photo"),
+            article.image_index(url(""), "photo", MAX_IMAGES),
             Err(SkippedImage::NoUrl { alt }) if alt == "photo"
         ));
         assert!(matches!(
-            article.image_index(url(&"a".repeat(8193)), ""),
+            article.image_index(url(&"a".repeat(8193)), "", MAX_IMAGES),
             Err(SkippedImage::LongUrl { url }) if url.len() == 256
         ));
     }
@@ -950,7 +966,7 @@ mod tests {
             <img src="/photo.jpg"><script>evil()</script></p></article>"#,
             "Real article, with words. ".repeat(45)
         );
-        let result = extract(html, "https://example.com/post").unwrap();
+        let result = extract(html, "https://example.com/post", MAX_IMAGES).unwrap();
         assert!(valid_saved_html(&result.html));
         assert_eq!(result.title, "Example story about databases");
         assert_eq!(result.images, [url("https://example.com/photo.jpg")]);

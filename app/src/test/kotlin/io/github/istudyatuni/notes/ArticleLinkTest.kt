@@ -15,7 +15,7 @@ class ArticleLinkTest {
         <a href="https://example.org/other#section-0">Other article</a></p>
         <h2>First</h2><h2 id="section-0">Second</h2><h3 id="A&amp;B">Third</h3>
       </article>
-    """.trimIndent(), "https://example.org/post")
+    """.trimIndent(), "https://example.org/post", 60u)
     val reader = prepareReaderContent(article.html)
     assertEquals(listOf("section-0", "ref-section-0", "ref-A&B"), reader.headings.map { it.anchor })
     assertTrue(reader.html.contains("""<a href="#ref-section-0">Next</a>"""))
@@ -43,7 +43,7 @@ class ArticleLinkTest {
           <span>m-ou-se</span>
         </a>
       </p></article>
-    """.trimIndent(), "https://example.org/post")
+    """.trimIndent(), "https://example.org/post", 60u)
     val html = markInlineImages(article.html)
     assertTrue(html.contains("""<a href="https://github.com/m-ou-se">"""))
     assertTrue(html.contains("""<img class="inline" src="images/0" alt="m-ou-se's github avatar">"""))

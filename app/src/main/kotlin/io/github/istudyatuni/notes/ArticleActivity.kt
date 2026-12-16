@@ -275,7 +275,7 @@ private fun ArticleLinkDialog(link: SelectedArticleLink, onDismiss: () -> Unit) 
 
 private const val READER_HOST = "articles.invalid"
 private const val ARTICLE_URL = "https://$READER_HOST/article.html"
-private val localImage = Regex("""/images/([0-9]{1,2})""")
+private val localImage = Regex("""/images/([0-9]{1,3})""")
 
 // Long-press should copy a shareable link, including for offline footnotes.
 internal fun articleLinkUrl(article: HttpUrl, link: HttpUrl): HttpUrl {

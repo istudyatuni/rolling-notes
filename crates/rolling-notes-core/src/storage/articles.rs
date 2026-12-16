@@ -36,7 +36,7 @@ impl ArticleImageMetadata {
                 entry.compressed_hash.as_ref(),
             ];
             let validators = [entry.etag.as_ref(), entry.last_modified.as_ref()];
-            if entry.index >= MAX_IMAGES
+            if entry.index == MAX_IMAGES
                 || validators.into_iter().flatten().any(|value| {
                     value.len() > 512 || !value.bytes().all(|c| (b' '..=b'~').contains(&c))
                 })

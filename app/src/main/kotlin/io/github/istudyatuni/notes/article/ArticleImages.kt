@@ -27,9 +27,7 @@ internal data class SavedImage(
 internal data class ImageResult(val original: SavedImage, val compressed: File?, val size: Long, val failed: Boolean)
 
 // Bound the full-resolution allocation during encoding. Never rescale the stored image.
-private const val MAX_PIXELS = 8_000_000L
-
-internal fun inspectImages(directory: File): List<SavedImage> {
+internal fun inspectImages(directory: File, settings: ArticleSettings = ArticleSettings()): List<SavedImage> {
   val files = directory.listFiles() ?: throw IOException("Missing article directory")
   return files.filter { it.name.toIntOrNull() != null }.map { file ->
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -43,7 +41,7 @@ internal fun inspectImages(directory: File): List<SavedImage> {
     val pixels = bounds.outWidth.toLong() * bounds.outHeight
     val unavailable = when {
       bounds.outWidth <= 0 || pixels <= 0 -> R.string.compression_unsupported
-      pixels > MAX_PIXELS -> R.string.compression_too_large
+      pixels > settings.maxPixels -> R.string.compression_too_large
       format == "PNG" && isAnimatedPng(file) -> R.string.compression_animated
       format == "WEBP" && isAnimatedWebP(file) -> R.string.compression_animated
       format == "AVIF" && isAvifSequence(file) -> R.string.compression_animated
@@ -78,14 +76,20 @@ private fun isAvifSequence(file: File): Boolean = DataInputStream(file.inputStre
   it.available() >= 4 && it.readInt() == 0x61766973 // avis
 }
 
-internal suspend fun compressImages(images: List<SavedImage>, temp: File, quality: Int): List<ImageResult> =
-  images.map { image ->
+internal suspend fun compressImages(
+  images: List<SavedImage>,
+  temp: File,
+  quality: Int,
+  settings: ArticleSettings = ArticleSettings(),
+): List<ImageResult> {
+  require(quality in settings.qualityRange)
+  return images.map { image ->
     currentCoroutineContext().ensureActive()
     val target = File(temp, image.file.name)
     try {
       check(image.compressible)
       val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(image.file)) { decoder, info, _ ->
-        check(!info.isAnimated && info.size.width.toLong() * info.size.height <= MAX_PIXELS)
+        check(!info.isAnimated && info.size.width.toLong() * info.size.height <= settings.maxPixels)
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
       }
       try {
@@ -107,6 +111,7 @@ internal suspend fun compressImages(images: List<SavedImage>, temp: File, qualit
       ImageResult(image, null, image.size, failed = true)
     }
   }
+}
 
 internal fun imagePreview(file: File, maxSide: Int): Bitmap? = try {
   ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->

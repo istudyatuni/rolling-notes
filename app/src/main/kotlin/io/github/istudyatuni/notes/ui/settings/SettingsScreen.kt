@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.istudyatuni.notes.R
 import io.github.istudyatuni.notes.UpdateSettingsToolbar
+import io.github.istudyatuni.notes.article.ArticleSettings
 import io.github.istudyatuni.notes.data.ARTICLE_TAB_SIZES
 
 @Composable
@@ -122,6 +123,8 @@ internal fun TagOptionsScreen(
 
 @Composable
 internal fun ArticleSettingsScreen(
+  settings: ArticleSettings,
+  onSettingsChange: (ArticleSettings) -> Unit,
   tabSize: Int,
   onTabSizeChange: (Int) -> Unit,
   onManageArticles: () -> Unit,
@@ -159,6 +162,7 @@ internal fun ArticleSettingsScreen(
       },
     )
     SettingsItem(title = R.string.manage_articles, icon = Icons.Filled.LibraryBooks, onClick = onManageArticles)
+    ArticleOptions(settings, onSettingsChange)
   }
 }
 

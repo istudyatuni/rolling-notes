@@ -51,8 +51,12 @@ pub struct ExtractedArticle {
 }
 
 #[uniffi::export]
-pub fn extract_article(html: String, url: String) -> Result<ExtractedArticle, store::StoreError> {
-    article::extract(html, &url).map_err(|e| store::StoreError::Failed {
+pub fn extract_article(
+    html: String,
+    url: String,
+    max_images: u8,
+) -> Result<ExtractedArticle, store::StoreError> {
+    article::extract(html, &url, max_images).map_err(|e| store::StoreError::Failed {
         reason: e.to_string(),
     })
 }

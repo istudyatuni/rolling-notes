@@ -3,6 +3,7 @@ package io.github.istudyatuni.notes.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.istudyatuni.notes.article.ArticleOption
 import io.github.istudyatuni.notes.voice.RecordingController
 import io.github.istudyatuni.notes.voice.RecordingState
 import io.github.istudyatuni.notes.voice.RecordingWaveform
@@ -101,6 +102,19 @@ class RustNotesRepositoryTest {
     session.close()
     openRepository()
     assertEquals(2, repository.articleTabSize.value)
+  }
+
+  @Test
+  fun articleSettingsPersistAcrossReopens() {
+    val defaults = repository.articleSettings.value
+    for (option in ArticleOption.entries) assertEquals(option.default, defaults[option])
+    val changes = ArticleOption.entries.associateWith {
+      if (it == ArticleOption.QualityMin) it.range.first else it.range.last
+    }
+    repository.setArticleSettings(checkNotNull(defaults.updated(changes)))
+    session.close()
+    openRepository()
+    for ((option, value) in changes) assertEquals(value, repository.articleSettings.value[option])
   }
 
   @Test

@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -28,6 +29,7 @@ internal class ArticleCache(
   private val session: StoreSession,
   val directory: File,
   downloader: ArticleDownloader? = null,
+  val settings: StateFlow<ArticleSettings> = MutableStateFlow(ArticleSettings()),
   private val message: (Int) -> Unit,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -61,6 +63,7 @@ internal class ArticleCache(
   }
 
   private fun download(noteId: Long, text: String, url: HttpUrl, previous: String?, storedUrl: String) {
+    val options = settings.value
     val key = noteId to url
     if (key in active.value) return
     active.value += key
@@ -73,7 +76,7 @@ internal class ArticleCache(
               val metadata = session.read { articleImageMetadata(uuid) }
               if (metadata.any { it.compressedHash != null }) PreviousImages(File(directory, uuid), metadata) else null
             }
-            val result = downloader.download(url, temp, images)
+            val result = downloader.download(url, temp, images, options)
             val stored = StoreArticlePreview(
               UUID.randomUUID().toString(), storedUrl, result.title, result.size, result.hadDownloadErrors,
             )

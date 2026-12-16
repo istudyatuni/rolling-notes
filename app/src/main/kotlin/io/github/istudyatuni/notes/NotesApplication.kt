@@ -25,7 +25,9 @@ class NotesApplication : Application() {
     }
   }
   internal val articles by lazy {
-    ArticleCache(session, articleDirectory) { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
+    ArticleCache(session, articleDirectory, settings = notesRepository.articleSettings) {
+      Toast.makeText(this, it, Toast.LENGTH_SHORT).show()
+    }
   }
   internal val voice by lazy { VoiceStorage(session, audioFiles) }
   internal val recording by lazy { RecordingController(this, voice) }

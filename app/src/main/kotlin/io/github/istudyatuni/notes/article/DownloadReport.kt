@@ -17,6 +17,7 @@ internal data class DownloadIssue(
   @StringRes val reason: Int,
   val detail: String? = null,
   val redirectedTo: String? = null,
+  val limit: Int? = null,
 )
 
 internal class DownloadFailure(val issue: DownloadIssue) : IOException(issue.detail)
@@ -45,16 +46,16 @@ internal class DownloadReport(
 
 internal fun HttpUrl.displayUrl(): String = newBuilder().username("").password("").build().toString()
 
-internal fun SkippedImage.imageFailure(): ImageFailure = when (this) {
+internal fun SkippedImage.imageFailure(maxImages: Int): ImageFailure = when (this) {
   is SkippedImage.NoUrl -> ImageFailure(alt, DownloadIssue(R.string.download_image_no_url))
   is SkippedImage.LongUrl -> ImageFailure(url.safeImageUrl() + "…", DownloadIssue(R.string.download_image_long_url))
-  is SkippedImage.Limit -> ImageFailure(url?.safeImageUrl(), DownloadIssue(R.string.download_image_count_limit))
+  is SkippedImage.Limit -> ImageFailure(url?.safeImageUrl(), DownloadIssue(R.string.download_image_count_limit, limit = maxImages))
 }
 
 internal fun String.safeImageUrl(): String = toHttpUrlOrNull()?.displayUrl()
   ?: takeIf { '@' !in it }?.take(256).orEmpty()
 
-internal fun IOException.networkIssue(): DownloadIssue {
+internal fun IOException.networkIssue(timeoutSeconds: Int): DownloadIssue {
   if (this is DownloadFailure) return issue
   val reason = when (this) {
     is BlockedHost -> R.string.download_blocked_address
@@ -64,7 +65,7 @@ internal fun IOException.networkIssue(): DownloadIssue {
     is ConnectException -> R.string.download_connection
     else -> R.string.download_network
   }
-  return DownloadIssue(reason, message?.take(512))
+  return DownloadIssue(reason, message?.take(512), limit = timeoutSeconds.takeIf { reason == R.string.download_timeout })
 }
 
 internal fun Exception.downloadIssue(): DownloadIssue = when (this) {

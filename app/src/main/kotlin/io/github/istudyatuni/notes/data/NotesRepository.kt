@@ -1,6 +1,7 @@
 package io.github.istudyatuni.notes.data
 
 import android.content.SharedPreferences
+import io.github.istudyatuni.notes.article.ArticleSettings
 import java.io.Closeable
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -104,6 +105,8 @@ internal class RustNotesRepository(
   override val selectedGroupId: StateFlow<Long?> = selection.asStateFlow()
   private val mutableSearchOnTagTap = MutableStateFlow(preferences.getBoolean(SEARCH_ON_TAG_TAP_KEY, true))
   override val searchOnTagTap: StateFlow<Boolean> = mutableSearchOnTagTap.asStateFlow()
+  private val mutableArticleSettings = MutableStateFlow(ArticleSettings.load(preferences))
+  val articleSettings: StateFlow<ArticleSettings> = mutableArticleSettings.asStateFlow()
   private val mutableArticleTabSize = MutableStateFlow(preferences.getInt(ARTICLE_TAB_SIZE_KEY, 4))
   val articleTabSize: StateFlow<Int> = mutableArticleTabSize.asStateFlow()
   private val mutablePrivateMode = MutableStateFlow(preferences.getBoolean(PRIVATE_MODE_KEY, false))
@@ -133,6 +136,12 @@ internal class RustNotesRepository(
     if (enabled == searchOnTagTap.value) return
     preferences.edit().putBoolean(SEARCH_ON_TAG_TAP_KEY, enabled).apply()
     mutableSearchOnTagTap.value = enabled
+  }
+
+  @Synchronized
+  fun setArticleSettings(settings: ArticleSettings) {
+    settings.save(preferences)
+    mutableArticleSettings.value = settings
   }
 
   @Synchronized

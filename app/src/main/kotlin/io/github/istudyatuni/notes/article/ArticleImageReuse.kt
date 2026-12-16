@@ -22,31 +22,31 @@ internal class ImageData(val bytes: ByteArray, val metadata: ArticleImageMetadat
 
 internal class PreviousImages(private val directory: File, private val entries: List<ArticleImageMetadata>) {
   // Only send a validator to the exact resource that provided it, even across redirects.
-  fun conditional(target: HttpUrl, request: Request.Builder, index: UByte): ImageData? {
+  fun conditional(target: HttpUrl, request: Request.Builder, index: UByte, limit: Int): ImageData? {
     val hash = target.hashForCache()
     val entry = entries.firstOrNull { it.urlHash == hash && it.compressedHash != null } ?: return null
     val condition = entry.etag?.takeUnless { it == "*" }?.let { "If-None-Match" to it }
       ?: entry.lastModified?.let { "If-Modified-Since" to it }
       ?: return null
-    val bytes = readCompressed(entry) ?: return null
+    val bytes = readCompressed(entry, limit) ?: return null
     request.header(condition.first, condition.second)
     return ImageData(bytes, entry.copy(index = index))
   }
 
-  fun matching(metadata: ArticleImageMetadata): ImageData? {
+  fun matching(metadata: ArticleImageMetadata, limit: Int): ImageData? {
     // Prefer the user's choice for this URL when multiple images have identical bytes.
     val entry = entries.firstOrNull { it.urlHash == metadata.urlHash }
       ?: entries.firstOrNull { it.originalHash == metadata.originalHash && it.compressedHash != null }
       ?: return null
     if (entry.originalHash != metadata.originalHash) return null
-    val bytes = readCompressed(entry) ?: return null
+    val bytes = readCompressed(entry, limit) ?: return null
     return ImageData(bytes, metadata.copy(compressedHash = entry.compressedHash))
   }
 
-  private fun readCompressed(entry: ArticleImageMetadata): ByteArray? {
+  private fun readCompressed(entry: ArticleImageMetadata, limit: Int): ByteArray? {
     val expected = entry.compressedHash ?: return null
     val file = File(directory, entry.index.toString())
-    if (file.length() !in 1..IMAGE_LIMIT.toLong()) return null
+    if (file.length() !in 1..limit.toLong()) return null
     return try {
       file.readBytes().takeIf { it.sha256() == expected }
     } catch (_: IOException) {

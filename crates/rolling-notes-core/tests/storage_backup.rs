@@ -451,10 +451,10 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
     let dir = f.dir.path().join("articles");
     f.store.attach_articles(&dir).unwrap();
     assert!(!f.store.has_articles().unwrap());
-    let html = r#"<p>Story<img src="images/0" alt=""><img src="images/4" alt="Photo"></p>"#;
+    let html = r#"<p>Story<img src="images/0" alt=""><img src="images/254" alt="Photo"></p>"#;
     let image = b"fixture image";
     let hashes = [ArticleImageMetadata {
-        index: 4,
+        index: 254,
         url_hash: Some("a".repeat(64)),
         original_hash: "b".repeat(64),
         compressed_hash: Some("c".repeat(64)),
@@ -466,7 +466,7 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
         let path = dir.join(&uuid);
         fs::create_dir(&path).unwrap();
         fs::write(path.join("article.html"), html).unwrap();
-        fs::write(path.join("4"), image).unwrap();
+        fs::write(path.join("254"), image).unwrap();
         let article = ArticlePreview {
             uuid,
             title: text.into(),
@@ -491,7 +491,7 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
         let mut zip = ZipArchive::new(Cursor::new(&bytes)).unwrap();
         let manifest: Value = serde_json::from_reader(zip.by_name("notes.json").unwrap()).unwrap();
         assert_eq!(manifest["version"], 4);
-        assert_eq!(manifest["articles"][0]["images"], json!([4]));
+        assert_eq!(manifest["articles"][0]["images"], json!([254]));
         assert_eq!(zip.len(), 5 + usize::from(with_audio));
         f.store.import_backup(Pipe(&bytes), &Validator).unwrap();
         let after = f.store.notes(7, None).unwrap().pop().unwrap();
@@ -510,13 +510,13 @@ fn zip_round_trips_articles_and_sparse_images_with_or_without_audio() {
             assert_eq!(f.store.article_image_metadata(&new.uuid).unwrap(), hashes);
             let path = dir.join(&new.uuid);
             assert_eq!(fs::read_to_string(path.join("article.html")).unwrap(), html);
-            assert_eq!(fs::read(path.join("4")).unwrap(), image);
+            assert_eq!(fs::read(path.join("254")).unwrap(), image);
             assert!(!path.join("0").exists());
         }
     }
     // A missing file must not silently produce a partial backup or block an audio-only one.
     let article = f.store.article_previews(12).unwrap().pop().unwrap();
-    fs::remove_file(dir.join(article.uuid).join("4")).unwrap();
+    fs::remove_file(dir.join(article.uuid).join("254")).unwrap();
     assert!(
         f.store
             .export_backup(Vec::new(), BackupFormat::ZipWithArticles)

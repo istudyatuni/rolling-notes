@@ -2,6 +2,8 @@ package io.github.istudyatuni.notes
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import io.github.istudyatuni.notes.article.ArticleOption
+import io.github.istudyatuni.notes.article.ArticleSettings
 import io.github.istudyatuni.notes.article.compressImages
 import io.github.istudyatuni.notes.article.imagePreview
 import io.github.istudyatuni.notes.article.inspectImages
@@ -19,6 +21,18 @@ import org.junit.rules.TemporaryFolder
 
 class ArticleImagesTest {
   @get:Rule val folder = TemporaryFolder()
+
+  @Test fun inspectorAndEncoderUseTheSameConfiguredResolutionLimit() = runBlocking {
+    val directory = folder.newFolder()
+    val bitmap = Bitmap.createBitmap(1200, 1000, Bitmap.Config.ARGB_8888)
+    directory.resolve("0").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    bitmap.recycle()
+    val settings = checkNotNull(ArticleSettings().updated(mapOf(ArticleOption.Megapixels to 1)))
+    assertEquals(R.string.compression_too_large, inspectImages(directory, settings).single().unavailable)
+    val images = inspectImages(directory)
+    assertTrue(images.single().compressible)
+    assertTrue(compressImages(images, folder.newFolder(), 80, settings).single().failed)
+  }
 
   @Test fun inspectorCreatesSeparateWebpPreservingDimensionsAndTransparency() = runBlocking {
     val directory = folder.newFolder("original")

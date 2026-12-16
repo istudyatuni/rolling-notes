@@ -103,6 +103,6 @@ private fun DownloadDetails(report: DownloadReport, onDismiss: () -> Unit) {
 
 private fun Context.describe(issue: DownloadIssue) = buildString {
   issue.redirectedTo?.let { appendLine("→ $it") }
-  append(getString(issue.reason))
+  append(if (issue.limit == null) getString(issue.reason) else getString(issue.reason, issue.limit))
   issue.detail?.takeIf { it.isNotBlank() }?.let { appendLine().append(it) }
 }

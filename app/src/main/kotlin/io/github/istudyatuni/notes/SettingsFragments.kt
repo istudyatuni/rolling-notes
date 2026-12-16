@@ -99,7 +99,10 @@ class ArticleSettingsFragment : Fragment() {
     val repository = (activity.application as NotesApplication).notesRepository
     return settingsContent(R.id.settings_article_body) {
       val tabSize by repository.articleTabSize.collectAsStateWithLifecycle()
+      val settings by repository.articleSettings.collectAsStateWithLifecycle()
       ArticleSettingsScreen(
+        settings = settings,
+        onSettingsChange = repository::setArticleSettings,
         tabSize = tabSize,
         onTabSizeChange = repository::setArticleTabSize,
         onManageArticles = { activity.openSection(ManageArticlesFragment::class.java) },

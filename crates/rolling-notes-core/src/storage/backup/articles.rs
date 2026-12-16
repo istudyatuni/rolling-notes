@@ -11,9 +11,10 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 use crate::article::{MAX_IMAGES, valid_saved_html, web_url};
 use crate::storage::{ArticleImageMetadata, Error, Result, sync_media_dir};
 
-// Match the downloader's limits. Image numbers can have gaps after a partial download.
-const ARTICLE_LIMIT: u32 = 25 * 1024 * 1024;
-const IMAGE_LIMIT: u64 = 5 * 1024 * 1024;
+// Use the maximum configurable sizes, independent of current download preferences.
+// Image numbers can have gaps after a partial download.
+const ARTICLE_LIMIT: u32 = 128 * 1024 * 1024;
+const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
 const PAGE: &str = "article.html";
 
 #[derive(Deserialize, Serialize)]
@@ -73,7 +74,7 @@ impl Article {
             || !web_url(&self.url)
             || self.title.chars().count() > 300
             || !(1..=ARTICLE_LIMIT).contains(&self.size_bytes)
-            || self.images.iter().any(|&i| i >= MAX_IMAGES)
+            || self.images.contains(&MAX_IMAGES)
         {
             return Err(Error::InvalidInput("invalid article in backup"));
         }

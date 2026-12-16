@@ -28,10 +28,6 @@ import uniffi.rolling_notes_ffi.SvgException
 import uniffi.rolling_notes_ffi.extractArticle
 import uniffi.rolling_notes_ffi.prepareArticleSvg
 
-private const val MIB = 1024 * 1024
-private const val PAGE_LIMIT = 4 * MIB
-internal const val IMAGE_LIMIT = 5 * MIB
-private const val ARTICLE_LIMIT = 25 * MIB
 private const val SVG = "image/svg+xml"
 
 // Image URLs and redirects are supplied by the page. Apply the same restrictions
@@ -55,15 +51,46 @@ private val http by lazy {
     .proxy(Proxy.NO_PROXY)
     .dns(PublicDns)
     .followRedirects(false)
-    .callTimeout(20, TimeUnit.SECONDS)
     .build()
 }
 
-private fun fail(reason: Int, detail: String? = null): Nothing =
-  throw DownloadFailure(DownloadIssue(reason, detail))
-
 internal class ArticleDownloader(private val client: OkHttpClient = http) {
   private val permits = Semaphore(4)
+
+  suspend fun download(
+    url: HttpUrl,
+    directory: File,
+    previous: PreviousImages? = null,
+    settings: ArticleSettings = ArticleSettings(),
+  ): DownloadedArticle = ArticleDownload(client, permits, settings).download(url, directory, previous)
+}
+
+// Each article and its image requests use a single snapshot, even during a settings change.
+private class ArticleDownload(
+  baseClient: OkHttpClient,
+  private val permits: Semaphore,
+  private val settings: ArticleSettings,
+) {
+  private val timeout = settings[ArticleOption.TimeoutSeconds].toLong()
+  private val client = baseClient.newBuilder()
+    .callTimeout(timeout, TimeUnit.SECONDS)
+    .connectTimeout(timeout, TimeUnit.SECONDS)
+    .readTimeout(timeout, TimeUnit.SECONDS)
+    .writeTimeout(timeout, TimeUnit.SECONDS)
+    .build()
+  private val articleLimit = settings[ArticleOption.ArticleMiB] * MIB
+  private val imageLimit = settings[ArticleOption.ImageMiB] * MIB
+
+  private fun fail(reason: Int, detail: String? = null): Nothing {
+    val limit = when (reason) {
+      R.string.download_page_limit -> settings[ArticleOption.PageMiB]
+      R.string.download_article_limit -> settings[ArticleOption.ArticleMiB]
+      R.string.download_image_limit -> settings[ArticleOption.ImageMiB]
+      R.string.download_redirect_limit -> settings[ArticleOption.Redirects]
+      else -> null
+    }
+    throw DownloadFailure(DownloadIssue(reason, detail, limit = limit))
+  }
 
   private fun <T> fetch(
     url: HttpUrl,
@@ -75,7 +102,7 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
     // Never enable cleartext traffic for the entire app to accommodate old links.
     var target = if (url.isHttps) url else url.newBuilder().scheme("https").build()
     try {
-      repeat(6) {
+      repeat(settings[ArticleOption.Redirects] + 1) {
         if (!target.isHttps) fail(R.string.download_insecure_redirect)
         if (target.username.isNotEmpty() || target.password.isNotEmpty()) fail(R.string.download_credentials)
         // OkHttp can skip Dns.lookup for IP literals.
@@ -108,20 +135,20 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
       fail(R.string.download_redirect_limit)
     } catch (e: IOException) {
       val redirected = target.takeIf { it != url }?.displayUrl()
-      throw DownloadFailure(e.networkIssue().copy(redirectedTo = redirected))
+      throw DownloadFailure(e.networkIssue(settings[ArticleOption.TimeoutSeconds]).copy(redirectedTo = redirected))
     }
   }
 
-  suspend fun download(url: HttpUrl, directory: File, previous: PreviousImages? = null): DownloadedArticle = coroutineScope {
+  suspend fun download(url: HttpUrl, directory: File, previous: PreviousImages?): DownloadedArticle = coroutineScope {
     val article = permits.withPermit {
-      fetch(url, PAGE_LIMIT, R.string.download_page_limit) { response, body ->
+      fetch(url, settings[ArticleOption.PageMiB] * MIB, R.string.download_page_limit) { response, body ->
         val type = response.body.contentType()
         if (type != null && type.subtype !in setOf("html", "xhtml+xml")) {
           fail(R.string.download_not_html, "${type.type}/${type.subtype}")
         }
         val html = body.readString(type?.charset() ?: Charsets.UTF_8)
         try {
-          extractArticle(html, response.request.url.toString())
+          extractArticle(html, response.request.url.toString(), settings[ArticleOption.ImageCount].toUByte())
         } catch (e: StoreException.Failed) {
           fail(R.string.download_extract, e.reason)
         }
@@ -130,18 +157,18 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
     val page = File(directory, "article.html")
     page.writeText(article.html)
     var size = page.length()
-    if (size > ARTICLE_LIMIT) fail(R.string.download_article_limit)
+    if (size > articleLimit) fail(R.string.download_article_limit)
     val metadata = arrayOfNulls<ArticleImageMetadata>(article.images.size)
     val failures = article.images.mapIndexed { index, image ->
       async(Dispatchers.IO) {
         permits.withPermit {
           ensureActive()
-          val limit = synchronized(page) { minOf(IMAGE_LIMIT.toLong(), ARTICLE_LIMIT - size).toInt() }
+          val limit = synchronized(page) { minOf(imageLimit.toLong(), articleLimit - size).toInt() }
           try {
             val saved = downloadImage(image, index.toUByte(), limit, previous)
             val bytes = saved.bytes
             synchronized(page) {
-              if (size + bytes.size > ARTICLE_LIMIT) fail(R.string.download_article_limit)
+              if (size + bytes.size > articleLimit) fail(R.string.download_article_limit)
               size += bytes.size
             }
             File(directory, index.toString()).writeBytes(bytes)
@@ -167,14 +194,14 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
     }
     DownloadedArticle(
       article.title, size, article.images.size - failures.size,
-      failures + article.skippedImages.map { it.imageFailure() },
+      failures + article.skippedImages.map { it.imageFailure(settings[ArticleOption.ImageCount]) },
       metadata.filterNotNull(),
     )
   }
 
   private fun downloadImage(image: ArticleImage, index: UByte, limit: Int, previous: PreviousImages?): ImageData {
     if (limit <= 0) fail(R.string.download_article_limit)
-    val limitError = if (limit < IMAGE_LIMIT) R.string.download_article_limit else R.string.download_image_limit
+    val limitError = if (limit < imageLimit) R.string.download_article_limit else R.string.download_image_limit
     fun svg(bytes: ByteArray, type: String?): ByteArray {
       if (bytes.size > limit) fail(limitError)
       val prepared = try {
@@ -190,12 +217,12 @@ internal class ArticleDownloader(private val client: OkHttpClient = http) {
       is ArticleImage.Url -> {
         val url = image.url.toHttpUrlOrNull() ?: fail(R.string.download_image_no_url)
         fetch(url, limit, limitError, conditional = { target, request ->
-          previous?.conditional(target, request, index)
+          previous?.conditional(target, request, index, limit)
         }) { response, body ->
           val bytes = body.readByteArray()
           if (rasterMimeType(bytes) != null) {
             val metadata = response.imageMetadata(index, bytes)
-            previous?.matching(metadata) ?: ImageData(bytes, metadata)
+            previous?.matching(metadata, limit) ?: ImageData(bytes, metadata)
           } else {
             ImageData(svg(bytes, response.body.contentType()?.let { "${it.type}/${it.subtype}" }))
           }
@@ -223,7 +250,7 @@ private fun repairPictures(html: String, missing: Set<Int>): String = picture.re
 // A backup can supply arbitrary bytes. Check SVGs again before serving them,
 // while still streaming raster images directly from disk.
 internal fun openArticleImage(file: File): Pair<String, InputStream>? {
-  if (file.length() !in 1..IMAGE_LIMIT.toLong()) return null
+  if (file.length() !in 1..(ArticleOption.ImageMiB.range.last * MIB).toLong()) return null
   val header = ByteArray(12)
   file.inputStream().use { it.read(header) }
   rasterMimeType(header)?.let { return it to file.inputStream() }
